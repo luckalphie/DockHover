@@ -21,13 +21,13 @@
 
 在项目目录执行 `sh scripts/build-app.sh`，生成 `dist/DockHover.app`。脚本使用当前 `xcode-select` 指定的工具链构建 arm64 应用，不自动更换 SDK。
 
-默认版本为 `1.0.3`，也可用 `DOCKHOVER_VERSION=1.0.3 sh scripts/build-app.sh` 覆盖。版本号采用三段式规则：新功能增加第 2 段，例如 `1.0.0 → 1.1.0`；修复 Bug 增加第 3 段，例如 `1.0.0 → 1.0.1`。
+默认版本为 `1.0.4`，也可用 `DOCKHOVER_VERSION=1.0.5 sh scripts/build-app.sh` 覆盖。版本号采用三段式规则：新功能增加第 2 段，例如 `1.0.0 → 1.1.0`；修复 Bug 增加第 3 段，例如 `1.0.0 → 1.0.1`。
 
 发布 Sparkle 更新前，先构建目标版本，再运行 `sh scripts/prepare-update.sh`。脚本会在 `dist/update-<版本>/` 生成 ZIP 和 `appcast.xml`，将两者上传到 GitHub Release `v<版本>`；应用从最新 Release 读取 `appcast.xml`。自动检查更新保持关闭，用户从菜单栏点击「检查更新…」发起检查。更新签名沿用本机已有的 `cn.webhub.updates` Sparkle 密钥，请妥善备份，丢失后无法为已安装版本签发更新。
 
 双击应用启动，也可以将其移动至 Applications。应用不占用 Dock 图标，入口在菜单栏。首次启动显示权限设置；完成授权后，把鼠标停在 Dock 中有窗口的应用图标上即可预览。设置窗口保持打开时也能预览。屏幕录制授权如需重启，请正常退出并重新打开应用。
 
-构建产物采用本地临时签名，尚未经过 Developer ID 签名和 Apple 公证，当前适合本机开发验收。
+构建产物使用固定的 ad hoc designated requirement，使升级后保持同一个 macOS 应用身份；尚未经过 Developer ID 签名和 Apple 公证，当前适合本机开发验收。
 
 执行 `sh scripts/test.sh` 运行 Swift Testing。测试不申请权限、不操作其他应用、不捕获屏幕。
 

@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 DOCKHOVER_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-DOCKHOVER_VERSION="${DOCKHOVER_VERSION:-1.0.3}"
+DOCKHOVER_VERSION="${DOCKHOVER_VERSION:-1.0.4}"
+DOCKHOVER_DESIGNATED_REQUIREMENT='identifier "com.luckalphie.dockhover"'
 if ! printf '%s\n' "$DOCKHOVER_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     echo "Invalid DockHover version: $DOCKHOVER_VERSION (expected MAJOR.MINOR.PATCH)" >&2
     exit 1
@@ -22,7 +23,8 @@ plutil -replace CFBundleVersion -string "$DOCKHOVER_VERSION" "$DOCKHOVER_APP/Con
 "$DOCKHOVER_APP/Contents/MacOS/DockHover" --export-icon "$DOCKHOVER_STAGING/DockHover.iconset"
 iconutil -c icns "$DOCKHOVER_STAGING/DockHover.iconset" -o "$DOCKHOVER_APP/Contents/Resources/DockHover.icns"
 xcrun strip -S "$DOCKHOVER_APP/Contents/MacOS/DockHover"
-codesign --force --sign - "$DOCKHOVER_APP"
+# 固定 designated requirement，避免每次升级因 ad hoc cdhash 变化而丢失系统授权。
+codesign --force --sign - --identifier com.luckalphie.dockhover --requirements "=designated => ${DOCKHOVER_DESIGNATED_REQUIREMENT}" "$DOCKHOVER_APP"
 codesign --verify --strict --deep "$DOCKHOVER_APP"
 mkdir -p "$DOCKHOVER_ROOT/dist"
 # 保留旧包便于恢复；不删除运行中的应用，也不更改用户的 /Applications。
