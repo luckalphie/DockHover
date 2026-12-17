@@ -50,7 +50,8 @@ private struct WindowCard: View {
     @State private var hovering = false
 
     private var title: String { window.title.isEmpty ? model.applicationName : window.title }
-    private var isOtherSpace: Bool { !window.isOnCurrentSpace }
+    private var isOtherLocation: Bool { !window.isOnCurrentDesktop }
+    private var locationLabel: String { window.locationLabel ?? "其他位置" }
 
     var body: some View {
         Button { model.focusWindow?(window) } label: {
@@ -60,7 +61,7 @@ private struct WindowCard: View {
                         Image(nsImage: icon).resizable().scaledToFit().frame(width: 17, height: 17)
                     }
                     Text(title).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
-                        .foregroundStyle(isOtherSpace ? Color.secondary : Color.primary)
+                        .foregroundStyle(isOtherLocation ? Color.secondary : Color.primary)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 3)
@@ -70,14 +71,14 @@ private struct WindowCard: View {
             }
             .padding([.horizontal, .bottom], PreviewGeometry.inset)
             .frame(width: model.width(for: window))
-            .background(isOtherSpace ? Color.accentColor.opacity(hovering ? 0.16 : 0.09) : Color.primary.opacity(hovering ? 0.11 : 0.025),
+            .background(isOtherLocation ? Color.accentColor.opacity(hovering ? 0.16 : 0.09) : Color.primary.opacity(hovering ? 0.11 : 0.025),
                         in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOtherSpace ? Color.accentColor.opacity(0.28) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOtherLocation ? Color.accentColor.opacity(0.28) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("切换到\(title)\(isOtherSpace ? "，位于其他空间" : "")")
-        .help(isOtherSpace ? "\(title) · 其他空间" : title)
+        .accessibilityLabel("切换到\(title)\(isOtherLocation ? "，位于\(locationLabel)" : "")")
+        .help(isOtherLocation ? "\(title) · \(locationLabel)" : title)
         .overlay(alignment: .topTrailing) {
             if hovering {
                 HStack(spacing: 1) {
@@ -125,11 +126,11 @@ private struct WindowCard: View {
         .frame(width: model.width(for: window) - 2 * PreviewGeometry.inset, height: model.imageHeight)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.09)))
-        .opacity(isOtherSpace ? 0.68 : 1)
-        .saturation(isOtherSpace ? 0.72 : 1)
+        .opacity(isOtherLocation ? 0.68 : 1)
+        .saturation(isOtherLocation ? 0.72 : 1)
         .overlay(alignment: .bottomLeading) {
-            if isOtherSpace {
-                Label("其他空间", systemImage: "rectangle.stack")
+            if isOtherLocation {
+                Label(locationLabel, systemImage: "rectangle.stack")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.primary.opacity(0.82))
                     .padding(.horizontal, 7).padding(.vertical, 4)

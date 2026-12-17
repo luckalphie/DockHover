@@ -14,8 +14,8 @@ enum DemoPreview {
             ("纵向文档", CGSize(width: 280, height: 500), .systemTeal, true),
             ("超宽画布", CGSize(width: 900, height: 290), .systemIndigo, false)
         ]
-        for (title, size, color, isOnCurrentSpace) in specs {
-            let window = AccessibleWindow(id: UUID(), element: element, title: title, frame: CGRect(origin: .zero, size: size), windowNumber: nil, isMinimized: false, canClose: false, canMinimize: false, isOnCurrentSpace: isOnCurrentSpace)
+        for (title, size, color, isOnCurrentDesktop) in specs {
+            let window = AccessibleWindow(id: UUID(), element: element, title: title, frame: CGRect(origin: .zero, size: size), windowNumber: nil, isMinimized: false, canClose: false, canMinimize: false, isOnCurrentDesktop: isOnCurrentDesktop, locationLabel: isOnCurrentDesktop ? nil : "桌面2")
             model.windows.append(window)
             let image = illustration(size: size, accent: color)
             var rect = CGRect(origin: .zero, size: size)
