@@ -212,7 +212,15 @@ final class DockHoverController {
                                   isOnScreen: window.isOnScreen,
                                   isSignificant: window.frame.width >= 60 && window.frame.height >= 40)
             }
-            let mapping = WindowMatching.match(accessibility: axDescriptors, capture: scDescriptors)
+            var mapping: [Int: Int] = [:]
+            for (index, window) in locatedWindows.enumerated() {
+                guard let number = window.windowNumber,
+                      scDescriptors.contains(where: { $0.id == Int(number) }) else { continue }
+                mapping[index] = Int(number)
+            }
+            if mapping.isEmpty {
+                mapping = WindowMatching.match(accessibility: axDescriptors, capture: scDescriptors)
+            }
             let visible = Set(model.visibleWindows.map(\.id))
             for (index, window) in locatedWindows.enumerated() where visible.contains(window.id) {
                 guard session == currentSession, !Task.isCancelled else { return }
