@@ -9,8 +9,8 @@
     <key>SUFeedURL</key><string>https://github.com/luckalphie/DockHover/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key><string>wofTIhLvgQEaDauho0UXR6/HPZ/Dq64hTK7J9nBXYAg=</string>
     <key>SUEnableAutomaticChecks</key><false/>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
-    <key>CFBundleVersion</key><string>1.0.0</string>
+    <key>CFBundleShortVersionString</key><string>1.0.1</string>
+    <key>CFBundleVersion</key><string>1.0.1</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>DockHover.icns</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
