@@ -178,7 +178,7 @@ final class DockHoverController {
             model.message = nil
             model.requiresScreenPermission = !permissions.screenCapture
             guard !windows.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
-            let axDescriptors = windows.enumerated().map { WindowDescriptor(id: $0.offset, title: $0.element.title, frame: $0.element.frame) }
+            let axDescriptors = windows.enumerated().map { WindowDescriptor(id: $0.offset, title: $0.element.title, frame: $0.element.frame, windowNumber: $0.element.windowNumber) }
             let locationDescriptors = capture.loadWindowDescriptors(for: application.processIdentifier)
             let spaceStates = WindowMatching.currentSpaceStates(accessibility: axDescriptors, system: locationDescriptors)
             let previousSpaceStates = Dictionary(model.windows.map { ($0.id, $0.isOnCurrentSpace) }, uniquingKeysWith: { _, latest in latest })
@@ -212,17 +212,28 @@ final class DockHoverController {
                                   isOnScreen: window.isOnScreen,
                                   isSignificant: window.frame.width >= 60 && window.frame.height >= 40)
             }
-            var mapping: [Int: Int] = [:]
-            for (index, window) in locatedWindows.enumerated() {
-                guard let number = window.windowNumber,
-                      scDescriptors.contains(where: { $0.id == Int(number) }) else { continue }
-                mapping[index] = Int(number)
+            let knownNumbers = Set(locatedWindows.compactMap(\.windowNumber))
+            let missingWindows = scDescriptors.filter {
+                $0.isSignificant && !knownNumbers.contains(CGWindowID($0.id))
             }
-            if mapping.isEmpty {
-                mapping = WindowMatching.match(accessibility: axDescriptors, capture: scDescriptors)
+            let allWindows = locatedWindows + missingWindows.map { descriptor in
+                AccessibleWindow(id: UUID(), element: nil, title: descriptor.title, frame: descriptor.frame,
+                                 windowNumber: CGWindowID(descriptor.id), isMinimized: false,
+                                 canClose: false, canMinimize: false, isOnCurrentSpace: descriptor.isOnScreen)
             }
+            if missingWindows.count > 0 {
+                model.windows = allWindows
+                positionPanel()
+            }
+            let allDescriptors = allWindows.enumerated().map { index, window in
+                WindowDescriptor(id: index, title: window.title, frame: window.frame,
+                                  windowNumber: window.windowNumber,
+                                  isOnScreen: window.isOnCurrentSpace,
+                                  isSignificant: true)
+            }
+            let mapping = WindowMatching.match(accessibility: allDescriptors, capture: scDescriptors)
             let visible = Set(model.visibleWindows.map(\.id))
-            for (index, window) in locatedWindows.enumerated() where visible.contains(window.id) {
+            for (index, window) in allWindows.enumerated() where visible.contains(window.id) {
                 guard session == currentSession, !Task.isCancelled else { return }
                 let previous = model.thumbnails[window.id]
                 // 最小化会使窗口流暂停，保留明确标记的历史预览；从未捕获过则展示占位。

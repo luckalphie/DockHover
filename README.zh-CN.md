@@ -21,7 +21,7 @@
 
 在项目目录执行 `sh scripts/build-app.sh`，生成 `dist/DockHover.app`。脚本使用当前 `xcode-select` 指定的工具链构建 arm64 应用，不自动更换 SDK。
 
-默认版本为 `1.0.4`，也可用 `DOCKHOVER_VERSION=1.0.5 sh scripts/build-app.sh` 覆盖。版本号采用三段式规则：新功能增加第 2 段，例如 `1.0.0 → 1.1.0`；修复 Bug 增加第 3 段，例如 `1.0.0 → 1.0.1`。
+默认版本为 `1.0.5`，也可用 `DOCKHOVER_VERSION=1.0.6 sh scripts/build-app.sh` 覆盖。版本号采用三段式规则：新功能增加第 2 段，例如 `1.0.0 → 1.1.0`；修复 Bug 增加第 3 段，例如 `1.0.0 → 1.0.1`。
 
 发布 Sparkle 更新前，先构建目标版本，再运行 `sh scripts/prepare-update.sh`。脚本会在 `dist/update-<版本>/` 生成 ZIP 和 `appcast.xml`，将两者上传到 GitHub Release `v<版本>`；应用从最新 Release 读取 `appcast.xml`。自动检查更新保持关闭，用户从菜单栏点击「检查更新…」发起检查。更新签名沿用本机已有的 `cn.webhub.updates` Sparkle 密钥，请妥善备份，丢失后无法为已安装版本签发更新。
 
