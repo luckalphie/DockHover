@@ -1,0 +1,44 @@
+# DockHover 1.0 Acceptance Checklist
+
+[简体中文](CHECKLIST.zh-CN.md)
+
+## Automated verification
+
+- Aspect fit: landscape, portrait, ultra-wide, and invalid dimensions.
+- Panel layout: bottom, left, and right Dock positions, negative-coordinate secondary displays, and small screens.
+- Window matching: duplicate titles, identical geometry, unique-title fallback, empty titles, and empty collections.
+- Hover timing: stable delay, fast icon changes, pointer transit, Escape suppression, and state reset.
+
+Record the results of each run before delivery.
+
+## Manual verification
+
+These checks require permissions. An unchecked item does not mean it passed.
+
+- [ ] Hover previews still appear while the settings window remains open.
+- [ ] The first launch only explains permissions and does not automatically request screen recording.
+- [ ] Window actions are blocked without Accessibility permission, and the settings status is accurate.
+- [ ] With Accessibility only, title-based previews and window switching work.
+- [ ] With both permissions granted, window thumbnails appear correctly.
+- [ ] Multiple windows in Finder, Safari, Chrome, and Electron apps can be switched individually.
+- [ ] Duplicate-title thumbnails map one-to-one to click targets; ambiguous matches show a placeholder.
+- [ ] Closing an unsaved document shows the owning app's confirmation and does not lose content.
+- [ ] Minimized, restored, and closed windows do not leave stale cards visible.
+- [ ] Moving from an icon into the panel does not dismiss it; leaving, Escape, and outside clicks do.
+- [ ] Bottom, left, and right Dock positions work with magnification and autohide enabled.
+- [ ] Paging works with more windows than fit on one page, without capturing every window at once.
+- [ ] Stage Manager on and off: landscape, portrait, and ultra-wide windows remain unstretched.
+- [ ] Switching Stage Manager sets does not mismatch thumbnails, leave persistent black images, or steal focus.
+- [ ] Windows on other desktops and in full screen can be enumerated, captured, and activated.
+- [ ] Mixed Retina and non-Retina displays, Dock movement between displays, and display disconnects preserve layout.
+- [ ] Pause, screen lock, and sleep hide the preview and clear cached frames; the app recovers afterward.
+- [ ] Revoked permissions stop capture and actions; regranting restores them.
+- [ ] Launch at login agrees with the macOS login item state.
+- [ ] **Check for Updates…** reads `appcast.xml` and installs a new version after signature verification.
+- [ ] The menu bar icon is distinct from WindowSwitcher.
+
+## Delivery limitations
+
+Public accessibility APIs do not expose a unified window ID that this implementation can rely on. The app uses conservative matching. Some windows may therefore lack a thumbnail, but a title is never used to guess the target of a window action.
+
+Capture uses a single frame about once per second. It does not process video-stream frame metadata and does not promise a correct frame during every Stage Manager animation. Hands-on testing must decide whether animation-stability detection or another capture strategy is needed.
