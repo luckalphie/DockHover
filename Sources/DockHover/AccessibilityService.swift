@@ -1,0 +1,235 @@
+import AppKit
+import ApplicationServices
+
+enum AccessibilityService {
+    static func value(_ element: AXUIElement, _ attribute: CFString) -> CFTypeRef? {
+        var result: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute, &result) == .success else { return nil }
+        return result
+    }
+
+    static func elements(_ element: AXUIElement, _ attribute: CFString) -> [AXUIElement] {
+        value(element, attribute) as? [AXUIElement] ?? []
+    }
+
+    static func string(_ element: AXUIElement, _ attribute: CFString) -> String {
+        value(element, attribute) as? String ?? ""
+    }
+
+    static func frame(_ element: AXUIElement) -> CGRect? {
+        guard let position = value(element, kAXPositionAttribute as CFString),
+              let size = value(element, kAXSizeAttribute as CFString),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return nil }
+        return CGRect(origin: point, size: dimensions)
+    }
+}
+
+struct DockTarget {
+    let application: NSRunningApplication
+    let anchor: CGRect
+    let screenFrame: CGRect
+    let edge: DockEdge
+    var pid: pid_t { application.processIdentifier }
+}
+
+@MainActor
+final class DockObserver {
+    private let system = AXUIElementCreateSystemWide()
+    private var dockPID: pid_t = 0
+    private var dockElement: AXUIElement?
+    private var cachedItems: [AXUIElement] = []
+    private var lastItem: AXUIElement?
+    private var lastApplication: NSRunningApplication?
+    private var lastScan: TimeInterval = 0
+
+    init() {
+        AXUIElementSetMessagingTimeout(system, 0.08)
+    }
+
+    func target(at point: CGPoint, now: TimeInterval) -> DockTarget? {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
+              min(point.x - screen.frame.minX, screen.frame.maxX - point.x, point.y - screen.frame.minY) < 240,
+              let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
+        if dockPID != dock.processIdentifier {
+            dockPID = dock.processIdentifier
+            dockElement = AXUIElementCreateApplication(dockPID)
+            if let dockElement { AXUIElementSetMessagingTimeout(dockElement, 0.08) }
+            cachedItems = []
+            lastItem = nil
+            lastApplication = nil
+            lastScan = 0
+        }
+        guard let dockElement else { return nil }
+        let mainHeight = NSScreen.screens.first?.frame.maxY ?? CGDisplayBounds(CGMainDisplayID()).height
+        let quartzPoint = CGPoint(x: point.x, y: mainHeight - point.y)
+
+        // 系统命中结果已包含最上层元素。仅在查询失败或返回容器时再查 Dock。
+        if let top = hitTest(system, at: quartzPoint) {
+            var owner: pid_t = 0
+            if AXUIElementGetPid(top, &owner) == .success, owner != dockPID { return nil }
+            if let item = applicationItem(containing: top) {
+                return resolveItem(item, screen: screen, mainHeight: mainHeight)
+            }
+        }
+        if let hit = hitTest(dockElement, at: quartzPoint), let item = applicationItem(containing: hit),
+           let frame = AccessibilityService.frame(item), frame.contains(quartzPoint) {
+            return resolveItem(item, screen: screen, mainHeight: mainHeight)
+        }
+
+        // 部分系统版本 Dock 的坐标命中不稳定，回退到 AX 子元素；每次使用当前几何，兼容图标放大。
+        if now - lastScan > 0.6 {
+            cachedItems = findDockItems(dockElement, depth: 0)
+            lastScan = now
+        }
+        for item in cachedItems {
+            guard let rect = AccessibilityService.frame(item), rect.contains(quartzPoint),
+                  let target = resolveItem(item, screen: screen, mainHeight: mainHeight) else { continue }
+            return target
+        }
+        return nil
+    }
+
+    private func findDockItems(_ element: AXUIElement, depth: Int) -> [AXUIElement] {
+        guard depth < 5 else { return [] }
+        if AccessibilityService.string(element, kAXSubroleAttribute as CFString) == (kAXApplicationDockItemSubrole as String) { return [element] }
+        return AccessibilityService.elements(element, kAXChildrenAttribute as CFString).prefix(160).flatMap { findDockItems($0, depth: depth + 1) }
+    }
+
+    private func hitTest(_ root: AXUIElement, at point: CGPoint) -> AXUIElement? {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit) == .success else { return nil }
+        return hit
+    }
+
+    private func applicationItem(containing hit: AXUIElement) -> AXUIElement? {
+        var item = hit
+        for _ in 0..<3 {
+            if AccessibilityService.string(item, kAXSubroleAttribute as CFString) == (kAXApplicationDockItemSubrole as String) { return item }
+            guard let parent = AccessibilityService.value(item, kAXParentAttribute as CFString), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return nil }
+            item = parent as! AXUIElement
+        }
+        return nil
+    }
+
+    private func runningApplication(for item: AXUIElement) -> NSRunningApplication? {
+        // AX 引用可能每次都重新创建，使用 CFEqual 判断是否仍是同一个图标。
+        if let lastItem, CFEqual(item, lastItem), let lastApplication, !lastApplication.isTerminated {
+            return lastApplication
+        }
+        let running = NSWorkspace.shared.runningApplications.filter {
+            !$0.isTerminated && $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        }
+        let value = AccessibilityService.value(item, kAXURLAttribute as CFString)
+        if let url = (value as? URL) ?? (value as? String).flatMap(URL.init(string:)), url.isFileURL {
+            let matches = running.filter { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
+            if matches.count == 1 { return matches[0] }
+            if let bundleID = Bundle(url: url)?.bundleIdentifier {
+                let candidates = running.filter { $0.bundleIdentifier == bundleID }
+                return candidates.count == 1 ? candidates[0] : nil
+            }
+        }
+        let title = AccessibilityService.string(item, kAXTitleAttribute as CFString)
+        guard !title.isEmpty else { return nil }
+        let candidates = running.filter { $0.localizedName == title }
+        return candidates.count == 1 ? candidates[0] : nil
+    }
+
+    private func resolveItem(_ item: AXUIElement, screen: NSScreen, mainHeight: CGFloat) -> DockTarget? {
+        guard let frame = AccessibilityService.frame(item), !frame.isEmpty,
+              let application = runningApplication(for: item) else { return nil }
+        lastItem = item
+        lastApplication = application
+        let anchor = PreviewGeometry.appKitRect(from: frame, mainDisplayHeight: mainHeight)
+        let distances: [(DockEdge, CGFloat)] = [(.bottom, anchor.midY - screen.frame.minY), (.left, anchor.midX - screen.frame.minX), (.right, screen.frame.maxX - anchor.midX)]
+        let edge = distances.min(by: { $0.1 < $1.1 })?.0 ?? .bottom
+        return DockTarget(application: application, anchor: anchor, screenFrame: screen.visibleFrame, edge: edge)
+    }
+}
+
+// AX 引用可跨线程使用；所有窗口查询和动作由 WindowCatalog actor 串行执行。
+struct AccessibleWindow: Identifiable, @unchecked Sendable {
+    let id: UUID
+    let element: AXUIElement
+    let title: String
+    let frame: CGRect
+    let isMinimized: Bool
+    let canClose: Bool
+    let canMinimize: Bool
+    var isOnCurrentSpace = true
+}
+
+enum WindowActionError: LocalizedError {
+    case disappeared, unsupported, failed
+    var errorDescription: String? {
+        switch self {
+        case .disappeared: return "窗口已关闭，请重新悬停刷新。"
+        case .unsupported: return "此应用不支持这项窗口操作。"
+        case .failed: return "窗口操作未完成，请检查辅助功能权限或重试。"
+        }
+    }
+}
+
+actor WindowCatalog {
+    func windows(for application: NSRunningApplication, previous: [AccessibleWindow]) throws -> [AccessibleWindow] {
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        var result: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &result)
+        guard error == .success || error == .noValue else { throw WindowActionError.failed }
+        let elements = result as? [AXUIElement] ?? []
+        return elements.prefix(100).compactMap { element in
+            let role = AccessibilityService.string(element, kAXRoleAttribute as CFString)
+            let subrole = AccessibilityService.string(element, kAXSubroleAttribute as CFString)
+            guard role == (kAXWindowRole as String), subrole != (kAXSystemDialogSubrole as String) else { return nil }
+            let minimized = AccessibilityService.value(element, kAXMinimizedAttribute as CFString) as? Bool ?? false
+            let frame = AccessibilityService.frame(element) ?? .zero
+            guard minimized || (frame.width > 60 && frame.height > 40) else { return nil }
+            var settable = DarwinBoolean(false)
+            let canMinimize = AXUIElementIsAttributeSettable(element, kAXMinimizedAttribute as CFString, &settable) == .success && settable.boolValue
+            return AccessibleWindow(id: previous.first(where: { CFEqual($0.element, element) })?.id ?? UUID(), element: element,
+                                    title: AccessibilityService.string(element, kAXTitleAttribute as CFString), frame: frame, isMinimized: minimized,
+                                    canClose: AccessibilityService.value(element, kAXCloseButtonAttribute as CFString) != nil, canMinimize: canMinimize)
+        }
+    }
+
+    private func validate(_ window: AccessibleWindow, application: NSRunningApplication) throws {
+        guard AXIsProcessTrusted() else { throw WindowActionError.failed }
+        guard !application.isTerminated else { throw WindowActionError.disappeared }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        guard AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains(where: { CFEqual($0, window.element) }) else { throw WindowActionError.disappeared }
+    }
+
+    func focus(_ window: AccessibleWindow, application: NSRunningApplication) throws {
+        try validate(window, application: application)
+        if window.isMinimized {
+            guard AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else { throw WindowActionError.failed }
+        }
+        // 跨空间切换时请求激活该应用的窗口，再由 AXRaise 选中目标窗口。
+        let needsActivation = !application.isActive || !window.isOnCurrentSpace
+        let activated = !needsActivation || application.activate(options: window.isOnCurrentSpace ? [] : [.activateAllWindows])
+        let raised = AXUIElementPerformAction(window.element, kAXRaiseAction as CFString)
+        let main = AXUIElementSetAttributeValue(window.element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        let focused = AXUIElementSetAttributeValue(window.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        guard activated || raised == .success || main == .success || focused == .success else { throw WindowActionError.failed }
+    }
+
+    func close(_ window: AccessibleWindow, application: NSRunningApplication) throws {
+        try validate(window, application: application)
+        guard let button = AccessibilityService.value(window.element, kAXCloseButtonAttribute as CFString), CFGetTypeID(button) == AXUIElementGetTypeID() else { throw WindowActionError.unsupported }
+        guard AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success else { throw WindowActionError.failed }
+        // 正常关闭可能触发原应用的未保存提示，让该提示进入前台；不强制结束进程。
+        _ = application.activate(from: .current, options: [])
+    }
+
+    func toggleMinimized(_ window: AccessibleWindow, application: NSRunningApplication) throws {
+        if window.isMinimized { try focus(window, application: application); return }
+        try validate(window, application: application)
+        guard window.canMinimize else { throw WindowActionError.unsupported }
+        guard AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success else { throw WindowActionError.failed }
+    }
+}

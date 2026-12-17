@@ -1,0 +1,64 @@
+import Foundation
+import Testing
+@testable import DockHover
+
+@Suite("窗口画面匹配")
+struct WindowMatchingTests {
+    private let first = CGRect(x: 10, y: 20, width: 800, height: 600)
+    private let second = CGRect(x: 900, y: 20, width: 800, height: 600)
+
+    @Test("同名窗口按几何一一匹配，不依赖枚举顺序")
+    func duplicateTitles() {
+        let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "文档", frame: second)]
+        let sc = [WindowDescriptor(id: 12, title: "文档", frame: second), WindowDescriptor(id: 11, title: "文档", frame: first)]
+        #expect(WindowMatching.match(accessibility: ax, capture: sc) == [0: 11, 1: 12])
+    }
+
+    @Test("台前调度改变位置时可通过双方唯一标题匹配")
+    func uniqueTitleFallback() {
+        let ax = [WindowDescriptor(id: 0, title: "唯一项目", frame: first)]
+        let sc = [WindowDescriptor(id: 11, title: "唯一项目", frame: second)]
+        #expect(WindowMatching.match(accessibility: ax, capture: sc) == [0: 11])
+    }
+
+    @Test("同名且几何均不匹配时不猜测")
+    func ambiguousTitle() {
+        let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "文档", frame: first)]
+        let sc = [WindowDescriptor(id: 11, title: "文档", frame: second)]
+        #expect(WindowMatching.match(accessibility: ax, capture: sc).isEmpty)
+    }
+
+    @Test("同名且同几何时不把同一画面分配给多个窗口")
+    func ambiguousGeometry() {
+        let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "文档", frame: first)]
+        let sc = [WindowDescriptor(id: 11, title: "文档", frame: first)]
+        #expect(WindowMatching.match(accessibility: ax, capture: sc).isEmpty)
+    }
+
+    @Test("空标题必须依靠唯一几何，不把任意空标题互相匹配")
+    func emptyTitles() {
+        let ax = [WindowDescriptor(id: 0, title: "", frame: first)]
+        #expect(WindowMatching.match(accessibility: ax, capture: [WindowDescriptor(id: 11, title: "", frame: second)]).isEmpty)
+        #expect(WindowMatching.match(accessibility: ax, capture: [WindowDescriptor(id: 11, title: "", frame: first)]) == [0: 11])
+    }
+
+    @Test("单侧标题缺失时可用唯一几何补齐")
+    func missingTitleFallback() {
+        let ax = [WindowDescriptor(id: 0, title: "", frame: first)]
+        #expect(WindowMatching.match(accessibility: ax, capture: [WindowDescriptor(id: 11, title: "文档", frame: first)]) == [0: 11])
+    }
+
+    @Test("无窗口时直接返回空映射")
+    func emptyLists() {
+        #expect(WindowMatching.match(accessibility: [], capture: []).isEmpty)
+        #expect(WindowMatching.match(accessibility: [], capture: [WindowDescriptor(id: 11, title: "文档", frame: first)]).isEmpty)
+    }
+
+    @Test("区分当前空间与其他空间的窗口")
+    func currentSpaceStates() {
+        let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "画布", frame: second)]
+        let system = [WindowDescriptor(id: 11, title: "文档", frame: first, isOnScreen: true),
+                      WindowDescriptor(id: 12, title: "画布", frame: second, isOnScreen: false)]
+        #expect(WindowMatching.currentSpaceStates(accessibility: ax, system: system) == [0: true, 1: false])
+    }
+}
