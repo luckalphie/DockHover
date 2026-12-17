@@ -212,8 +212,11 @@ final class DockHoverController {
                                   isOnScreen: window.isOnScreen,
                                   isSignificant: window.frame.width >= 60 && window.frame.height >= 40)
             }
+            let spaceDescriptors = capture.loadSpaceWindowDescriptors(for: application.processIdentifier)
+            let captureDescriptors = Dictionary((scDescriptors + spaceDescriptors).map { ($0.id, $0) },
+                                               uniquingKeysWith: { current, _ in current }).values.sorted { $0.id < $1.id }
             let knownNumbers = Set(locatedWindows.compactMap(\.windowNumber))
-            let missingWindows = scDescriptors.filter {
+            let missingWindows = captureDescriptors.filter {
                 $0.isSignificant && !knownNumbers.contains(CGWindowID($0.id))
             }
             let allWindows = locatedWindows + missingWindows.map { descriptor in
@@ -231,7 +234,7 @@ final class DockHoverController {
                                   isOnScreen: window.isOnCurrentSpace,
                                   isSignificant: true)
             }
-            let mapping = WindowMatching.match(accessibility: allDescriptors, capture: scDescriptors)
+            let mapping = WindowMatching.match(accessibility: allDescriptors, capture: captureDescriptors)
             let visible = Set(model.visibleWindows.map(\.id))
             for (index, window) in allWindows.enumerated() where visible.contains(window.id) {
                 guard session == currentSession, !Task.isCancelled else { return }
@@ -241,12 +244,17 @@ final class DockHoverController {
                     model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .minimized : .cached, capturedAt: previous?.capturedAt ?? 0)
                     continue
                 }
-                guard let windowID = mapping[index], let source = shareable.first(where: { Int($0.windowID) == windowID }) else {
+                guard let windowID = mapping[index], let windowNumber = allWindows[index].windowNumber else {
                     model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
                     continue
                 }
                 do {
-                    let image = try await capture.capture(source)
+                    let image: CGImage
+                    if let source = shareable.first(where: { Int($0.windowID) == windowID }) {
+                        image = try await capture.capture(source)
+                    } else {
+                        image = try await capture.capture(windowID: CGWindowID(windowNumber))
+                    }
                     guard session == currentSession, !Task.isCancelled else { return }
                     model.thumbnails[window.id] = Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
                 } catch {
