@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 DOCKHOVER_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-DOCKHOVER_VERSION="${DOCKHOVER_VERSION:-1.0.2}"
+DOCKHOVER_VERSION="${DOCKHOVER_VERSION:-1.0.3}"
 if ! printf '%s\n' "$DOCKHOVER_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     echo "Invalid DockHover version: $DOCKHOVER_VERSION (expected MAJOR.MINOR.PATCH)" >&2
     exit 1

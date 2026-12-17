@@ -2,22 +2,39 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key><string>DockHover</string>
-    <key>CFBundleIdentifier</key><string>com.luckalphie.dockhover</string>
-    <key>CFBundleName</key><string>DockHover</string>
-    <key>CFBundleDisplayName</key><string>DockHover</string>
-    <key>SUFeedURL</key><string>https://github.com/luckalphie/DockHover/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key><string>wofTIhLvgQEaDauho0UXR6/HPZ/Dq64hTK7J9nBXYAg=</string>
-    <key>SUEnableAutomaticChecks</key><false/>
-    <key>CFBundleShortVersionString</key><string>1.0.2</string>
-    <key>CFBundleVersion</key><string>1.0.2</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleIconFile</key><string>DockHover.icns</string>
-    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>LSUIElement</key><true/>
-    <key>NSPrincipalClass</key><string>NSApplication</string>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>NSScreenCaptureUsageDescription</key><string>DockHover 仅在显示预览时捕获目标窗口，用于生成缩略图。画面不上传，也不保存到磁盘。</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>DockHover</string>
+	<key>CFBundleExecutable</key>
+	<string>DockHover</string>
+	<key>CFBundleIconFile</key>
+	<string>DockHover.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.luckalphie.dockhover</string>
+	<key>CFBundleName</key>
+	<string>DockHover</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.3</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.3</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>DockHover 仅在显示预览时捕获目标窗口，用于生成缩略图。画面不上传，也不保存到磁盘。</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/luckalphie/DockHover/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>wofTIhLvgQEaDauho0UXR6/HPZ/Dq64hTK7J9nBXYAg=</string>
 </dict>
 </plist>
