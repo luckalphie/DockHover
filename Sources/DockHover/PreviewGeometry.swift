@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 enum DockEdge: String {
     case bottom, left, right
@@ -64,6 +65,7 @@ struct WindowDescriptor: Equatable {
     let id: Int
     let title: String
     let frame: CGRect
+    var windowNumber: CGWindowID? = nil
     var isOnScreen: Bool = true
     var isSignificant: Bool = true
 }
@@ -74,7 +76,20 @@ enum WindowMatching {
         let candidates = capture.filter(\.isSignificant)
         guard !candidates.isEmpty else { return [:] }
         guard let firstWindow = accessibility.first else { return [:] }
+
+        var result: [Int: Int] = [:]
+        var used = Set<Int>()
+        for window in accessibility {
+            guard let number = window.windowNumber,
+                  candidates.contains(where: { CGWindowID($0.id) == number }) else { continue }
+            result[window.id] = Int(number)
+            used.insert(Int(number))
+        }
+
         guard accessibility.count > 1 else {
+            if let match = result[firstWindow.id] {
+                return [firstWindow.id: match]
+            }
             if !firstWindow.title.isEmpty {
                 let titleMatches = candidates.filter { $0.title == firstWindow.title }
                 if titleMatches.count == 1, let match = titleMatches.first {
@@ -87,9 +102,6 @@ enum WindowMatching {
             }
             return [:]
         }
-
-        var result: [Int: Int] = [:]
-        var used = Set<Int>()
 
         func matchesGeometry(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
             abs(lhs.minX - rhs.minX) < 3 && abs(lhs.minY - rhs.minY) < 3 &&
