@@ -171,72 +171,124 @@ final class DockHoverController {
         }
         guard !model.isOperating, ProcessInfo.processInfo.systemUptime >= messageExpiresAt else { return }
         do {
-            let windows = try await catalog.windows(for: application, previous: model.windows)
+            let axWindows = try await catalog.windows(for: application, previous: model.windows)
             guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
-            model.windows = windows
-            model.page = min(model.page, model.pageCount - 1)
-            model.message = nil
-            model.requiresScreenPermission = !permissions.screenCapture
-            guard !windows.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
-            let axDescriptors = windows.enumerated().map { WindowDescriptor(id: $0.offset, title: $0.element.title, frame: $0.element.frame, windowNumber: $0.element.windowNumber) }
-            let locationDescriptors = capture.loadWindowDescriptors(for: application.processIdentifier)
-            let spaceStates = WindowMatching.currentSpaceStates(accessibility: axDescriptors, system: locationDescriptors)
-            let previousSpaceStates = Dictionary(model.windows.map { ($0.id, $0.isOnCurrentSpace) }, uniquingKeysWith: { _, latest in latest })
-            let locatedWindows = windows.enumerated().map { index, window in
+
+            let locationDescriptors = capture.loadSpaceWindowDescriptors(for: application.processIdentifier,
+                                                                         targetDisplayID: target?.displayID)
+            let locationByID = Dictionary(locationDescriptors.map { ($0.id, $0) }, uniquingKeysWith: { current, _ in current })
+            let desktopStateByID = Dictionary(locationDescriptors.map { ($0.id, $0.locationLabel == nil) },
+                                              uniquingKeysWith: { current, _ in current })
+            let previousDesktopStates = Dictionary(model.windows.map { ($0.id, $0.isOnCurrentDesktop) },
+                                                   uniquingKeysWith: { _, latest in latest })
+            let locatedWindows = axWindows.map { window in
                 var updated = window
-                if !window.isMinimized {
-                    updated.isOnCurrentSpace = spaceStates[index] ?? previousSpaceStates[window.id] ?? true
+                if let number = window.windowNumber, let location = locationByID[Int(number)] {
+                    updated.locationLabel = location.locationLabel
+                    updated.locationDisplayID = location.locationDisplayID
+                    updated.locationSpaceID = location.locationSpaceID
+                    updated.isOnCurrentDesktop = location.locationLabel == nil
+                } else {
+                    updated.isOnCurrentDesktop = previousDesktopStates[window.id] ?? true
                 }
                 return updated
             }
-            model.windows = locatedWindows
-            positionPanel()
-            if !panel.isVisible { panel.orderFrontRegardless() }
+            model.requiresScreenPermission = !permissions.screenCapture
 
             guard permissions.screenCapture else {
+                model.windows = locatedWindows
+                model.page = min(model.page, model.pageCount - 1)
+                model.message = nil
+                guard !locatedWindows.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
+                positionPanel()
+                if !panel.isVisible { panel.orderFrontRegardless() }
                 model.thumbnails = [:]
                 return
             }
+
             let shareable: [SCWindow]
             do { shareable = try await capture.loadShareableWindows(for: application.processIdentifier) }
             catch {
                 guard session == currentSession, !Task.isCancelled else { return }
                 capture.logFailure(error, pid: application.processIdentifier)
-                markUnavailable()
                 permissions.refresh()
+                model.message = "暂时无法读取窗口，请检查辅助功能权限。"
+                model.thumbnails = [:]
+                positionPanel()
+                panel.orderFrontRegardless()
                 return
             }
             guard session == currentSession, !Task.isCancelled else { return }
+
             let scDescriptors = shareable.map { window in
-                WindowDescriptor(id: Int(window.windowID), title: window.title ?? "", frame: window.frame,
-                                  isOnScreen: window.isOnScreen,
-                                  isSignificant: window.frame.width >= 60 && window.frame.height >= 40)
+                let location = locationByID[Int(window.windowID)]
+                return WindowDescriptor(id: Int(window.windowID), title: window.title ?? "", frame: window.frame,
+                                        isOnScreen: window.isOnScreen,
+                                        isSignificant: window.frame.width >= 60 && window.frame.height >= 40,
+                                        locationLabel: location?.locationLabel,
+                                        locationDisplayID: location?.locationDisplayID,
+                                        locationSpaceID: location?.locationSpaceID)
             }
-            let spaceDescriptors = capture.loadSpaceWindowDescriptors(for: application.processIdentifier)
-            let captureDescriptors = Dictionary((scDescriptors + spaceDescriptors).map { ($0.id, $0) },
+            let captureDescriptors = Dictionary((scDescriptors + locationDescriptors).map { ($0.id, $0) },
                                                uniquingKeysWith: { current, _ in current }).values.sorted { $0.id < $1.id }
             let knownNumbers = Set(locatedWindows.compactMap(\.windowNumber))
+            let previousIDsByNumber = Dictionary(model.windows.compactMap { window in
+                window.windowNumber.map { ($0, window.id) }
+            }, uniquingKeysWith: { current, _ in current })
             let missingWindows = captureDescriptors.filter {
-                $0.isSignificant && !knownNumbers.contains(CGWindowID($0.id))
+                $0.isSignificant && !$0.title.isEmpty &&
+                    !knownNumbers.contains(CGWindowID($0.id)) &&
+                    !WindowCapture.isHiddenPlaceholderWindow(title: $0.title, isOnScreen: $0.isOnScreen)
             }
-            let allWindows = locatedWindows + missingWindows.map { descriptor in
-                AccessibleWindow(id: UUID(), element: nil, title: descriptor.title, frame: descriptor.frame,
-                                 windowNumber: CGWindowID(descriptor.id), isMinimized: false,
-                                 canClose: false, canMinimize: false, isOnCurrentSpace: descriptor.isOnScreen)
+            let syntheticWindows = missingWindows.map { descriptor in
+                let number = CGWindowID(descriptor.id)
+                return AccessibleWindow(id: previousIDsByNumber[number] ?? UUID(), element: nil,
+                                 title: descriptor.title, frame: descriptor.frame, windowNumber: number, isMinimized: false,
+                                 canClose: false, canMinimize: false,
+                                 isOnCurrentDesktop: desktopStateByID[descriptor.id] ?? (descriptor.locationLabel == nil),
+                                 locationLabel: descriptor.locationLabel,
+                                 locationDisplayID: descriptor.locationDisplayID,
+                                 locationSpaceID: descriptor.locationSpaceID)
             }
-            if missingWindows.count > 0 {
-                model.windows = allWindows
-                positionPanel()
-            }
+            let allWindows = locatedWindows + syntheticWindows
             let allDescriptors = allWindows.enumerated().map { index, window in
                 WindowDescriptor(id: index, title: window.title, frame: window.frame,
                                   windowNumber: window.windowNumber,
-                                  isOnScreen: window.isOnCurrentSpace,
+                                  isOnScreen: window.isOnCurrentDesktop,
                                   isSignificant: true)
             }
             let mapping = WindowMatching.match(accessibility: allDescriptors, capture: captureDescriptors)
+            let captureByID = Dictionary(captureDescriptors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let resolvedWindows = allWindows.enumerated().map { index, window in
+                var resolved = window
+                if let matched = mapping[index] {
+                    resolved.windowNumber = CGWindowID(matched)
+                    if let location = locationByID[matched] {
+                        resolved.locationLabel = location.locationLabel
+                        resolved.locationDisplayID = location.locationDisplayID
+                        resolved.locationSpaceID = location.locationSpaceID
+                        resolved.isOnCurrentDesktop = location.locationLabel == nil
+                    } else if let captured = captureByID[matched] {
+                        resolved.locationLabel = captured.locationLabel
+                        resolved.locationDisplayID = captured.locationDisplayID
+                        resolved.locationSpaceID = captured.locationSpaceID
+                        resolved.isOnCurrentDesktop = captured.locationLabel == nil
+                    }
+                }
+                return resolved
+            }
+            model.windows = resolvedWindows
+            model.page = min(model.page, model.pageCount - 1)
+            model.message = nil
+            guard !resolvedWindows.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
+            positionPanel()
+            if !panel.isVisible { panel.orderFrontRegardless() }
+
+            let accessibilityFrames = Dictionary(axWindows.compactMap { window in
+                window.windowNumber.map { (Int($0), window.frame) }
+            }, uniquingKeysWith: { current, _ in current })
             let visible = Set(model.visibleWindows.map(\.id))
-            for (index, window) in allWindows.enumerated() where visible.contains(window.id) {
+            for (index, window) in resolvedWindows.enumerated() where visible.contains(window.id) {
                 guard session == currentSession, !Task.isCancelled else { return }
                 let previous = model.thumbnails[window.id]
                 // 最小化会使窗口流暂停，保留明确标记的历史预览；从未捕获过则展示占位。
@@ -244,19 +296,28 @@ final class DockHoverController {
                     model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .minimized : .cached, capturedAt: previous?.capturedAt ?? 0)
                     continue
                 }
-                guard let windowID = mapping[index], let windowNumber = allWindows[index].windowNumber else {
+                guard let windowID = mapping[index], let windowNumber = resolvedWindows[index].windowNumber else {
                     model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
                     continue
                 }
                 do {
-                    let image: CGImage
+                    let image: CGImage?
                     if let source = shareable.first(where: { Int($0.windowID) == windowID }) {
-                        image = try await capture.capture(source)
+                        image = try await capture.captureThumbnail(
+                            source,
+                            stageManagerAccessibilityFrame: accessibilityFrames[Int(source.windowID)]
+                        )
                     } else {
                         image = try await capture.capture(windowID: CGWindowID(windowNumber))
                     }
                     guard session == currentSession, !Task.isCancelled else { return }
-                    model.thumbnails[window.id] = Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
+                    if let image {
+                        model.thumbnails[window.id] = Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
+                    } else {
+                        model.thumbnails[window.id] = Thumbnail(image: previous?.image,
+                                                                state: previous?.image == nil ? .unavailable : .cached,
+                                                                capturedAt: previous?.capturedAt ?? 0)
+                    }
                 } catch {
                     guard session == currentSession, !Task.isCancelled else { return }
                     capture.logFailure(error, pid: application.processIdentifier)
