@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 
+@_silgen_name("_AXUIElementGetWindow")
+private func axWindowNumber(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 enum AccessibilityService {
     static func value(_ element: AXUIElement, _ attribute: CFString) -> CFTypeRef? {
         var result: CFTypeRef?
@@ -14,6 +17,12 @@ enum AccessibilityService {
 
     static func string(_ element: AXUIElement, _ attribute: CFString) -> String {
         value(element, attribute) as? String ?? ""
+    }
+
+    static func windowNumber(_ element: AXUIElement) -> CGWindowID? {
+        var windowID: CGWindowID = 0
+        guard axWindowNumber(element, &windowID) == .success, windowID != 0 else { return nil }
+        return windowID
     }
 
     static func frame(_ element: AXUIElement) -> CGRect? {
@@ -156,6 +165,7 @@ struct AccessibleWindow: Identifiable, @unchecked Sendable {
     let element: AXUIElement
     let title: String
     let frame: CGRect
+    let windowNumber: CGWindowID?
     let isMinimized: Bool
     let canClose: Bool
     let canMinimize: Bool
@@ -191,7 +201,8 @@ actor WindowCatalog {
             var settable = DarwinBoolean(false)
             let canMinimize = AXUIElementIsAttributeSettable(element, kAXMinimizedAttribute as CFString, &settable) == .success && settable.boolValue
             return AccessibleWindow(id: previous.first(where: { CFEqual($0.element, element) })?.id ?? UUID(), element: element,
-                                    title: AccessibilityService.string(element, kAXTitleAttribute as CFString), frame: frame, isMinimized: minimized,
+                                    title: AccessibilityService.string(element, kAXTitleAttribute as CFString), frame: frame,
+                                    windowNumber: AccessibilityService.windowNumber(element), isMinimized: minimized,
                                     canClose: AccessibilityService.value(element, kAXCloseButtonAttribute as CFString) != nil, canMinimize: canMinimize)
         }
     }
