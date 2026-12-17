@@ -8,6 +8,7 @@ final class AppPreferences: ObservableObject {
     @Published var hoverDelay: Double { didSet { defaults.set(hoverDelay, forKey: "hoverDelay") } }
     @Published var cardWidth: Double { didSet { defaults.set(cardWidth, forKey: "cardWidth") } }
     @Published var excludedApplications: String { didSet { defaults.set(excludedApplications, forKey: "excludedApplications") } }
+    @Published var cacheForegroundPreviews: Bool { didSet { defaults.set(cacheForegroundPreviews, forKey: "cacheForegroundPreviews") } }
     @Published var isPaused = false
     @Published private(set) var launchAtLogin = false
     @Published private(set) var loginMessage: String?
@@ -19,6 +20,7 @@ final class AppPreferences: ObservableObject {
         let width = defaults.object(forKey: "cardWidth") as? Double ?? 240
         cardWidth = width.isFinite ? min(max(width, 180), 320) : 240
         excludedApplications = defaults.string(forKey: "excludedApplications") ?? ""
+        cacheForegroundPreviews = defaults.object(forKey: "cacheForegroundPreviews") as? Bool ?? true
         refreshLoginStatus()
     }
 

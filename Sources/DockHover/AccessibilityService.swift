@@ -8,8 +8,6 @@ private func axWindowNumber(_ element: AXUIElement, _ windowID: UnsafeMutablePoi
 
 private typealias SetFrontProcessWindowFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
 private typealias PostEventRecordFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>) -> CGError
-private typealias CGSMainConnectionFunction = @convention(c) () -> UInt32
-private typealias SetCurrentSpaceFunction = @convention(c) (UInt32, CFString, UInt64) -> CGError
 private let setFrontProcessWindowFunction: SetFrontProcessWindowFunction? = {
     guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
           let symbol = dlsym(skyLight, "_SLPSSetFrontProcessWithOptions") else { return nil }
@@ -20,26 +18,9 @@ private let postEventRecordFunction: PostEventRecordFunction? = {
           let symbol = dlsym(skyLight, "SLPSPostEventRecordTo") else { return nil }
     return unsafeBitCast(symbol, to: PostEventRecordFunction.self)
 }()
-private let cgsMainConnectionFunction: CGSMainConnectionFunction? = {
-    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let symbol = dlsym(skyLight, "CGSMainConnectionID") else { return nil }
-    return unsafeBitCast(symbol, to: CGSMainConnectionFunction.self)
-}()
-private let setCurrentSpaceFunction: SetCurrentSpaceFunction? = {
-    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let symbol = dlsym(skyLight, "SLSManagedDisplaySetCurrentSpace") else { return nil }
-    return unsafeBitCast(symbol, to: SetCurrentSpaceFunction.self)
-}()
 
 private func setFrontProcessWindow(_ processSerialNumber: UnsafeMutablePointer<ProcessSerialNumber>, _ windowID: CGWindowID, _ mode: UInt32) -> CGError? {
     setFrontProcessWindowFunction?(processSerialNumber, windowID, mode)
-}
-
-/// macOS 27 上仅前台进程不足以切换桌面，需要先切目标显示器当前 Space。
-private func switchToSpace(displayID: String, spaceID: UInt64) -> CGError? {
-    guard let connection = cgsMainConnectionFunction?(),
-          let setCurrentSpace = setCurrentSpaceFunction else { return nil }
-    return setCurrentSpace(connection, displayID as CFString, spaceID)
 }
 
 /// 通过窗口内容外的合成 mouse down/up 让目标成为 key window，不点击窗口内部。
@@ -250,6 +231,32 @@ struct AccessibleWindow: Identifiable, @unchecked Sendable {
     var locationSpaceID: UInt64? = nil
 }
 
+enum WindowAdmission {
+    /// 与 WindowSwitcher 一致，排除模态框和未正确标记的默认操作对话框。
+    static func isStandardWindow(subrole: String, isModal: Bool, hasDefaultButton: Bool,
+                                 hasFullScreenButton: Bool, frame: CGRect) -> Bool {
+        subrole == (kAXStandardWindowSubrole as String) && !isModal &&
+            !(hasDefaultButton && !hasFullScreenButton) &&
+            !frame.isEmpty && frame.width > 80 && frame.height > 50
+    }
+
+    static func standardFrame(of element: AXUIElement) -> CGRect? {
+        guard AccessibilityService.string(element, kAXRoleAttribute as CFString) == (kAXWindowRole as String),
+              let frame = AccessibilityService.frame(element) else { return nil }
+        let subrole = AccessibilityService.string(element, kAXSubroleAttribute as CFString)
+        let isModal = AccessibilityService.value(element, kAXModalAttribute as CFString) as? Bool ?? false
+        let hasDefaultButton = AccessibilityService.value(element, kAXDefaultButtonAttribute as CFString) != nil
+        let hasFullScreenButton = AccessibilityService.value(element, kAXFullScreenButtonAttribute as CFString) != nil
+        return isStandardWindow(subrole: subrole, isModal: isModal, hasDefaultButton: hasDefaultButton,
+                                hasFullScreenButton: hasFullScreenButton, frame: frame) ? frame : nil
+    }
+
+    static func windowTitle(_ title: String) -> String? {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.lowercased() == "undefined" ? nil : trimmed
+    }
+}
+
 enum WindowActionError: LocalizedError {
     case disappeared, unsupported, failed
     var errorDescription: String? {
@@ -262,27 +269,144 @@ enum WindowActionError: LocalizedError {
 }
 
 actor WindowCatalog {
-    func windows(for application: NSRunningApplication, previous: [AccessibleWindow]) throws -> [AccessibleWindow] {
+    private var verifiedWindows: [pid_t: [CGWindowID: AccessibleWindow]] = [:]
+
+    func groupedWindows(_ windows: [AccessibleWindow], for application: NSRunningApplication,
+                        locations: [WindowDescriptor]) -> [AccessibleWindow] {
+        guard windows.count > 1 else { return windows }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        let focusedValue = AccessibilityService.value(app, kAXFocusedWindowAttribute as CFString)
+            ?? AccessibilityService.value(app, kAXMainWindowAttribute as CFString)
+        let focused = focusedValue.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+        let locationByID = Dictionary(locations.map { (CGWindowID($0.id), $0) }, uniquingKeysWith: { first, _ in first })
+        var groups = [AXUIElement]()
+        let members = windows.map { window -> WindowTabGrouping.Member in
+            let observation = window.element.flatMap { WindowTabGrouping.observe($0) }
+            var groupIndex: Int?
+            if let observation {
+                if let index = groups.firstIndex(where: { CFEqual($0, observation.element) }) {
+                    groupIndex = index
+                } else {
+                    groupIndex = groups.count
+                    groups.append(observation.element)
+                }
+            }
+            let location = window.windowNumber.flatMap { locationByID[$0] }
+            let isFocused = window.element.flatMap { element in focused.map { CFEqual(element, $0) } } ?? false
+            return WindowTabGrouping.Member(number: window.windowNumber, title: window.title, group: groupIndex,
+                                            tabTitles: observation?.titles ?? [], selectedTitle: observation?.selectedTitle,
+                                            spaceID: location?.locationSpaceID, isOnScreen: location?.isOnScreen ?? false,
+                                            isFocused: isFocused, isMinimized: window.isMinimized)
+        }
+        let representatives = WindowTabGrouping.representatives(members)
+        return windows.enumerated().compactMap { representatives.contains($0.offset) ? $0.element : nil }
+    }
+
+    func focusedWindow(for application: NSRunningApplication) -> (CGWindowID, CGRect)? {
+        guard !application.isTerminated, AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        let value = AccessibilityService.value(app, kAXFocusedWindowAttribute as CFString)
+            ?? AccessibilityService.value(app, kAXMainWindowAttribute as CFString)
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let element = value as! AXUIElement
+        guard let number = AccessibilityService.windowNumber(element), let frame = WindowAdmission.standardFrame(of: element),
+              !(AccessibilityService.value(element, kAXMinimizedAttribute as CFString) as? Bool ?? false) else { return nil }
+        guard let title = WindowAdmission.windowTitle(AccessibilityService.string(element, kAXTitleAttribute as CFString)) else { return nil }
+        _ = recordWindow(element, number: number, title: title, frame: frame,
+                         pid: application.processIdentifier, previous: [])
+        return (number, frame)
+    }
+
+    func windows(for application: NSRunningApplication, previous: [AccessibleWindow]) -> [AccessibleWindow] {
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.15)
         var result: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &result)
-        guard error == .success || error == .noValue else { return previous }
-        let elements = result as? [AXUIElement] ?? []
-        return elements.prefix(100).compactMap { element in
-            let role = AccessibilityService.string(element, kAXRoleAttribute as CFString)
-            let subrole = AccessibilityService.string(element, kAXSubroleAttribute as CFString)
-            guard role == (kAXWindowRole as String), subrole != (kAXSystemDialogSubrole as String) else { return nil }
-            let minimized = AccessibilityService.value(element, kAXMinimizedAttribute as CFString) as? Bool ?? false
-            let frame = AccessibilityService.frame(element) ?? .zero
-            guard minimized || (frame.width > 60 && frame.height > 40) else { return nil }
-            var settable = DarwinBoolean(false)
-            let canMinimize = AXUIElementIsAttributeSettable(element, kAXMinimizedAttribute as CFString, &settable) == .success && settable.boolValue
-            return AccessibleWindow(id: previous.first(where: { CFEqual($0.element, element) })?.id ?? UUID(), element: element,
-                                    title: AccessibilityService.string(element, kAXTitleAttribute as CFString), frame: frame,
-                                    windowNumber: AccessibilityService.windowNumber(element), isMinimized: minimized,
-                                    canClose: AccessibilityService.value(element, kAXCloseButtonAttribute as CFString) != nil, canMinimize: canMinimize)
+        guard error == .success || error == .noValue else {
+            // AX 超时期间只保留 WindowServer 仍能确认属于该进程的窗口。
+            return previous.filter { window in
+                guard window.element != nil, let number = window.windowNumber else { return false }
+                var rawNumber = UnsafeRawPointer(bitPattern: UInt(number))
+                let numbers = CFArrayCreate(nil, &rawNumber, 1, nil)
+                let descriptions = CGWindowListCreateDescriptionFromArray(numbers) as? [[CFString: Any]]
+                return descriptions?.contains { ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier } == true
+            }
         }
+        let elements = result as? [AXUIElement] ?? []
+        var windows = [AccessibleWindow]()
+        for element in elements.prefix(100) {
+            AXUIElementSetMessagingTimeout(element, 0.15)
+            let number = AccessibilityService.windowNumber(element)
+            let minimized = AccessibilityService.value(element, kAXMinimizedAttribute as CFString) as? Bool ?? false
+            // 某些 SWT 对话框报告为标准窗口，默认按钮和全屏按钮可用于识别。
+            guard let frame = WindowAdmission.standardFrame(of: element) else {
+                if let number { verifiedWindows[application.processIdentifier]?[number] = nil }
+                continue
+            }
+            guard let title = WindowAdmission.windowTitle(AccessibilityService.string(element, kAXTitleAttribute as CFString)) else {
+                if let number { verifiedWindows[application.processIdentifier]?[number] = nil }
+                continue
+            }
+            windows.append(recordWindow(element, number: number, title: title, frame: frame, minimized: minimized,
+                                        pid: application.processIdentifier, previous: previous))
+        }
+        return Self.orderedByCreation(windows)
+    }
+
+    /// 同应用窗口按窗口号稳定排序；窗口号缺失时沿用 AX 返回的当前顺序。
+    static func orderedByCreation(_ windows: [AccessibleWindow]) -> [AccessibleWindow] {
+        windows.enumerated().sorted { lhs, rhs in
+            switch (lhs.element.windowNumber, rhs.element.windowNumber) {
+            case let (left?, right?): return left < right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
+    }
+
+    private func recordWindow(_ element: AXUIElement, number: CGWindowID?, title: String, frame: CGRect,
+                              minimized: Bool = false, pid: pid_t, previous: [AccessibleWindow]) -> AccessibleWindow {
+        let known = number.flatMap { verifiedWindows[pid]?[$0] }
+        let id = (previous + [known].compactMap { $0 }).first { window in
+            guard let oldElement = window.element else { return false }
+            return CFEqual(oldElement, element)
+        }?.id ?? UUID()
+        var settable = DarwinBoolean(false)
+        let canMinimize = AXUIElementIsAttributeSettable(element, kAXMinimizedAttribute as CFString, &settable) == .success && settable.boolValue
+        let window = AccessibleWindow(id: id, element: element, title: title, frame: frame, windowNumber: number,
+                                      isMinimized: minimized, canClose: AccessibilityService.value(element, kAXCloseButtonAttribute as CFString) != nil,
+                                      canMinimize: canMinimize)
+        if let number { verifiedWindows[pid, default: [:]][number] = window }
+        return window
+    }
+
+    /// AX 可能只列出当前桌面。恢复其他桌面时重新读取原 AX 元素确认窗口仍有效。
+    func windowsOnOtherDesktops(for pid: pid_t, locations: [WindowDescriptor], excluding numbers: Set<CGWindowID>) -> [AccessibleWindow] {
+        guard let verified = verifiedWindows[pid] else { return [] }
+        let locationNumbers = Set(locations.map { CGWindowID($0.id) })
+        verifiedWindows[pid] = verified.filter { numbers.contains($0.key) || locationNumbers.contains($0.key) }
+        return locations.compactMap { location in
+            let number = CGWindowID(location.id)
+            guard !numbers.contains(number), location.locationSpaceID != nil, location.locationLabel != nil,
+                  location.isSignificant, let window = verified[number], let element = window.element,
+                  AccessibilityService.windowNumber(element) == number,
+                  let frame = WindowAdmission.standardFrame(of: element),
+                  let title = WindowAdmission.windowTitle(AccessibilityService.string(element, kAXTitleAttribute as CFString)) else { return nil }
+            var restored = recordWindow(element, number: number, title: title, frame: frame, minimized: window.isMinimized,
+                                        pid: pid, previous: [window])
+            restored.isOnCurrentDesktop = false
+            restored.locationLabel = location.locationLabel
+            restored.locationDisplayID = location.locationDisplayID
+            restored.locationSpaceID = location.locationSpaceID
+            return restored
+        }
+    }
+
+    func forgetApplication(_ pid: pid_t) {
+        verifiedWindows[pid] = nil
     }
 
     private func validate(_ window: AccessibleWindow, application: NSRunningApplication) throws {
@@ -300,11 +424,6 @@ actor WindowCatalog {
     func focus(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         guard AXIsProcessTrusted() else { throw WindowActionError.failed }
         guard !application.isTerminated else { throw WindowActionError.disappeared }
-        if !window.isOnCurrentDesktop,
-           let displayID = window.locationDisplayID,
-           let spaceID = window.locationSpaceID {
-            _ = switchToSpace(displayID: displayID, spaceID: spaceID)
-        }
         if !window.isOnCurrentDesktop, let windowNumber = window.windowNumber {
             if let element = window.element, window.isMinimized {
                 _ = AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)

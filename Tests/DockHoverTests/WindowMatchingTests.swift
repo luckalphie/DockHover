@@ -91,11 +91,4 @@ struct WindowMatchingTests {
         #expect(!WindowCapture.isStageManagerProxy(capturedFrame: first, accessibilityFrame: first))
     }
 
-    @Test("排除离屏 undefined 幽灵窗口")
-    func hiddenPlaceholderWindow() {
-        #expect(WindowCapture.isHiddenPlaceholderWindow(title: " undefined ", isOnScreen: false))
-        #expect(!WindowCapture.isHiddenPlaceholderWindow(title: "undefined", isOnScreen: true))
-        #expect(!WindowCapture.isHiddenPlaceholderWindow(title: "IM", isOnScreen: false))
-    }
-
 }
