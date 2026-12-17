@@ -11,6 +11,7 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 - Windows 11 style horizontal cards, with up to six windows per page based on the available screen width.
 - Each card shows the app icon, window title, and an aspect-fit thumbnail. Hovering reveals minimize, restore, and close controls.
 - Includes windows from the current desktop, other desktops, and other displays. Displays are numbered from left to right. Windows on another display use a muted card labeled "Display N"; windows on another desktop of the same display are labeled "Desktop N".
+- Windows of the same app stay in creation order; focusing a window does not reshuffle the cards.
 - Independent window capture preserves the aspect ratio of landscape, portrait, and ultra-wide windows.
 - Configure hover delay, thumbnail width, excluded apps, and launch at login.
 - Pause, resume, open settings, and quit from the menu bar.
@@ -37,7 +38,7 @@ Diagnostics are available with `dist/DockHover.app/Contents/MacOS/DockHover --di
 
 **Accessibility** is used to identify Dock items and enumerate or operate windows. **Screen recording** is used to generate window thumbnails; audio is not captured. Global event monitors dismiss the preview on Escape or an outside click and do not store keystrokes.
 
-Window content is requested only while a preview is open. Visible cards are captured about once per second, one frame at a time, rather than as a high-frame-rate stream. Thumbnails stay in memory, with at most 12 windows cached. The cache is cleared when the panel closes, the screen locks, or the app is paused. Images and titles are never uploaded. Apart from GitHub Releases access when the user manually checks for updates, DockHover has no networking, telemetry, or account system. Settings are stored in the macOS user preferences system.
+Visible cards are captured about once per second. With **Cache foreground windows** enabled, DockHover also captures the focused window after it settles and refreshes it at most once every 15 seconds. This cache stays in memory, up to 30 windows or 40 MB, and is cleared on lock, sleep, pause, permission revocation, or when the setting is disabled. Excluded apps are skipped. Images and titles are never uploaded or saved to disk. Apart from GitHub Releases access when the user manually checks for updates, DockHover has no networking, telemetry, or account system. Settings are stored in the macOS user preferences system.
 
 Hover detection first uses the system hit-test result, then falls back to Dock accessibility elements and icon geometry. A mouse transit area between the Dock and preview panel keeps the panel open while the pointer moves slowly toward it.
 
@@ -45,9 +46,11 @@ Closing a window may trigger the owning app's unsaved-changes dialog. DockHover 
 
 ## Stage Manager and window state
 
-DockHover captures each window independently with ScreenCaptureKit. Stage Manager surfaces that remain directly capturable use the normal frame. When macOS exposes only the transformed sidebar proxy, DockHover detects the window quadrilateral with Vision and applies perspective correction using the accessibility window's aspect ratio. The result is upright, but the sidebar proxy has less image detail than a normal window capture.
+DockHover captures windows independently with ScreenCaptureKit. For transformed Stage Manager previews, it prefers a cached foreground frame. When no cached frame is available, it estimates the window edges from transparency and corrects perspective, using Vision as a fallback for known proxies. Corrected images can have less detail than normal captures. The foreground cache can be disabled in General settings.
 
-Accessibility and capture windows are matched through public interfaces. The app first tries a unique title plus geometry, then a unique nonempty title. Ambiguous matches show a placeholder instead of assigning the wrong image. Window actions always target the real accessibility window.
+Accessibility supplies the window list. Capture and desktop information supply thumbnails and locations for those windows. Previously confirmed windows on other desktops are retained while their accessibility elements remain valid. Window numbers take priority when matching previews.
+
+Windows merged into a macOS tab group appear as one preview. The selected tab represents the group, while separate windows remain available individually.
 
 Minimized windows remain in the list so they can be restored. A cached frame is labeled "Last Preview"; a window that was never captured shows "Window Minimized". The cache does not survive a panel session, so reopening the panel does not guarantee a minimized-window frame. Capture failures are likewise distinguished from a cached preview.
 

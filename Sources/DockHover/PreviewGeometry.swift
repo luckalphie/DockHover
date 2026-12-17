@@ -93,6 +93,7 @@ enum WindowMatching {
             if let match = result[firstWindow.id] {
                 return [firstWindow.id: match]
             }
+            guard firstWindow.windowNumber == nil else { return [:] }
             if !firstWindow.title.isEmpty {
                 let titleMatches = candidates.filter { $0.title == firstWindow.title }
                 if titleMatches.count == 1, let match = titleMatches.first {
@@ -113,7 +114,8 @@ enum WindowMatching {
 
         enum MatchRule { case exact, title, missingTitle }
         for rule in [MatchRule.exact, .title, .missingTitle] {
-            let remainingAX = accessibility.filter { result[$0.id] == nil }
+            // AX 已提供窗口号时，缺少截图不能改配到同名的其他窗口。
+            let remainingAX = accessibility.filter { result[$0.id] == nil && $0.windowNumber == nil }
             let remainingCapture = candidates.filter { !used.contains($0.id) }
             var proposals: [Int: [Int]] = [:]
             for window in remainingAX {

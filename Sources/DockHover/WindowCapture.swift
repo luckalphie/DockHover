@@ -163,12 +163,6 @@ final class WindowCapture {
             capturedFrame.height < accessibilityFrame.height * 0.85
     }
 
-    /// Electron 应用可能留下名为 undefined 的离屏黑色窗口，只过滤未进入 AX 列表的合成项。
-    nonisolated static func isHiddenPlaceholderWindow(title: String, isOnScreen: Bool) -> Bool {
-        guard !isOnScreen else { return false }
-        return title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "undefined"
-    }
-
     private func allSpaceWindowMemberships() -> [CGWindowID: [SpaceMembership]] {
         guard let connection = Self.cgsMainConnection?(),
               let copyManagedDisplaySpaces = Self.cgsManagedDisplaySpaces,
@@ -264,7 +258,7 @@ final class WindowCapture {
         guard let connection = Self.cgsMainConnection?(),
               let captureWindowList = Self.cgsCaptureWindowList else { throw WindowActionError.failed }
         var windowID = windowID
-        let options: UInt32 = (1 << 19) | (1 << 8)
+        let options: UInt32 = (1 << 19) | (1 << 8) | (1 << 11)
         let images = captureWindowList(connection, &windowID, 1, options).takeRetainedValue() as? [CGImage]
         guard let image = images?.first else { throw WindowActionError.failed }
         return image
@@ -281,6 +275,7 @@ final class WindowCapture {
         configuration.scalesToFit = true
         configuration.preservesAspectRatio = true
         configuration.ignoreShadowsSingleWindow = true
+        configuration.ignoreGlobalClipSingleWindow = true
         configuration.showsCursor = false
         configuration.capturesAudio = false
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
@@ -288,12 +283,18 @@ final class WindowCapture {
         return image
     }
 
-    func captureThumbnail(_ window: SCWindow, stageManagerAccessibilityFrame: CGRect?) async throws -> CGImage? {
-        let image = try await capture(window)
-        guard let frame = stageManagerAccessibilityFrame,
-              Self.isStageManagerProxy(capturedFrame: window.frame, accessibilityFrame: frame),
-              frame.width > 0, frame.height > 0 else { return image }
-        return await perspective.rectify(image, aspectRatio: frame.width / frame.height)
+    func prepareThumbnail(_ image: CGImage, capturedFrame: CGRect?, accessibilityFrame: CGRect?) async -> StageManagerPerspective.Result {
+        let knownProxy: Bool
+        var aspectRatio: CGFloat?
+        if let frame = accessibilityFrame, frame.width > 0, frame.height > 0 {
+            aspectRatio = frame.width / frame.height
+            knownProxy = capturedFrame.map { Self.isStageManagerProxy(capturedFrame: $0, accessibilityFrame: frame) } ?? false
+        } else {
+            knownProxy = false
+        }
+        // 侧栏代理可能没有 AX 窗口；小尺寸仅用于决定是否尝试识别图像边缘。
+        let possibleProxy = capturedFrame.map { $0.width > 0 && $0.height > 0 && $0.width <= 320 && $0.height <= 320 } ?? false
+        return await perspective.prepare(image, aspectRatio: aspectRatio, knownProxy: knownProxy, possibleProxy: possibleProxy)
     }
 
     func logFailure(_ error: Error, pid: pid_t) {

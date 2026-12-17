@@ -19,8 +19,9 @@ final class DockHoverController {
     private let preferences: AppPreferences
     private let permissions: PermissionStore
     private let dock = DockObserver()
-    private let catalog = WindowCatalog()
+    private let catalog: WindowCatalog
     private let capture = WindowCapture()
+    private let foregroundCache: ForegroundPreviewCache
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Preview")
     private var panel: PreviewPanel!
     private var timer: Timer?
@@ -30,10 +31,14 @@ final class DockHoverController {
     private var hover = HoverIntent()
     private var eventMonitors: [Any] = []
     private var suspended = false
+    private var nextObservationAt: TimeInterval = 0
     private var messageExpiresAt: TimeInterval = 0
     var openSettings: (() -> Void)?
 
     init(preferences: AppPreferences, permissions: PermissionStore) {
+        let catalog = WindowCatalog()
+        self.catalog = catalog
+        self.foregroundCache = ForegroundPreviewCache(catalog: catalog)
         self.preferences = preferences
         self.permissions = permissions
         configurePanel()
@@ -73,6 +78,7 @@ final class DockHoverController {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(applicationTerminated(_:)), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         // 锁屏通知用于立即清理内存缩略图；不读取锁屏上的窗口内容。
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(willSleep), name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(didWake), name: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil)
@@ -82,6 +88,7 @@ final class DockHoverController {
 
     func stop() {
         timer?.invalidate()
+        foregroundCache.setEnabled(false)
         eventMonitors.forEach(NSEvent.removeMonitor)
         eventMonitors = []
         dismiss()
@@ -106,12 +113,19 @@ final class DockHoverController {
     }
 
     private func tick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let cacheEnabled = !suspended && !preferences.isPaused && preferences.cacheForegroundPreviews &&
+            permissions.accessibility && permissions.screenCapture
+        foregroundCache.setEnabled(cacheEnabled)
+        if cacheEnabled && now >= nextObservationAt {
+            nextObservationAt = now + 1
+            foregroundCache.observe { [preferences] in preferences.isExcluded($0) }
+        }
         guard !suspended, !preferences.isPaused, permissions.accessibility else {
             if target != nil { dismiss() }
             hover.reset()
             return
         }
-        let now = ProcessInfo.processInfo.systemUptime
         let point = NSEvent.mouseLocation
         if panel.isVisible, let target,
            panel.frame.contains(point) || PreviewGeometry.inTransit(point, anchor: target.anchor, panel: panel.frame, edge: target.edge) {
@@ -171,14 +185,12 @@ final class DockHoverController {
         }
         guard !model.isOperating, ProcessInfo.processInfo.systemUptime >= messageExpiresAt else { return }
         do {
-            let axWindows = try await catalog.windows(for: application, previous: model.windows)
+            let axWindows = await catalog.windows(for: application, previous: model.windows)
             guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
 
             let locationDescriptors = capture.loadSpaceWindowDescriptors(for: application.processIdentifier,
                                                                          targetDisplayID: target?.displayID)
             let locationByID = Dictionary(locationDescriptors.map { ($0.id, $0) }, uniquingKeysWith: { current, _ in current })
-            let desktopStateByID = Dictionary(locationDescriptors.map { ($0.id, $0.locationLabel == nil) },
-                                              uniquingKeysWith: { current, _ in current })
             let previousDesktopStates = Dictionary(model.windows.map { ($0.id, $0.isOnCurrentDesktop) },
                                                    uniquingKeysWith: { _, latest in latest })
             let locatedWindows = axWindows.map { window in
@@ -196,10 +208,12 @@ final class DockHoverController {
             model.requiresScreenPermission = !permissions.screenCapture
 
             guard permissions.screenCapture else {
-                model.windows = locatedWindows
+                let grouped = await catalog.groupedWindows(locatedWindows, for: application, locations: locationDescriptors)
+                guard session == currentSession, !Task.isCancelled else { return }
+                model.windows = grouped
                 model.page = min(model.page, model.pageCount - 1)
                 model.message = nil
-                guard !locatedWindows.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
+                guard !grouped.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
                 positionPanel()
                 if !panel.isVisible { panel.orderFrontRegardless() }
                 model.thumbnails = [:]
@@ -212,10 +226,19 @@ final class DockHoverController {
                 guard session == currentSession, !Task.isCancelled else { return }
                 capture.logFailure(error, pid: application.processIdentifier)
                 permissions.refresh()
-                model.message = "暂时无法读取窗口，请检查辅助功能权限。"
-                model.thumbnails = [:]
-                positionPanel()
-                panel.orderFrontRegardless()
+                let grouped = await catalog.groupedWindows(locatedWindows, for: application, locations: locationDescriptors)
+                guard session == currentSession, !Task.isCancelled else { return }
+                model.windows = grouped
+                model.page = min(model.page, model.pageCount - 1)
+                model.message = nil
+                if grouped.isEmpty {
+                    panel.orderOut(nil)
+                    model.thumbnails = [:]
+                } else {
+                    markUnavailable()
+                    positionPanel()
+                    panel.orderFrontRegardless()
+                }
                 return
             }
             guard session == currentSession, !Task.isCancelled else { return }
@@ -231,26 +254,12 @@ final class DockHoverController {
             }
             let captureDescriptors = Dictionary((scDescriptors + locationDescriptors).map { ($0.id, $0) },
                                                uniquingKeysWith: { current, _ in current }).values.sorted { $0.id < $1.id }
-            let knownNumbers = Set(locatedWindows.compactMap(\.windowNumber))
-            let previousIDsByNumber = Dictionary(model.windows.compactMap { window in
-                window.windowNumber.map { ($0, window.id) }
-            }, uniquingKeysWith: { current, _ in current })
-            let missingWindows = captureDescriptors.filter {
-                $0.isSignificant && !$0.title.isEmpty &&
-                    !knownNumbers.contains(CGWindowID($0.id)) &&
-                    !WindowCapture.isHiddenPlaceholderWindow(title: $0.title, isOnScreen: $0.isOnScreen)
-            }
-            let syntheticWindows = missingWindows.map { descriptor in
-                let number = CGWindowID(descriptor.id)
-                return AccessibleWindow(id: previousIDsByNumber[number] ?? UUID(), element: nil,
-                                 title: descriptor.title, frame: descriptor.frame, windowNumber: number, isMinimized: false,
-                                 canClose: false, canMinimize: false,
-                                 isOnCurrentDesktop: desktopStateByID[descriptor.id] ?? (descriptor.locationLabel == nil),
-                                 locationLabel: descriptor.locationLabel,
-                                 locationDisplayID: descriptor.locationDisplayID,
-                                 locationSpaceID: descriptor.locationSpaceID)
-            }
-            let allWindows = locatedWindows + syntheticWindows
+            // 系统截图表面不能直接生成卡片，只补回此前由 AX 确认的跨桌面窗口。
+            let recovered = await catalog.windowsOnOtherDesktops(for: application.processIdentifier, locations: locationDescriptors,
+                                                                 excluding: Set(locatedWindows.compactMap(\.windowNumber)))
+            guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
+            let allWindows = await catalog.groupedWindows(locatedWindows + recovered, for: application, locations: locationDescriptors)
+            guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
             let allDescriptors = allWindows.enumerated().map { index, window in
                 WindowDescriptor(id: index, title: window.title, frame: window.frame,
                                   windowNumber: window.windowNumber,
@@ -301,37 +310,41 @@ final class DockHoverController {
                     continue
                 }
                 do {
-                    let image: CGImage?
-                    if let source = shareable.first(where: { Int($0.windowID) == windowID }) {
-                        image = try await capture.captureThumbnail(
-                            source,
-                            stageManagerAccessibilityFrame: accessibilityFrames[Int(source.windowID)]
-                        )
-                    } else {
-                        image = try await capture.capture(windowID: CGWindowID(windowNumber))
+                    let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: windowNumber)
+                    if let cached, let source = shareable.first(where: { Int($0.windowID) == windowID }),
+                       let frame = accessibilityFrames[windowID],
+                       WindowCapture.isStageManagerProxy(capturedFrame: source.frame, accessibilityFrame: frame) {
+                        model.thumbnails[window.id] = cached
+                        continue
                     }
-                    guard session == currentSession, !Task.isCancelled else { return }
-                    if let image {
-                        model.thumbnails[window.id] = Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
+                    let raw: CGImage
+                    let sourceFrame: CGRect?
+                    if let source = shareable.first(where: { Int($0.windowID) == windowID }) {
+                        raw = try await capture.capture(source)
+                        sourceFrame = source.frame
                     } else {
-                        model.thumbnails[window.id] = Thumbnail(image: previous?.image,
-                                                                state: previous?.image == nil ? .unavailable : .cached,
-                                                                capturedAt: previous?.capturedAt ?? 0)
+                        raw = try await capture.capture(windowID: windowNumber)
+                        sourceFrame = nil
+                    }
+                    let prepared = await capture.prepareThumbnail(raw, capturedFrame: sourceFrame,
+                                                                  accessibilityFrame: accessibilityFrames[windowID])
+                    guard session == currentSession, !Task.isCancelled else { return }
+                    switch prepared {
+                    case .straight(let image):
+                        model.thumbnails[window.id] = Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
+                    case .corrected(let image):
+                        model.thumbnails[window.id] = cached ?? Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
+                    case .unavailable:
+                        model.thumbnails[window.id] = cached ?? Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
                     }
                 } catch {
                     guard session == currentSession, !Task.isCancelled else { return }
                     capture.logFailure(error, pid: application.processIdentifier)
-                    model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
+                    let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: windowNumber)
+                    model.thumbnails[window.id] = cached ?? Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
                 }
             }
             model.pruneCache()
-        } catch {
-            guard session == currentSession, !Task.isCancelled else { return }
-            model.message = "暂时无法读取窗口，请检查辅助功能权限。"
-            model.thumbnails = [:]
-            positionPanel()
-            panel.orderFrontRegardless()
-            logger.error("window query failed pid=\(application.processIdentifier, privacy: .public)")
         }
     }
 
@@ -384,7 +397,13 @@ final class DockHoverController {
         }
     }
 
-    @objc private func willSleep() { suspended = true; dismiss(); hover.reset() }
+    @objc private func applicationTerminated(_ notification: Notification) {
+        if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+            foregroundCache.removeWindows(for: app.processIdentifier)
+            Task { await catalog.forgetApplication(app.processIdentifier) }
+        }
+    }
+    @objc private func willSleep() { suspended = true; foregroundCache.setEnabled(false); dismiss(); hover.reset() }
     @objc private func didWake() { suspended = false; permissions.refresh(); hover.reset() }
     @objc private func screenChanged() { dismiss(); hover.reset() }
     @objc private func menuOpened() { dismiss(suppress: true) }
