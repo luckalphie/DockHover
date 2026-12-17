@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func configureMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: "DockHover")
+            button.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: "DockHover")
             button.image?.isTemplate = true
             button.toolTip = "DockHover · 悬停预览，轻松切窗"
         }
