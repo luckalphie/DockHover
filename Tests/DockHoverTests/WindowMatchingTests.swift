@@ -54,6 +54,21 @@ struct WindowMatchingTests {
         #expect(WindowMatching.match(accessibility: [], capture: [WindowDescriptor(id: 11, title: "文档", frame: first)]).isEmpty)
     }
 
+    @Test("单窗口按 PID 匹配，忽略 1x1 辅助窗口")
+    func singleWindowIgnoresTinyCaptureWindows() {
+        let ax = [WindowDescriptor(id: 0, title: "云平台 - Microsoft Edge", frame: first)]
+        let capture = [WindowDescriptor(id: 11, title: "", frame: CGRect(x: 0, y: 0, width: 1, height: 1), isSignificant: false),
+                       WindowDescriptor(id: 12, title: "云平台 - Microsoft Edge", frame: first)]
+        #expect(WindowMatching.match(accessibility: ax, capture: capture) == [0: 12])
+    }
+
+    @Test("多窗口仍按标题和几何消歧")
+    func multipleWindowsKeepTitleMatching() {
+        let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "画布", frame: second)]
+        let capture = [WindowDescriptor(id: 12, title: "画布", frame: second), WindowDescriptor(id: 11, title: "文档", frame: first)]
+        #expect(WindowMatching.match(accessibility: ax, capture: capture) == [0: 11, 1: 12])
+    }
+
     @Test("区分当前空间与其他空间的窗口")
     func currentSpaceStates() {
         let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "画布", frame: second)]

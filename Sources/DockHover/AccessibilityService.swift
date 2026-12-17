@@ -179,7 +179,7 @@ actor WindowCatalog {
         AXUIElementSetMessagingTimeout(app, 0.15)
         var result: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &result)
-        guard error == .success || error == .noValue else { throw WindowActionError.failed }
+        guard error == .success || error == .noValue else { return previous }
         let elements = result as? [AXUIElement] ?? []
         return elements.prefix(100).compactMap { element in
             let role = AccessibilityService.string(element, kAXRoleAttribute as CFString)
