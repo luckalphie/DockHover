@@ -27,7 +27,7 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] Moving from an icon into the panel does not dismiss it; leaving, Escape, and outside clicks do.
 - [ ] Bottom, left, and right Dock positions work with magnification and autohide enabled.
 - [ ] Paging works with more windows than fit on one page, without capturing every window at once.
-- [ ] Stage Manager on and off: landscape, portrait, and ultra-wide windows remain unstretched.
+- [ ] Stage Manager on and off: landscape, portrait, and ultra-wide windows remain upright; sidebar proxy previews are rectified and accept lower detail.
 - [ ] Switching Stage Manager sets does not mismatch thumbnails, leave persistent black images, or steal focus.
 - [ ] Windows on other desktops and in full screen can be enumerated, captured, and activated.
 - [ ] Mixed Retina and non-Retina displays, Dock movement between displays, and display disconnects preserve layout.
@@ -41,4 +41,6 @@ These checks require permissions. An unchecked item does not mean it passed.
 
 Public accessibility APIs do not expose a unified window ID that this implementation can rely on. The app uses conservative matching. Some windows may therefore lack a thumbnail, but a title is never used to guess the target of a window action.
 
-Capture uses a single frame about once per second. It does not process video-stream frame metadata and does not promise a correct frame during every Stage Manager animation. Hands-on testing must decide whether animation-stability detection or another capture strategy is needed.
+Stage Manager exposes the current sidebar window only as a transformed, lower-resolution proxy. Perspective correction restores a rectangular preview, but cannot recover image detail removed by the system proxy or guarantee a correct frame during every animation.
+
+Capture uses a single frame about once per second. It does not process video-stream frame metadata. Hands-on testing must decide whether animation-stability detection or another capture strategy is needed.

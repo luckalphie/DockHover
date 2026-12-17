@@ -76,11 +76,26 @@ struct WindowMatchingTests {
         #expect(WindowMatching.match(accessibility: ax, capture: capture) == [0: 11])
     }
 
-    @Test("区分当前空间与其他空间的窗口")
-    func currentSpaceStates() {
-        let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "画布", frame: second)]
-        let system = [WindowDescriptor(id: 11, title: "文档", frame: first, isOnScreen: true),
-                      WindowDescriptor(id: 12, title: "画布", frame: second, isOnScreen: false)]
-        #expect(WindowMatching.currentSpaceStates(accessibility: ax, system: system) == [0: true, 1: false])
+    @Test("台前调度真实窗口保留，幽灵窗口过滤")
+    func stageManagerWindowPresentation() {
+        #expect(WindowCapture.isPresentedWindow(attributes: 0x1, tags: 0x300000100480001, parentID: 0, alpha: 1))
+        #expect(WindowCapture.isPresentedWindow(attributes: 0x3, tags: 0x300000100082401, parentID: 0, alpha: 1))
+        #expect(!WindowCapture.isPresentedWindow(attributes: 0x1, tags: 0x100080001, parentID: 0, alpha: 1))
+        #expect(!WindowCapture.isPresentedWindow(attributes: 0x1, tags: 0x200000090040, parentID: 0, alpha: 1))
     }
+
+    @Test("只需校正在侧栏缩小的台前调度代理")
+    func stageManagerProxyGeometry() {
+        #expect(WindowCapture.isStageManagerProxy(capturedFrame: CGRect(x: 0, y: 0, width: 100, height: 114),
+                                                 accessibilityFrame: CGRect(x: 0, y: 0, width: 877, height: 535)))
+        #expect(!WindowCapture.isStageManagerProxy(capturedFrame: first, accessibilityFrame: first))
+    }
+
+    @Test("排除离屏 undefined 幽灵窗口")
+    func hiddenPlaceholderWindow() {
+        #expect(WindowCapture.isHiddenPlaceholderWindow(title: " undefined ", isOnScreen: false))
+        #expect(!WindowCapture.isHiddenPlaceholderWindow(title: "undefined", isOnScreen: true))
+        #expect(!WindowCapture.isHiddenPlaceholderWindow(title: "IM", isOnScreen: false))
+    }
+
 }

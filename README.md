@@ -10,7 +10,7 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 - Close, minimize, and restore windows without terminating the owning process.
 - Windows 11 style horizontal cards, with up to six windows per page based on the available screen width.
 - Each card shows the app icon, window title, and an aspect-fit thumbnail. Hovering reveals minimize, restore, and close controls.
-- Includes windows on the current desktop and in other desktop spaces. Other-space windows use a muted card and an "Other Space" badge.
+- Includes windows from the current desktop, other desktops, and other displays. Displays are numbered from left to right. Windows on another display use a muted card labeled "Display N"; windows on another desktop of the same display are labeled "Desktop N".
 - Independent window capture preserves the aspect ratio of landscape, portrait, and ultra-wide windows.
 - Configure hover delay, thumbnail width, excluded apps, and launch at login.
 - Pause, resume, open settings, and quit from the menu bar.
@@ -45,7 +45,7 @@ Closing a window may trigger the owning app's unsaved-changes dialog. DockHover 
 
 ## Stage Manager and window state
 
-DockHover captures each window independently with ScreenCaptureKit. It does not capture the Stage Manager sidebar as a screen region. Capture configuration and SwiftUI presentation preserve the source aspect ratio; accessibility geometry is never used to stretch an image.
+DockHover captures each window independently with ScreenCaptureKit. Stage Manager surfaces that remain directly capturable use the normal frame. When macOS exposes only the transformed sidebar proxy, DockHover detects the window quadrilateral with Vision and applies perspective correction using the accessibility window's aspect ratio. The result is upright, but the sidebar proxy has less image detail than a normal window capture.
 
 Accessibility and capture windows are matched through public interfaces. The app first tries a unique title plus geometry, then a unique nonempty title. Ambiguous matches show a placeholder instead of assigning the wrong image. Window actions always target the real accessibility window.
 

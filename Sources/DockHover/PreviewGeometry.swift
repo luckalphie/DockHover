@@ -68,6 +68,9 @@ struct WindowDescriptor: Equatable {
     var windowNumber: CGWindowID? = nil
     var isOnScreen: Bool = true
     var isSignificant: Bool = true
+    var locationLabel: String? = nil
+    var locationDisplayID: String? = nil
+    var locationSpaceID: UInt64? = nil
 }
 
 enum WindowMatching {
@@ -141,12 +144,6 @@ enum WindowMatching {
         abs(lhs.width - rhs.width) < 3 && abs(lhs.height - rhs.height) < 3
     }
 
-    /// 返回辅助功能窗口是否位于当前可见空间；最小化窗口不参与判断。
-    static func currentSpaceStates(accessibility: [WindowDescriptor], system: [WindowDescriptor]) -> [Int: Bool] {
-        let matches = match(accessibility: accessibility, capture: system)
-        let systemByID = Dictionary(system.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
-        return matches.compactMapValues { systemByID[$0]?.isOnScreen }
-    }
 }
 
 struct HoverIntent {

@@ -1,18 +1,68 @@
 import AppKit
 import ApplicationServices
+import CoreGraphics
 import Darwin
 
 @_silgen_name("_AXUIElementGetWindow")
 private func axWindowNumber(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
 
 private typealias SetFrontProcessWindowFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
+private typealias PostEventRecordFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>) -> CGError
+private typealias CGSMainConnectionFunction = @convention(c) () -> UInt32
+private typealias SetCurrentSpaceFunction = @convention(c) (UInt32, CFString, UInt64) -> CGError
 private let setFrontProcessWindowFunction: SetFrontProcessWindowFunction? = {
-    guard let symbol = dlsym(dlopen(nil, RTLD_LAZY), "_SLPSSetFrontProcessWithOptions") else { return nil }
+    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+          let symbol = dlsym(skyLight, "_SLPSSetFrontProcessWithOptions") else { return nil }
     return unsafeBitCast(symbol, to: SetFrontProcessWindowFunction.self)
+}()
+private let postEventRecordFunction: PostEventRecordFunction? = {
+    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+          let symbol = dlsym(skyLight, "SLPSPostEventRecordTo") else { return nil }
+    return unsafeBitCast(symbol, to: PostEventRecordFunction.self)
+}()
+private let cgsMainConnectionFunction: CGSMainConnectionFunction? = {
+    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+          let symbol = dlsym(skyLight, "CGSMainConnectionID") else { return nil }
+    return unsafeBitCast(symbol, to: CGSMainConnectionFunction.self)
+}()
+private let setCurrentSpaceFunction: SetCurrentSpaceFunction? = {
+    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
+          let symbol = dlsym(skyLight, "SLSManagedDisplaySetCurrentSpace") else { return nil }
+    return unsafeBitCast(symbol, to: SetCurrentSpaceFunction.self)
 }()
 
 private func setFrontProcessWindow(_ processSerialNumber: UnsafeMutablePointer<ProcessSerialNumber>, _ windowID: CGWindowID, _ mode: UInt32) -> CGError? {
     setFrontProcessWindowFunction?(processSerialNumber, windowID, mode)
+}
+
+/// macOS 27 上仅前台进程不足以切换桌面，需要先切目标显示器当前 Space。
+private func switchToSpace(displayID: String, spaceID: UInt64) -> CGError? {
+    guard let connection = cgsMainConnectionFunction?(),
+          let setCurrentSpace = setCurrentSpaceFunction else { return nil }
+    return setCurrentSpace(connection, displayID as CFString, spaceID)
+}
+
+/// 通过窗口内容外的合成 mouse down/up 让目标成为 key window，不点击窗口内部。
+private func makeKeyWindow(_ processSerialNumber: inout ProcessSerialNumber, windowID: CGWindowID) {
+    guard let postEventRecord = postEventRecordFunction else { return }
+    var windowID = windowID
+    var point = CGPoint(x: 300_000, y: 300_000)
+    // 缓冲区比记录声明的 0xF8 更大，兼容系统读取尾部字段。
+    var bytes = [UInt8](repeating: 0, count: 0x100)
+    bytes[0x04] = 0xF8
+    bytes[0x3A] = 0x10
+    bytes[0xC4] = 0x01
+    memcpy(&bytes[0x10], &point, MemoryLayout<CGPoint>.size)
+    memcpy(&bytes[0x20], &point, MemoryLayout<CGPoint>.size)
+    memcpy(&bytes[0x3C], &windowID, MemoryLayout<CGWindowID>.size)
+    bytes.withUnsafeMutableBufferPointer { buffer in
+        guard let baseAddress = buffer.baseAddress else { return }
+        baseAddress[0x08] = 0x01
+        _ = postEventRecord(&processSerialNumber, baseAddress)
+        baseAddress[0x08] = 0x02
+        baseAddress[0xC4] = 0x00
+        _ = postEventRecord(&processSerialNumber, baseAddress)
+    }
 }
 
 @_silgen_name("GetProcessForPID")
@@ -57,7 +107,16 @@ struct DockTarget {
     let anchor: CGRect
     let screenFrame: CGRect
     let edge: DockEdge
+    let displayID: String?
     var pid: pid_t { application.processIdentifier }
+}
+
+extension NSScreen {
+    var dockDisplayID: String? {
+        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(CGDirectDisplayID(number.uint32Value)) else { return nil }
+        return (CFUUIDCreateString(nil, uuid.takeRetainedValue()) as String?)?.uppercased()
+    }
 }
 
 @MainActor
@@ -170,7 +229,8 @@ final class DockObserver {
         let anchor = PreviewGeometry.appKitRect(from: frame, mainDisplayHeight: mainHeight)
         let distances: [(DockEdge, CGFloat)] = [(.bottom, anchor.midY - screen.frame.minY), (.left, anchor.midX - screen.frame.minX), (.right, screen.frame.maxX - anchor.midX)]
         let edge = distances.min(by: { $0.1 < $1.1 })?.0 ?? .bottom
-        return DockTarget(application: application, anchor: anchor, screenFrame: screen.visibleFrame, edge: edge)
+        return DockTarget(application: application, anchor: anchor, screenFrame: screen.visibleFrame, edge: edge,
+                          displayID: screen.dockDisplayID)
     }
 }
 
@@ -180,11 +240,14 @@ struct AccessibleWindow: Identifiable, @unchecked Sendable {
     let element: AXUIElement?
     let title: String
     let frame: CGRect
-    let windowNumber: CGWindowID?
+    var windowNumber: CGWindowID?
     let isMinimized: Bool
     let canClose: Bool
     let canMinimize: Bool
-    var isOnCurrentSpace = true
+    var isOnCurrentDesktop = true
+    var locationLabel: String? = nil
+    var locationDisplayID: String? = nil
+    var locationSpaceID: UInt64? = nil
 }
 
 enum WindowActionError: LocalizedError {
@@ -235,20 +298,44 @@ actor WindowCatalog {
     }
 
     func focus(_ window: AccessibleWindow, application: NSRunningApplication) throws {
+        guard AXIsProcessTrusted() else { throw WindowActionError.failed }
+        guard !application.isTerminated else { throw WindowActionError.disappeared }
+        if !window.isOnCurrentDesktop,
+           let displayID = window.locationDisplayID,
+           let spaceID = window.locationSpaceID {
+            _ = switchToSpace(displayID: displayID, spaceID: spaceID)
+        }
+        if !window.isOnCurrentDesktop, let windowNumber = window.windowNumber {
+            if let element = window.element, window.isMinimized {
+                _ = AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            }
+            var processSerialNumber = ProcessSerialNumber()
+            if dockHoverProcessSerialNumber(for: application.processIdentifier, &processSerialNumber) == noErr,
+               setFrontProcessWindow(&processSerialNumber, windowNumber, 0x200) == .success {
+                makeKeyWindow(&processSerialNumber, windowID: windowNumber)
+                if let element = window.element {
+                    _ = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+                    _ = AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
+                    _ = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                }
+                return
+            }
+        }
         try validate(window, application: application)
         guard let element = window.element else {
             guard let windowNumber = window.windowNumber else { throw WindowActionError.unsupported }
             var processSerialNumber = ProcessSerialNumber()
             guard dockHoverProcessSerialNumber(for: application.processIdentifier, &processSerialNumber) == noErr,
                   setFrontProcessWindow(&processSerialNumber, windowNumber, 0x200) == .success else { throw WindowActionError.failed }
+            makeKeyWindow(&processSerialNumber, windowID: windowNumber)
             return
         }
         if window.isMinimized {
             guard AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else { throw WindowActionError.failed }
         }
         // 跨空间切换时请求激活该应用的窗口，再由 AXRaise 选中目标窗口。
-        let needsActivation = !application.isActive || !window.isOnCurrentSpace
-        let activated = !needsActivation || application.activate(options: window.isOnCurrentSpace ? [] : [.activateAllWindows])
+        let needsActivation = !application.isActive || !window.isOnCurrentDesktop
+        let activated = !needsActivation || application.activate(options: window.isOnCurrentDesktop ? [] : [.activateAllWindows])
         let raised = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         let main = AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
         let focused = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
