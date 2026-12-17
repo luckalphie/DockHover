@@ -65,15 +65,33 @@ struct WindowDescriptor: Equatable {
     let title: String
     let frame: CGRect
     var isOnScreen: Bool = true
+    var isSignificant: Bool = true
 }
 
 enum WindowMatching {
-    /// 优先标题和位置，再按唯一标题匹配。仅标题缺失时允许用唯一几何补齐。
+    /// ScreenCaptureKit 已按 PID 过滤；只在多个有效窗口间用标题和几何消歧。
     static func match(accessibility: [WindowDescriptor], capture: [WindowDescriptor]) -> [Int: Int] {
+        let candidates = capture.filter(\.isSignificant)
+        guard !candidates.isEmpty else { return [:] }
+        guard let firstWindow = accessibility.first else { return [:] }
+        guard accessibility.count > 1 else {
+            if !firstWindow.title.isEmpty {
+                let titleMatches = candidates.filter { $0.title == firstWindow.title }
+                if titleMatches.count == 1, let match = titleMatches.first {
+                    return [firstWindow.id: match.id]
+                }
+            }
+            let geometryMatches = candidates.filter { geometricallyEqual($0.frame, firstWindow.frame) }
+            if geometryMatches.count == 1, let match = geometryMatches.first {
+                return [firstWindow.id: match.id]
+            }
+            return [:]
+        }
+
         var result: [Int: Int] = [:]
         var used = Set<Int>()
 
-        func geometricallyEqual(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        func matchesGeometry(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
             abs(lhs.minX - rhs.minX) < 3 && abs(lhs.minY - rhs.minY) < 3 &&
             abs(lhs.width - rhs.width) < 3 && abs(lhs.height - rhs.height) < 3
         }
@@ -81,29 +99,34 @@ enum WindowMatching {
         enum MatchRule { case exact, title, missingTitle }
         for rule in [MatchRule.exact, .title, .missingTitle] {
             let remainingAX = accessibility.filter { result[$0.id] == nil }
-            let remainingCapture = capture.filter { !used.contains($0.id) }
+            let remainingCapture = candidates.filter { !used.contains($0.id) }
             var proposals: [Int: [Int]] = [:]
             for window in remainingAX {
                 proposals[window.id] = remainingCapture.filter { candidate in
-                    switch rule {
-                    case .exact:
-                        return candidate.title == window.title && geometricallyEqual(window.frame, candidate.frame)
-                    case .title:
-                        return !window.title.isEmpty && candidate.title == window.title
-                    case .missingTitle:
-                        return (candidate.title.isEmpty || window.title.isEmpty) &&
-                            !window.frame.isEmpty && geometricallyEqual(window.frame, candidate.frame)
+                    if rule == .exact {
+                        return candidate.title == window.title && matchesGeometry(window.frame, candidate.frame)
                     }
+                    if rule == .title {
+                        return !window.title.isEmpty && candidate.title == window.title
+                    }
+                    return (candidate.title.isEmpty || window.title.isEmpty) &&
+                        !window.frame.isEmpty && matchesGeometry(window.frame, candidate.frame)
                 }.map(\.id)
             }
             for window in remainingAX {
-                guard let candidates = proposals[window.id], candidates.count == 1, let candidate = candidates.first,
+                guard let matches = proposals[window.id], matches.count == 1, let candidate = matches.first,
                       proposals.values.filter({ $0.contains(candidate) }).count == 1 else { continue }
                 result[window.id] = candidate
                 used.insert(candidate)
             }
         }
+
         return result
+    }
+
+    private static func geometricallyEqual(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        abs(lhs.minX - rhs.minX) < 3 && abs(lhs.minY - rhs.minY) < 3 &&
+        abs(lhs.width - rhs.width) < 3 && abs(lhs.height - rhs.height) < 3
     }
 
     /// 返回辅助功能窗口是否位于当前可见空间；最小化窗口不参与判断。

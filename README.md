@@ -1,60 +1,60 @@
 # DockHover
 
-悬停预览，轻松切窗。
+[简体中文](README.zh-CN.md)
 
-原生 Swift + AppKit + SwiftUI 菜单栏工具，为系统 Dock 增加窗口缩略图。当前为 **1.0.1 开发预览版**，优先面向 **macOS 27 / Apple Silicon**。源码最低部署目标为 macOS 14，尚不代表已在所有 14+ 系统完成验收。
+Hover over a running app in the macOS Dock to preview its windows, then click a thumbnail to switch to that exact window. DockHover is a native Swift, AppKit, and SwiftUI menu bar utility built for macOS 27 and Apple Silicon. The source deployment target is macOS 14, but compatibility across all 14+ releases has not yet been verified.
 
-## 功能
+## Features
 
-- 悬停正在运行的 Dock 应用图标，显示窗口标题和缩略图；点击切换到指定窗口。
-- 正常关闭、最小化和恢复窗口，不强制结束进程。
-- 类似 Windows 11 的横排窗口卡片，每页按屏幕宽度最多显示 6 个窗口，更多窗口翻页查看。
-- 每张卡片显示应用图标、窗口标题和等比缩略图，悬停时直接提供最小化、恢复和关闭操作。
-- 同时列出当前桌面和其他桌面、空间中的窗口；其他空间使用淡色卡片并标注，点击后切换到对应窗口。
-- 独立窗口捕获 + 等比适配，横向、纵向和超宽窗口保持比例。
-- 可配置悬停延迟、缩略图尺寸、排除应用和登录时启动。
-- 菜单栏暂停、恢复、设置与退出。
-- 菜单栏提供「检查更新…」，通过 Sparkle 下载、校验并安装新版本。
-- 无权限也可查看示例界面；有辅助功能权限但没有屏幕录制权限时，可使用标题切换。
+- Hover a running Dock icon to see window titles and thumbnails. Click a thumbnail to focus that window.
+- Close, minimize, and restore windows without terminating the owning process.
+- Windows 11 style horizontal cards, with up to six windows per page based on the available screen width.
+- Each card shows the app icon, window title, and an aspect-fit thumbnail. Hovering reveals minimize, restore, and close controls.
+- Includes windows on the current desktop and in other desktop spaces. Other-space windows use a muted card and an "Other Space" badge.
+- Independent window capture preserves the aspect ratio of landscape, portrait, and ultra-wide windows.
+- Configure hover delay, thumbnail width, excluded apps, and launch at login.
+- Pause, resume, open settings, and quit from the menu bar.
+- Check for updates from the menu bar. Sparkle downloads, verifies, and installs signed releases.
+- The preview UI can be opened without permissions. With Accessibility access alone, window titles can still be used to switch windows.
 
-## 构建
+## Build
 
-在项目目录执行 `sh scripts/build-app.sh`，生成 `dist/DockHover.app`。仅构建 arm64，使用当前 `xcode-select` 指定的工具链，不自动更换 SDK。
+Run `sh scripts/build-app.sh` in the project directory to create `dist/DockHover.app`. The script builds an arm64 binary with the currently selected Xcode toolchain and does not change the SDK.
 
-构建脚本默认写入版本 `1.0.1`，也可用 `DOCKHOVER_VERSION=1.0.2 sh scripts/build-app.sh` 覆盖。版本号采用三段式规则：新功能增加第 2 段，例如 `1.0.0 → 1.1.0`；修复 Bug 增加第 3 段，例如 `1.0.0 → 1.0.1`。
+The default version is `1.0.2`. Override it with `DOCKHOVER_VERSION=1.0.3 sh scripts/build-app.sh`. DockHover uses semantic three-part versions: increment the second number for a new feature, for example `1.0.0 → 1.1.0`, and the third number for a bug fix, for example `1.0.0 → 1.0.1`.
 
-发布 Sparkle 更新前，先构建目标版本，再运行 `sh scripts/prepare-update.sh`。脚本会在 `dist/update-<版本>/` 生成 ZIP 和 `appcast.xml`，将两者上传到 GitHub Release `v<版本>`；应用更新源读取最新 Release 中的 `appcast.xml`。自动检查更新保持关闭，用户从菜单栏点击「检查更新…」发起检查。更新签名沿用本机已有的 `cn.webhub.updates` Sparkle 密钥，请妥善备份，丢失后无法为已安装版本签发更新。
+To publish a Sparkle update, build the target version and run `sh scripts/prepare-update.sh`. The script creates a ZIP and `appcast.xml` in `dist/update-<version>/`. Upload both files to the GitHub Release `v<version>`. The app reads `appcast.xml` from the latest release. Automatic checks are disabled; choose **Check for Updates…** from the menu bar to start one. Update signing reuses the local `cn.webhub.updates` Sparkle key. Back up that key: losing it prevents signing updates for existing installations.
 
-双击应用启动，也可以将其移动至 Applications。应用不占用 Dock 图标，入口在菜单栏。首次启动显示权限设置；完成授权后，把鼠标停在 Dock 中有窗口的应用图标上即可预览。设置窗口保持打开时也能预览。屏幕录制授权如需重启，请正常退出并重新打开应用。
+Double-click the app to launch it, or move it to Applications. DockHover does not occupy a Dock icon; its entry point is in the menu bar. The first launch opens the permissions pane. After granting access, hover a running app in the Dock to preview its windows. The preview also works while the settings window stays open. If screen recording does not take effect immediately, quit and reopen DockHover.
 
-构建产物采用本地临时签名，尚未经过 Developer ID 签名和 Apple 公证；当前适合本机开发验收。
+Bundles are ad hoc signed and are not Developer ID signed or notarized, so they are intended for local development and testing.
 
-执行 `sh scripts/test.sh` 运行 Swift Testing。测试不申请权限、不操作其他应用、不捕获屏幕。
+Run `sh scripts/test.sh` for Swift Testing. The tests do not request permissions, control other apps, or capture the screen.
 
-诊断入口：`dist/DockHover.app/Contents/MacOS/DockHover --diagnose`。输出系统版本与权限状态，不输出窗口标题、截图或用户数据。
+Diagnostics are available with `dist/DockHover.app/Contents/MacOS/DockHover --diagnose`. The command reports the system version and permission status, and never prints window titles, screenshots, or user data.
 
-## 权限与隐私
+## Permissions and privacy
 
-**辅助功能**用于识别 Dock 图标、枚举和操作窗口。**屏幕录制**用于生成目标窗口缩略图，不捕获音频。全局事件观察用于 Esc 收起和外部点击收起，不保存键盘输入。
+**Accessibility** is used to identify Dock items and enumerate or operate windows. **Screen recording** is used to generate window thumbnails; audio is not captured. Global event monitors dismiss the preview on Escape or an outside click and do not store keystrokes.
 
-仅在显示预览时请求窗口画面，按可见页逐个捕获，约每秒刷新一次；不是高帧率视频流。缩略图仅存内存，最多缓存 12 个窗口，面板关闭、锁屏或应用暂停时清空。不会上传画面或标题。除用户手动检查更新时访问 GitHub Releases 外，不进行联网，也不包含遥测和账号系统。设置保存在系统用户偏好中。
+Window content is requested only while a preview is open. Visible cards are captured about once per second, one frame at a time, rather than as a high-frame-rate stream. Thumbnails stay in memory, with at most 12 windows cached. The cache is cleared when the panel closes, the screen locks, or the app is paused. Images and titles are never uploaded. Apart from GitHub Releases access when the user manually checks for updates, DockHover has no networking, telemetry, or account system. Settings are stored in the macOS user preferences system.
 
-悬停识别优先使用系统命中结果，命中不稳定时回退到 Dock 辅助功能元素和图标位置。预览面板与 Dock 图标之间保留鼠标过渡区，缓慢移入面板时不会提前收起。
+Hover detection first uses the system hit-test result, then falls back to Dock accessibility elements and icon geometry. A mouse transit area between the Dock and preview panel keeps the panel open while the pointer moves slowly toward it.
 
-窗口正常关闭可能触发原应用的未保存提示，交给原应用处理。
+Closing a window may trigger the owning app's unsaved-changes dialog. DockHover leaves that dialog to the app.
 
-## 台前调度与窗口状态
+## Stage Manager and window state
 
-通过 ScreenCaptureKit 的独立窗口过滤器捕获，不截取台前调度侧栏中的屏幕区域。捕获配置和 SwiftUI 展示都保持宽高比，捕获尺寸来源于捕获过滤器，不以辅助功能几何直接拉伸画面。
+DockHover captures each window independently with ScreenCaptureKit. It does not capture the Stage Manager sidebar as a screen region. Capture configuration and SwiftUI presentation preserve the source aspect ratio; accessibility geometry is never used to stretch an image.
 
-通过公开接口匹配辅助功能窗口和捕获窗口：优先使用双方唯一的标题与几何，其次使用双方唯一的非空标题。匹配有歧义时显示占位，不把其他窗口的画面误配进来；窗口操作始终针对真实 AX 窗口对象。
+Accessibility and capture windows are matched through public interfaces. The app first tries a unique title plus geometry, then a unique nonempty title. Ambiguous matches show a placeholder instead of assigning the wrong image. Window actions always target the real accessibility window.
 
-最小化窗口仍列出并可恢复。最小化后有缓存则标注「上次预览」；从未捕获过则显示「窗口已最小化」。缓存不会跨面板会话保留，因此重新打开面板时，不承诺最小化窗口一定有画面。捕获失败同样区分历史预览和无画面占位。
+Minimized windows remain in the list so they can be restored. A cached frame is labeled "Last Preview"; a window that was never captured shows "Window Minimized". The cache does not survive a panel session, so reopening the panel does not guarantee a minimized-window frame. Capture failures are likewise distinguished from a cached preview.
 
-台前调度切换、跨桌面、全屏、特殊应用、Dock 放大和自动隐藏均需实机验收；等比缩放测试通过不能代替这些验证。详细项目见 [验收清单](docs/验收清单.md)。
+Stage Manager switching, cross-desktop moves, full-screen windows, special apps, Dock magnification, and autohide still require hands-on verification. Passing aspect-ratio tests does not replace those checks. See [the acceptance checklist](docs/CHECKLIST.md).
 
-## 当前范围
+## Current scope
 
-尚不包含窗口贴边布局、修改键拖动缩放、音乐和日历面板、拖放唤起窗口、后台自动检查更新、浏览器标签页级预览。
+Window tiling, modifier-key drag resizing, music and calendar panels, drag-and-drop activation, automatic background update checks, and browser-tab-level previews are not implemented.
 
 

@@ -38,7 +38,8 @@ final class WindowCapture {
             return WindowDescriptor(id: number.intValue,
                                     title: item[kCGWindowName as String] as? String ?? "",
                                     frame: frame,
-                                    isOnScreen: item[kCGWindowIsOnscreen as String] as? Bool ?? false)
+                                    isOnScreen: item[kCGWindowIsOnscreen as String] as? Bool ?? false,
+                                    isSignificant: frame.width >= 60 && frame.height >= 40)
         }
     }
 

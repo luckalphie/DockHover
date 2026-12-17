@@ -207,7 +207,11 @@ final class DockHoverController {
                 return
             }
             guard session == currentSession, !Task.isCancelled else { return }
-            let scDescriptors = shareable.map { WindowDescriptor(id: Int($0.windowID), title: $0.title ?? "", frame: $0.frame) }
+            let scDescriptors = shareable.map { window in
+                WindowDescriptor(id: Int(window.windowID), title: window.title ?? "", frame: window.frame,
+                                  isOnScreen: window.isOnScreen,
+                                  isSignificant: window.frame.width >= 60 && window.frame.height >= 40)
+            }
             let mapping = WindowMatching.match(accessibility: axDescriptors, capture: scDescriptors)
             let visible = Set(model.visibleWindows.map(\.id))
             for (index, window) in locatedWindows.enumerated() where visible.contains(window.id) {
