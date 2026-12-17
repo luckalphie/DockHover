@@ -89,6 +89,9 @@ struct SettingsView: View {
                 if let message = preferences.loginMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
             }
             Section("预览体验") {
+                Toggle("缓存前台窗口画面", isOn: $preferences.cacheForegroundPreviews)
+                Text("窗口成为前台后在内存中缓存画面，供台前调度侧栏预览使用。关闭后停止后台捕获并清空缓存。")
+                    .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("悬停延迟") {
                     Slider(value: $preferences.hoverDelay, in: 0.15...1.2, step: 0.05).frame(width: 180)
                     Text(String(format: "%.2f 秒", preferences.hoverDelay)).monospacedDigit().frame(width: 62, alignment: .trailing)
@@ -115,7 +118,7 @@ struct SettingsView: View {
             Text("DockHover 为 macOS 原生 Dock 增加窗口预览。悬停查看，点击切换，也可以直接最小化或关闭窗口。")
             Text("当前版本优先面向 macOS 27 和 Apple 芯片 Mac；最小化窗口、台前调度、跨桌面和特殊应用仍需按实际系统逐项验收。")
             Label("仅在手动检查更新时访问 GitHub Releases", systemImage: "arrow.triangle.2.circlepath")
-            Label("关闭面板、锁屏或暂停时清理内存缩略图", systemImage: "memorychip")
+            Label("锁屏或暂停时清理内存缩略图", systemImage: "memorychip")
             Label("只通过系统接口操作窗口", systemImage: "macwindow")
             Spacer()
             Button("查看示例预览") { showDemo() }
