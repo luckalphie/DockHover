@@ -69,6 +69,13 @@ struct WindowMatchingTests {
         #expect(WindowMatching.match(accessibility: ax, capture: capture) == [0: 11, 1: 12])
     }
 
+    @Test("窗口号优先于标题和几何匹配")
+    func windowNumberTakesPriority() {
+        let ax = [WindowDescriptor(id: 0, title: "旧标题", frame: first, windowNumber: 11)]
+        let capture = [WindowDescriptor(id: 11, title: "新标题", frame: second)]
+        #expect(WindowMatching.match(accessibility: ax, capture: capture) == [0: 11])
+    }
+
     @Test("区分当前空间与其他空间的窗口")
     func currentSpaceStates() {
         let ax = [WindowDescriptor(id: 0, title: "文档", frame: first), WindowDescriptor(id: 1, title: "画布", frame: second)]

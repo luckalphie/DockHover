@@ -1,8 +1,23 @@
 import AppKit
 import ApplicationServices
+import Darwin
 
 @_silgen_name("_AXUIElementGetWindow")
 private func axWindowNumber(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+private typealias SetFrontProcessWindowFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
+private let setFrontProcessWindowFunction: SetFrontProcessWindowFunction? = {
+    guard let symbol = dlsym(dlopen(nil, RTLD_LAZY), "_SLPSSetFrontProcessWithOptions") else { return nil }
+    return unsafeBitCast(symbol, to: SetFrontProcessWindowFunction.self)
+}()
+
+private func setFrontProcessWindow(_ processSerialNumber: UnsafeMutablePointer<ProcessSerialNumber>, _ windowID: CGWindowID, _ mode: UInt32) -> CGError? {
+    setFrontProcessWindowFunction?(processSerialNumber, windowID, mode)
+}
+
+@_silgen_name("GetProcessForPID")
+@discardableResult
+private func dockHoverProcessSerialNumber(for pid: pid_t, _ processSerialNumber: UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
 
 enum AccessibilityService {
     static func value(_ element: AXUIElement, _ attribute: CFString) -> CFTypeRef? {
@@ -162,7 +177,7 @@ final class DockObserver {
 // AX 引用可跨线程使用；所有窗口查询和动作由 WindowCatalog actor 串行执行。
 struct AccessibleWindow: Identifiable, @unchecked Sendable {
     let id: UUID
-    let element: AXUIElement
+    let element: AXUIElement?
     let title: String
     let frame: CGRect
     let windowNumber: CGWindowID?
@@ -210,28 +225,39 @@ actor WindowCatalog {
     private func validate(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         guard AXIsProcessTrusted() else { throw WindowActionError.failed }
         guard !application.isTerminated else { throw WindowActionError.disappeared }
+        guard let element = window.element else {
+            guard window.windowNumber != nil else { throw WindowActionError.disappeared }
+            return
+        }
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.15)
-        guard AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains(where: { CFEqual($0, window.element) }) else { throw WindowActionError.disappeared }
+        guard AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains(where: { CFEqual($0, element) }) else { throw WindowActionError.disappeared }
     }
 
     func focus(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         try validate(window, application: application)
+        guard let element = window.element else {
+            guard let windowNumber = window.windowNumber else { throw WindowActionError.unsupported }
+            var processSerialNumber = ProcessSerialNumber()
+            guard dockHoverProcessSerialNumber(for: application.processIdentifier, &processSerialNumber) == noErr,
+                  setFrontProcessWindow(&processSerialNumber, windowNumber, 0x200) == .success else { throw WindowActionError.failed }
+            return
+        }
         if window.isMinimized {
-            guard AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else { throw WindowActionError.failed }
+            guard AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else { throw WindowActionError.failed }
         }
         // 跨空间切换时请求激活该应用的窗口，再由 AXRaise 选中目标窗口。
         let needsActivation = !application.isActive || !window.isOnCurrentSpace
         let activated = !needsActivation || application.activate(options: window.isOnCurrentSpace ? [] : [.activateAllWindows])
-        let raised = AXUIElementPerformAction(window.element, kAXRaiseAction as CFString)
-        let main = AXUIElementSetAttributeValue(window.element, kAXMainAttribute as CFString, kCFBooleanTrue)
-        let focused = AXUIElementSetAttributeValue(window.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        let raised = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        let main = AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        let focused = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         guard activated || raised == .success || main == .success || focused == .success else { throw WindowActionError.failed }
     }
 
     func close(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         try validate(window, application: application)
-        guard let button = AccessibilityService.value(window.element, kAXCloseButtonAttribute as CFString), CFGetTypeID(button) == AXUIElementGetTypeID() else { throw WindowActionError.unsupported }
+        guard let element = window.element, let button = AccessibilityService.value(element, kAXCloseButtonAttribute as CFString), CFGetTypeID(button) == AXUIElementGetTypeID() else { throw WindowActionError.unsupported }
         guard AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success else { throw WindowActionError.failed }
         // 正常关闭可能触发原应用的未保存提示，让该提示进入前台；不强制结束进程。
         _ = application.activate(from: .current, options: [])
@@ -240,7 +266,8 @@ actor WindowCatalog {
     func toggleMinimized(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         if window.isMinimized { try focus(window, application: application); return }
         try validate(window, application: application)
+        guard let element = window.element else { throw WindowActionError.unsupported }
         guard window.canMinimize else { throw WindowActionError.unsupported }
-        guard AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success else { throw WindowActionError.failed }
+        guard AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success else { throw WindowActionError.failed }
     }
 }
