@@ -1,0 +1,161 @@
+import AppKit
+import SwiftUI
+
+struct PreviewView: View {
+    @ObservedObject var model: PreviewModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let message = model.message {
+                Button { model.openSettings?() } label: {
+                    Label(message, systemImage: "exclamationmark.circle")
+                        .font(.system(size: 12)).multilineTextAlignment(.center).padding(12)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack(spacing: PreviewGeometry.spacing) {
+                    ForEach(model.visibleWindows) { window in
+                        WindowCard(window: window, thumbnail: model.thumbnail(for: window), model: model)
+                    }
+                }
+                if model.pageCount > 1 {
+                    HStack(spacing: 10) {
+                        Button { model.changePage?(-1) } label: {
+                            Image(systemName: "chevron.left").frame(width: 30, height: 26).contentShape(Rectangle())
+                        }
+                        .disabled(model.page == 0).accessibilityLabel("上一页窗口")
+                        Text("\(model.page + 1) / \(model.pageCount)").monospacedDigit()
+                        Button { model.changePage?(1) } label: {
+                            Image(systemName: "chevron.right").frame(width: 30, height: 26).contentShape(Rectangle())
+                        }
+                        .disabled(model.page + 1 == model.pageCount).accessibilityLabel("下一页窗口")
+                    }
+                    .font(.system(size: 11, weight: .medium)).frame(height: PreviewGeometry.pagerHeight)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(PreviewGeometry.inset)
+        .frame(width: model.panelSize.width, height: model.panelSize.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.14)))
+        .disabled(model.isOperating)
+    }
+}
+
+private struct WindowCard: View {
+    let window: AccessibleWindow
+    let thumbnail: Thumbnail
+    @ObservedObject var model: PreviewModel
+    @State private var hovering = false
+
+    private var title: String { window.title.isEmpty ? model.applicationName : window.title }
+    private var isOtherSpace: Bool { !window.isOnCurrentSpace }
+
+    var body: some View {
+        Button { model.focusWindow?(window) } label: {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    if let icon = model.applicationIcon {
+                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 17, height: 17)
+                    }
+                    Text(title).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                        .foregroundStyle(isOtherSpace ? Color.secondary : Color.primary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 3)
+                .padding(.trailing, hovering ? 54 : 4)
+                .frame(height: PreviewGeometry.headerHeight)
+                previewImage
+            }
+            .padding([.horizontal, .bottom], PreviewGeometry.inset)
+            .frame(width: model.width(for: window))
+            .background(isOtherSpace ? Color.accentColor.opacity(hovering ? 0.16 : 0.09) : Color.primary.opacity(hovering ? 0.11 : 0.025),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOtherSpace ? Color.accentColor.opacity(0.28) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("切换到\(title)\(isOtherSpace ? "，位于其他空间" : "")")
+        .help(isOtherSpace ? "\(title) · 其他空间" : title)
+        .overlay(alignment: .topTrailing) {
+            if hovering {
+                HStack(spacing: 1) {
+                    if window.canMinimize || window.isMinimized {
+                        CardAction(symbol: window.isMinimized ? "arrow.up.left.and.arrow.down.right" : "minus",
+                                   title: window.isMinimized ? "恢复窗口" : "最小化窗口") {
+                            model.minimizeWindow?(window)
+                        }
+                    }
+                    if window.canClose {
+                        CardAction(symbol: "xmark", title: "关闭窗口", destructive: true) {
+                            model.closeWindow?(window)
+                        }
+                    }
+                }
+                .padding(.trailing, 4).frame(height: PreviewGeometry.headerHeight)
+            }
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.1), value: hovering)
+    }
+
+    private var previewImage: some View {
+        ZStack {
+            Color.primary.opacity(0.055)
+            if let image = thumbnail.image {
+                // 台前调度切换时 AX 和捕获源尺寸可能不同，画面只按实际像素比例缩放。
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                if thumbnail.state != .ready {
+                    Text(thumbnail.state.label).font(.system(size: 10, weight: .medium))
+                        .padding(.horizontal, 8).padding(.vertical, 4).background(.regularMaterial, in: Capsule())
+                        .padding(6).frame(maxHeight: .infinity, alignment: .bottom)
+                }
+            } else {
+                VStack(spacing: 8) {
+                    if thumbnail.state == .loading {
+                        ProgressView().controlSize(.small)
+                    } else if let icon = model.applicationIcon {
+                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 36, height: 36)
+                    }
+                    Text(thumbnail.state.label).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: model.width(for: window) - 2 * PreviewGeometry.inset, height: model.imageHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.09)))
+        .opacity(isOtherSpace ? 0.68 : 1)
+        .saturation(isOtherSpace ? 0.72 : 1)
+        .overlay(alignment: .bottomLeading) {
+            if isOtherSpace {
+                Label("其他空间", systemImage: "rectangle.stack")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.82))
+                    .padding(.horizontal, 7).padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.18), in: Capsule())
+                    .padding(6)
+            }
+        }
+    }
+}
+
+private struct CardAction: View {
+    let symbol: String
+    let title: String
+    var destructive = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+                .frame(width: 26, height: 24).contentShape(Rectangle())
+                .foregroundStyle(hovering && destructive ? Color.white : Color.primary)
+                .background(hovering ? (destructive ? Color.red : Color.primary.opacity(0.12)) : .clear,
+                            in: RoundedRectangle(cornerRadius: 5))
+        }
+        .onHover { hovering = $0 }
+        .help(title).accessibilityLabel(title)
+    }
+}
