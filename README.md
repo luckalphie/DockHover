@@ -27,7 +27,7 @@ To publish a Sparkle update, build the target version and run `sh scripts/prepar
 
 Double-click the app to launch it, or move it to Applications. DockHover does not occupy a Dock icon; its entry point is in the menu bar. The first launch opens the permissions pane. After granting access, hover a running app in the Dock to preview its windows. The preview also works while the settings window stays open. If screen recording does not take effect immediately, quit and reopen DockHover.
 
-Bundles are ad hoc signed and are not Developer ID signed or notarized, so they are intended for local development and testing.
+Bundles use a fixed ad hoc designated requirement so app updates keep the same macOS identity, and they are not Developer ID signed or notarized. They are intended for local development and testing.
 
 Run `sh scripts/test.sh` for Swift Testing. The tests do not request permissions, control other apps, or capture the screen.
 

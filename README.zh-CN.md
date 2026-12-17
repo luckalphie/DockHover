@@ -27,7 +27,7 @@
 
 双击应用启动，也可以将其移动至 Applications。应用不占用 Dock 图标，入口在菜单栏。首次启动显示权限设置；完成授权后，把鼠标停在 Dock 中有窗口的应用图标上即可预览。设置窗口保持打开时也能预览。屏幕录制授权如需重启，请正常退出并重新打开应用。
 
-构建产物采用本地临时签名，尚未经过 Developer ID 签名和 Apple 公证，当前适合本机开发验收。
+构建产物使用固定的 ad hoc designated requirement，使升级后保持同一个 macOS 应用身份；尚未经过 Developer ID 签名和 Apple 公证，当前适合本机开发验收。
 
 执行 `sh scripts/test.sh` 运行 Swift Testing。测试不申请权限、不操作其他应用、不捕获屏幕。
 
