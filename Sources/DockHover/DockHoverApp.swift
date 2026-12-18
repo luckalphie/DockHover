@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: "DockHover")
             button.image?.isTemplate = true
-            button.toolTip = "DockHover · 悬停预览，轻松切窗"
+            button.toolTip = DockHoverLanguage.text("DockHover · hover to preview, click to switch")
         }
         let menu = NSMenu()
         menu.delegate = self
@@ -73,27 +73,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         title.isEnabled = false
         menu.addItem(title)
         menu.addItem(.separator())
-        pauseItem = NSMenuItem(title: "暂停悬停预览", action: #selector(togglePaused), keyEquivalent: "")
+        pauseItem = NSMenuItem(title: DockHoverLanguage.text("Pause hover preview"), action: #selector(togglePaused), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(pauseItem)
-        let settings = NSMenuItem(title: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: DockHoverLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
-        let demo = NSMenuItem(title: "示例预览…", action: #selector(showDemo), keyEquivalent: "")
+        let demo = NSMenuItem(title: DockHoverLanguage.text("Sample preview…"), action: #selector(showDemo), keyEquivalent: "")
         demo.target = self
         menu.addItem(demo)
-        let updates = NSMenuItem(title: "检查更新…", action: #selector(UpdateChecker.checkForUpdates(_:)), keyEquivalent: "")
+        let updates = NSMenuItem(title: DockHoverLanguage.text("Check for Updates…"), action: #selector(UpdateChecker.checkForUpdates(_:)), keyEquivalent: "")
         updates.target = UpdateChecker.shared
         menu.addItem(updates)
+        menu.addItem(LanguageMenu.shared.makeItem())
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出 DockHover", action: #selector(quitApplication), keyEquivalent: "q")
+        let quit = NSMenuItem(title: DockHoverLanguage.text("Quit DockHover"), action: #selector(quitApplication), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         statusItem.menu = menu
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        pauseItem.title = preferences.isPaused ? "恢复悬停预览" : "暂停悬停预览"
+        pauseItem.title = preferences.isPaused ? DockHoverLanguage.text("Resume hover preview") : DockHoverLanguage.text("Pause hover preview")
         permissions.refresh()
     }
 
@@ -108,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         preferences.refreshLoginStatus()
         if settingsWindow == nil {
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 580), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-            window.title = "DockHover 设置"
+            window.title = DockHoverLanguage.text("DockHover Settings")
             window.identifier = NSUserInterfaceItemIdentifier("DockHoverSettings")
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, showDemo: { [weak self] in self?.showDemo() }))
@@ -124,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if demoWindow == nil {
             let model = DemoPreview.model()
             let window = NSWindow(contentRect: CGRect(origin: .zero, size: model.panelSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "DockHover 示例 · 不采集屏幕"
+            window.title = DockHoverLanguage.text("DockHover Sample · no screen capture")
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: PreviewView(model: model))
             window.center()

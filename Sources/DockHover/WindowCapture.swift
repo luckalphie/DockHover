@@ -44,12 +44,12 @@ enum ThumbnailState: Equatable {
 
     var label: String {
         switch self {
-        case .loading: return "正在获取预览"
+        case .loading: return DockHoverLanguage.text("Loading preview")
         case .ready: return ""
-        case .cached: return "上次预览"
-        case .minimized: return "窗口已最小化"
-        case .unavailable: return "暂时无法预览"
-        case .permissionRequired: return "需要屏幕录制权限"
+        case .cached: return DockHoverLanguage.text("Last preview")
+        case .minimized: return DockHoverLanguage.text("Window minimized")
+        case .unavailable: return DockHoverLanguage.text("Preview unavailable")
+        case .permissionRequired: return DockHoverLanguage.text("Screen Recording permission required")
         }
     }
 }
@@ -229,14 +229,14 @@ final class WindowCapture {
                         continue
                     }
                     if let first = sameDisplay.first {
-                        targets[windowID] = WindowLocationTarget(label: "桌面\(first.desktopNumber)",
+                        targets[windowID] = WindowLocationTarget(label: DockHoverLanguage.format("Desktop %d", first.desktopNumber),
                                                                  displayID: first.displayID,
                                                                  spaceID: first.spaceID)
                     }
                     continue
                 }
                 if let first = locations.first(where: { $0.isCurrentDesktop }) ?? locations.first {
-                    targets[windowID] = WindowLocationTarget(label: "显示器\(first.displayNumber)",
+                    targets[windowID] = WindowLocationTarget(label: DockHoverLanguage.format("Display %d", first.displayNumber),
                                                              displayID: first.displayID,
                                                              spaceID: first.spaceID)
                 }
@@ -245,7 +245,7 @@ final class WindowCapture {
                                                          displayID: current.displayID,
                                                          spaceID: current.spaceID)
             } else if let first = locations.first {
-                targets[windowID] = WindowLocationTarget(label: "桌面\(first.desktopNumber)",
+                targets[windowID] = WindowLocationTarget(label: DockHoverLanguage.format("Desktop %d", first.desktopNumber),
                                                          displayID: first.displayID,
                                                          spaceID: first.spaceID)
             }

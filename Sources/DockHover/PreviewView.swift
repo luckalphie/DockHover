@@ -23,12 +23,12 @@ struct PreviewView: View {
                         Button { model.changePage?(-1) } label: {
                             Image(systemName: "chevron.left").frame(width: 30, height: 26).contentShape(Rectangle())
                         }
-                        .disabled(model.page == 0).accessibilityLabel("上一页窗口")
+                        .disabled(model.page == 0).accessibilityLabel(DockHoverLanguage.text("Previous page"))
                         Text("\(model.page + 1) / \(model.pageCount)").monospacedDigit()
                         Button { model.changePage?(1) } label: {
                             Image(systemName: "chevron.right").frame(width: 30, height: 26).contentShape(Rectangle())
                         }
-                        .disabled(model.page + 1 == model.pageCount).accessibilityLabel("下一页窗口")
+                        .disabled(model.page + 1 == model.pageCount).accessibilityLabel(DockHoverLanguage.text("Next page"))
                     }
                     .font(.system(size: 11, weight: .medium)).frame(height: PreviewGeometry.pagerHeight)
                 }
@@ -51,7 +51,7 @@ private struct WindowCard: View {
 
     private var title: String { window.title.isEmpty ? model.applicationName : window.title }
     private var isOtherLocation: Bool { !window.isOnCurrentDesktop }
-    private var locationLabel: String { window.locationLabel ?? "其他位置" }
+    private var locationLabel: String { window.locationLabel ?? DockHoverLanguage.text("Other location") }
 
     var body: some View {
         Button { model.focusWindow?(window) } label: {
@@ -77,19 +77,19 @@ private struct WindowCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("切换到\(title)\(isOtherLocation ? "，位于\(locationLabel)" : "")")
+        .accessibilityLabel(DockHoverLanguage.text("Switch to %@") + title + (isOtherLocation ? DockHoverLanguage.format(" at %@", locationLabel) : ""))
         .help(isOtherLocation ? "\(title) · \(locationLabel)" : title)
         .overlay(alignment: .topTrailing) {
             if hovering {
                 HStack(spacing: 1) {
                     if window.canMinimize || window.isMinimized {
                         CardAction(symbol: window.isMinimized ? "arrow.up.left.and.arrow.down.right" : "minus",
-                                   title: window.isMinimized ? "恢复窗口" : "最小化窗口") {
+                                   title: window.isMinimized ? DockHoverLanguage.text("Restore window") : DockHoverLanguage.text("Minimize window")) {
                             model.minimizeWindow?(window)
                         }
                     }
                     if window.canClose {
-                        CardAction(symbol: "xmark", title: "关闭窗口", destructive: true) {
+                        CardAction(symbol: "xmark", title: DockHoverLanguage.text("Close window"), destructive: true) {
                             model.closeWindow?(window)
                         }
                     }
