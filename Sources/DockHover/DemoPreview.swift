@@ -5,17 +5,17 @@ import SwiftUI
 enum DemoPreview {
     static func model() -> PreviewModel {
         let model = PreviewModel()
-        model.applicationName = "示例应用 · 非真实窗口"
+        model.applicationName = DockHoverLanguage.text("Demo application · not real windows")
         model.applicationIcon = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: nil)
         model.cardWidth = 240
         let element = AXUIElementCreateSystemWide()
         let specs: [(String, CGSize, NSColor, Bool)] = [
-            ("工作空间", CGSize(width: 640, height: 400), .systemBlue, true),
-            ("纵向文档", CGSize(width: 280, height: 500), .systemTeal, true),
-            ("超宽画布", CGSize(width: 900, height: 290), .systemIndigo, false)
+            (DockHoverLanguage.text("Workspace"), CGSize(width: 640, height: 400), .systemBlue, true),
+            (DockHoverLanguage.text("Portrait document"), CGSize(width: 280, height: 500), .systemTeal, true),
+            (DockHoverLanguage.text("Ultra-wide canvas"), CGSize(width: 900, height: 290), .systemIndigo, false)
         ]
         for (title, size, color, isOnCurrentDesktop) in specs {
-            let window = AccessibleWindow(id: UUID(), element: element, title: title, frame: CGRect(origin: .zero, size: size), windowNumber: nil, isMinimized: false, canClose: false, canMinimize: false, isOnCurrentDesktop: isOnCurrentDesktop, locationLabel: isOnCurrentDesktop ? nil : "桌面2")
+            let window = AccessibleWindow(id: UUID(), element: element, title: title, frame: CGRect(origin: .zero, size: size), windowNumber: nil, isMinimized: false, canClose: false, canMinimize: false, isOnCurrentDesktop: isOnCurrentDesktop, locationLabel: isOnCurrentDesktop ? nil : DockHoverLanguage.format("Desktop %d", 2))
             model.windows.append(window)
             let image = illustration(size: size, accent: color)
             var rect = CGRect(origin: .zero, size: size)

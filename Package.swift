@@ -9,7 +9,8 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "DockHover",
-            dependencies: [.product(name: "Sparkle", package: "Sparkle")]
+            dependencies: [.product(name: "Sparkle", package: "Sparkle")],
+            resources: [.copy("Resources/en.json"), .copy("Resources/zh-CN.json")]
         ),
         .testTarget(name: "DockHoverTests", dependencies: ["DockHover"])
     ],

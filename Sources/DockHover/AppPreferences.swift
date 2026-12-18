@@ -38,10 +38,10 @@ final class AppPreferences: ObservableObject {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
             refreshLoginStatus()
-            loginMessage = SMAppService.mainApp.status == .requiresApproval ? "请在系统设置的「登录项」中允许 DockHover。" : nil
+            loginMessage = SMAppService.mainApp.status == .requiresApproval ? DockHoverLanguage.text("Allow DockHover in System Settings > Login Items.") : nil
         } catch {
             refreshLoginStatus()
-            loginMessage = "无法更新登录项，请在「系统设置 → 通用 → 登录项」中检查。"
+            loginMessage = DockHoverLanguage.text("Unable to update login items. Check System Settings > General > Login Items.")
         }
     }
 }

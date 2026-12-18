@@ -14,6 +14,7 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 - Windows of the same app stay in creation order; focusing a window does not reshuffle the cards.
 - Independent window capture preserves the aspect ratio of landscape, portrait, and ultra-wide windows.
 - Configure hover delay, thumbnail width, excluded apps, and launch at login.
+- Switch between English and Simplified Chinese from the menu bar; the default follows the system language.
 - Pause, resume, open settings, and quit from the menu bar.
 - Check for updates from the menu bar. Sparkle downloads, verifies, and installs signed releases.
 - The preview UI can be opened without permissions. With Accessibility access alone, window titles can still be used to switch windows.
@@ -22,7 +23,7 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 
 Run `sh scripts/build-app.sh` in the project directory to create `dist/DockHover.app`. The script builds an arm64 binary with the currently selected Xcode toolchain and does not change the SDK.
 
-The default version is `1.1.8`. Override it with `DOCKHOVER_VERSION=1.1.9 sh scripts/build-app.sh`. DockHover uses semantic three-part versions: increment the second number for a new feature, for example `1.0.0 → 1.1.0`, and the third number for a bug fix, for example `1.0.0 → 1.0.1`.
+The default version is `1.1.9`. Override it with `DOCKHOVER_VERSION=1.1.10 sh scripts/build-app.sh`. DockHover uses semantic three-part versions: increment the second number for a new feature, for example `1.0.0 → 1.1.0`, and the third number for a bug fix, for example `1.0.0 → 1.0.1`.
 
 To publish a Sparkle update, build the target version and run `sh scripts/prepare-update.sh`. The script creates a ZIP and `appcast.xml` in `dist/update-<version>/`. Upload both files to the GitHub Release `v<version>`. The app reads `appcast.xml` from the latest release. Automatic checks are disabled; choose **Check for Updates…** from the menu bar to start one. Update signing reuses the local `cn.webhub.updates` Sparkle key. Back up that key: losing it prevents signing updates for existing installations.
 
