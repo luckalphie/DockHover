@@ -15,6 +15,9 @@ DOCKHOVER_STAGING="$(mktemp -d "$DOCKHOVER_ROOT/.build/package.XXXXXX")"
 DOCKHOVER_APP="$DOCKHOVER_STAGING/DockHover.app"
 mkdir -p "$DOCKHOVER_APP/Contents/MacOS" "$DOCKHOVER_APP/Contents/Resources" "$DOCKHOVER_APP/Contents/Frameworks"
 cp "$DOCKHOVER_BINARY_DIR/DockHover" "$DOCKHOVER_APP/Contents/MacOS/DockHover"
+if [ -d "$DOCKHOVER_BINARY_DIR/DockHover_DockHover.bundle" ]; then
+    cp -R "$DOCKHOVER_BINARY_DIR/DockHover_DockHover.bundle" "$DOCKHOVER_APP/Contents/Resources/DockHover_DockHover.bundle"
+fi
 cp -R "$DOCKHOVER_BINARY_DIR/Sparkle.framework" "$DOCKHOVER_APP/Contents/Frameworks/Sparkle.framework"
 xcrun install_name_tool -add_rpath '@executable_path/../Frameworks' "$DOCKHOVER_APP/Contents/MacOS/DockHover"
 cp "$DOCKHOVER_ROOT/Resources/Info.plist" "$DOCKHOVER_APP/Contents/Info.plist"

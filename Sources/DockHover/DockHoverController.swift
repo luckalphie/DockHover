@@ -96,7 +96,7 @@ final class DockHoverController {
 
     private func configurePanel() {
         panel = PreviewPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "DockHover 窗口预览"
+        panel.title = DockHoverLanguage.text("DockHover Window Preview")
         panel.identifier = NSUserInterfaceItemIdentifier("DockHoverPreview")
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -151,7 +151,7 @@ final class DockHoverController {
         dismiss()
         self.target = target
         foregroundCache.suspendObservation()
-        model.applicationName = target.application.localizedName ?? "应用"
+        model.applicationName = target.application.localizedName ?? DockHoverLanguage.text("Application")
         model.applicationIcon = target.application.icon
         let availableWidth = target.screenFrame.width - 2 * (PreviewGeometry.margin + PreviewGeometry.inset)
         model.cardWidth = min(preferences.cardWidth, max(120, availableWidth))

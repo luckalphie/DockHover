@@ -261,9 +261,9 @@ enum WindowActionError: LocalizedError {
     case disappeared, unsupported, failed
     var errorDescription: String? {
         switch self {
-        case .disappeared: return "窗口已关闭，请重新悬停刷新。"
-        case .unsupported: return "此应用不支持这项窗口操作。"
-        case .failed: return "窗口操作未完成，请检查辅助功能权限或重试。"
+        case .disappeared: return DockHoverLanguage.text("Window disappeared. Hover again to refresh.")
+        case .unsupported: return DockHoverLanguage.text("This app does not support this window action.")
+        case .failed: return DockHoverLanguage.text("Window action failed. Check Accessibility permission or try again.")
         }
     }
 }

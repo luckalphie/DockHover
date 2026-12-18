@@ -14,6 +14,7 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 - Windows of the same app stay in creation order; focusing a window does not reshuffle the cards.
 - Independent window capture preserves the aspect ratio of landscape, portrait, and ultra-wide windows.
 - Configure hover delay, thumbnail width, excluded apps, and launch at login.
+- Switch between English and Simplified Chinese from the menu bar; the default follows the system language.
 - Pause, resume, open settings, and quit from the menu bar.
 - Check for updates from the menu bar. Sparkle downloads, verifies, and installs signed releases.
 - The preview UI can be opened without permissions. With Accessibility access alone, window titles can still be used to switch windows.
