@@ -1,7 +1,7 @@
 import AppKit
 import ScreenCaptureKit
 
-/// 只缓存前台窗口的正常画面，供台前调度侧栏使用。
+/// 在内存中保留窗口画面，供台前调度隐藏窗口复用。
 @MainActor
 final class ForegroundPreviewCache {
     private struct Key: Hashable {
@@ -50,12 +50,16 @@ final class ForegroundPreviewCache {
         if !enabled { clear() }
     }
 
-    func clear() {
+    func suspendObservation() {
         generation = UUID()
         observationTask?.cancel()
         observationTask = nil
         cancelPending()
         focus = nil
+    }
+
+    func clear() {
+        suspendObservation()
         nextFallbackObservationAt = 0
         fallbackPID = nil
         fallbackFocus = nil
@@ -147,7 +151,13 @@ final class ForegroundPreviewCache {
 
     func thumbnail(pid: pid_t, windowID: CGWindowID) -> Thumbnail? {
         guard enabled, let entry = entries[Key(pid: pid, windowID: windowID)] else { return nil }
-        return Thumbnail(image: entry.image, state: .cached, capturedAt: entry.capturedAt)
+        return Thumbnail(image: entry.image, state: .cached)
+    }
+
+    func store(_ thumbnail: Thumbnail, pid: pid_t, windowID: CGWindowID) {
+        guard enabled, let image = thumbnail.image, thumbnail.state == .ready else { return }
+        entries[Key(pid: pid, windowID: windowID)] = Entry(image: image, capturedAt: ProcessInfo.processInfo.systemUptime)
+        prune()
     }
 
     private func cancelPending() {

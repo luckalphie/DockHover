@@ -43,4 +43,4 @@ Public accessibility APIs do not expose a unified window ID that this implementa
 
 Stage Manager exposes the current sidebar window only as a transformed, lower-resolution proxy. Perspective correction restores a rectangular preview, but cannot recover image detail removed by the system proxy or guarantee a correct frame during every animation.
 
-Capture uses a single frame about once per second. It does not process video-stream frame metadata. Hands-on testing must decide whether animation-stability detection or another capture strategy is needed.
+Each visible window loads once per hover session, with one fallback capture when eligible. Revisiting a page reuses the stored result.

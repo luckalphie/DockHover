@@ -12,6 +12,7 @@ final class PreviewModel: ObservableObject {
     @Published var cardWidth: CGFloat = 240
     @Published var message: String?
     @Published var requiresScreenPermission = false
+    @Published var captureSourceListUnavailable = false
     @Published var isOperating = false
     var focusWindow: ((AccessibleWindow) -> Void)?
     var closeWindow: ((AccessibleWindow) -> Void)?
@@ -43,7 +44,13 @@ final class PreviewModel: ObservableObject {
     }
 
     func thumbnail(for window: AccessibleWindow) -> Thumbnail {
-        thumbnails[window.id] ?? Thumbnail(image: nil, state: requiresScreenPermission ? .permissionRequired : (window.isMinimized ? .minimized : .loading), capturedAt: 0)
+        if requiresScreenPermission { return Thumbnail(image: nil, state: .permissionRequired) }
+        let saved = thumbnails[window.id]
+        if window.isMinimized {
+            let image = saved?.image
+            return Thumbnail(image: image, state: image == nil ? .minimized : .cached)
+        }
+        return saved ?? Thumbnail(image: nil, state: captureSourceListUnavailable ? .unavailable : .loading)
     }
 
     func reset() {
@@ -55,13 +62,6 @@ final class PreviewModel: ObservableObject {
         applicationName = ""
         isOperating = false
         requiresScreenPermission = false
-    }
-
-    func pruneCache() {
-        let valid = Set(windows.map(\.id))
-        let visible = Set(visibleWindows.map(\.id))
-        let kept = Set(thumbnails.filter { valid.contains($0.key) && !visible.contains($0.key) }
-            .sorted { $0.value.capturedAt > $1.value.capturedAt }.prefix(max(0, 12 - visible.count)).map(\.key)).union(visible)
-        thumbnails = thumbnails.filter { kept.contains($0.key) && valid.contains($0.key) }
+        captureSourceListUnavailable = false
     }
 }

@@ -409,6 +409,11 @@ actor WindowCatalog {
         verifiedWindows[pid] = nil
     }
 
+    func confirmsCaptureWindow(_ window: AccessibleWindow, number: CGWindowID) -> Bool {
+        guard let element = window.element, AccessibilityService.windowNumber(element) == number else { return false }
+        return AccessibilityService.value(element, kAXMinimizedAttribute as CFString) as? Bool != true
+    }
+
     private func validate(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         guard AXIsProcessTrusted() else { throw WindowActionError.failed }
         guard !application.isTerminated else { throw WindowActionError.disappeared }
