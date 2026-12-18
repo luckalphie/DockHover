@@ -20,7 +20,7 @@ enum DemoPreview {
             let image = illustration(size: size, accent: color)
             var rect = CGRect(origin: .zero, size: size)
             if let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) {
-                model.thumbnails[window.id] = Thumbnail(image: cgImage, state: .ready, capturedAt: 0)
+                model.thumbnails[window.id] = Thumbnail(image: cgImage, state: .ready)
             }
         }
         return model
