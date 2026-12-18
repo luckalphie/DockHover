@@ -22,7 +22,7 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 
 Run `sh scripts/build-app.sh` in the project directory to create `dist/DockHover.app`. The script builds an arm64 binary with the currently selected Xcode toolchain and does not change the SDK.
 
-The default version is `1.1.3`. Override it with `DOCKHOVER_VERSION=1.1.4 sh scripts/build-app.sh`. DockHover uses semantic three-part versions: increment the second number for a new feature, for example `1.0.0 → 1.1.0`, and the third number for a bug fix, for example `1.0.0 → 1.0.1`.
+The default version is `1.1.8`. Override it with `DOCKHOVER_VERSION=1.1.9 sh scripts/build-app.sh`. DockHover uses semantic three-part versions: increment the second number for a new feature, for example `1.0.0 → 1.1.0`, and the third number for a bug fix, for example `1.0.0 → 1.0.1`.
 
 To publish a Sparkle update, build the target version and run `sh scripts/prepare-update.sh`. The script creates a ZIP and `appcast.xml` in `dist/update-<version>/`. Upload both files to the GitHub Release `v<version>`. The app reads `appcast.xml` from the latest release. Automatic checks are disabled; choose **Check for Updates…** from the menu bar to start one. Update signing reuses the local `cn.webhub.updates` Sparkle key. Back up that key: losing it prevents signing updates for existing installations.
 
@@ -38,7 +38,7 @@ Diagnostics are available with `dist/DockHover.app/Contents/MacOS/DockHover --di
 
 **Accessibility** is used to identify Dock items and enumerate or operate windows. **Screen recording** is used to generate window thumbnails; audio is not captured. Global event monitors dismiss the preview on Escape or an outside click and do not store keystrokes.
 
-Visible cards are captured about once per second. With **Cache foreground windows** enabled, DockHover also captures the focused window after it settles and refreshes it at most once every 15 seconds. This cache stays in memory, up to 30 windows or 40 MB, and is cleared on lock, sleep, pause, permission revocation, or when the setting is disabled. Excluded apps are skipped. Images and titles are never uploaded or saved to disk. Apart from GitHub Releases access when the user manually checks for updates, DockHover has no networking, telemetry, or account system. Settings are stored in the macOS user preferences system.
+DockHover loads a thumbnail once per visible window in each hover session. If ScreenCaptureKit reports an internal capture error, DockHover uses a cached frame or tries a fallback capture once for a verified window. Turning pages reuses existing thumbnails and loads windows that appear for the first time. With **Cache foreground windows** enabled, DockHover also captures the focused window after it settles and refreshes it at most once every 15 seconds between previews. This cache stays in memory, up to 30 windows or 40 MB, and is cleared on lock, sleep, pause, permission revocation, or when the setting is disabled. Excluded apps are skipped. Images and titles are never uploaded or saved to disk. Apart from GitHub Releases access when the user manually checks for updates, DockHover has no networking, telemetry, or account system. Settings are stored in the macOS user preferences system.
 
 Hover detection first uses the system hit-test result, then falls back to Dock accessibility elements and icon geometry. A mouse transit area between the Dock and preview panel keeps the panel open while the pointer moves slowly toward it.
 
@@ -46,7 +46,7 @@ Closing a window may trigger the owning app's unsaved-changes dialog. DockHover 
 
 ## Stage Manager and window state
 
-DockHover captures windows independently with ScreenCaptureKit. For transformed Stage Manager previews, it prefers a cached foreground frame. When no cached frame is available, it estimates the window edges from transparency and corrects perspective, using Vision as a fallback for known proxies. Corrected images can have less detail than normal captures. The foreground cache can be disabled in General settings.
+DockHover captures windows independently with ScreenCaptureKit. It uses the first successful normal capture, then a stored thumbnail, then a perspective-corrected Stage Manager proxy, and finally shows an unavailable message. Perspective correction estimates the window edges from transparency and uses Vision as a fallback for known proxies. If an inactive app does not expose windows through Accessibility, DockHover uses the presented window surfaces from ScreenCaptureKit and Stage Manager to populate the preview. Corrected images can have less detail than normal captures. The foreground cache can be disabled in General settings.
 
 Accessibility supplies the window list. Capture and desktop information supply thumbnails and locations for those windows. Previously confirmed windows on other desktops are retained while their accessibility elements remain valid. Window numbers take priority when matching previews.
 

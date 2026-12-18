@@ -117,7 +117,7 @@ final class DockHoverController {
         let cacheEnabled = !suspended && !preferences.isPaused && preferences.cacheForegroundPreviews &&
             permissions.accessibility && permissions.screenCapture
         foregroundCache.setEnabled(cacheEnabled)
-        if cacheEnabled && now >= nextObservationAt {
+        if cacheEnabled && target == nil && now >= nextObservationAt {
             nextObservationAt = now + 1
             foregroundCache.observe { [preferences] in preferences.isExcluded($0) }
         }
@@ -150,6 +150,7 @@ final class DockHoverController {
     private func beginPreview(for target: DockTarget) {
         dismiss()
         self.target = target
+        foregroundCache.suspendObservation()
         model.applicationName = target.application.localizedName ?? "应用"
         model.applicationIcon = target.application.icon
         let availableWidth = target.screenFrame.width - 2 * (PreviewGeometry.margin + PreviewGeometry.inset)
@@ -159,10 +160,9 @@ final class DockHoverController {
     }
 
     private func changePage(by delta: Int) {
-        guard let target, !model.isOperating, (0..<model.pageCount).contains(model.page + delta) else { return }
+        guard target != nil, !model.isOperating, (0..<model.pageCount).contains(model.page + delta) else { return }
         model.page += delta
         positionPanel()
-        startRefreshing(target.application)
     }
 
     private func startRefreshing(_ application: NSRunningApplication) {
@@ -224,18 +224,19 @@ final class DockHoverController {
             do { shareable = try await capture.loadShareableWindows(for: application.processIdentifier) }
             catch {
                 guard session == currentSession, !Task.isCancelled else { return }
-                capture.logFailure(error, pid: application.processIdentifier)
+                capture.logPreviewResult(for: application, stage: "windowList", result: "unavailable", error: error)
                 permissions.refresh()
                 let grouped = await catalog.groupedWindows(locatedWindows, for: application, locations: locationDescriptors)
                 guard session == currentSession, !Task.isCancelled else { return }
                 model.windows = grouped
                 model.page = min(model.page, model.pageCount - 1)
                 model.message = nil
+                model.requiresScreenPermission = !permissions.screenCapture
+                model.captureSourceListUnavailable = true
+                if model.requiresScreenPermission { model.thumbnails = [:] }
                 if grouped.isEmpty {
                     panel.orderOut(nil)
-                    model.thumbnails = [:]
                 } else {
-                    markUnavailable()
                     positionPanel()
                     panel.orderFrontRegardless()
                 }
@@ -258,7 +259,13 @@ final class DockHoverController {
             let recovered = await catalog.windowsOnOtherDesktops(for: application.processIdentifier, locations: locationDescriptors,
                                                                  excluding: Set(locatedWindows.compactMap(\.windowNumber)))
             guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
-            let allWindows = await catalog.groupedWindows(locatedWindows + recovered, for: application, locations: locationDescriptors)
+            let knownNumbers = Set((locatedWindows + recovered).compactMap(\.windowNumber))
+            let fallback = fallbackWindows(from: captureDescriptors, excluding: knownNumbers, previous: model.windows)
+            if !fallback.isEmpty {
+                logger.notice("preview fallback app=\(application.bundleIdentifier ?? "unknown", privacy: .public) pid=\(application.processIdentifier, privacy: .public) windows=\(fallback.count, privacy: .public)")
+            }
+            let combined = WindowCatalog.orderedByCreation(locatedWindows + recovered + fallback)
+            let allWindows = await catalog.groupedWindows(combined, for: application, locations: locationDescriptors)
             guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
             let allDescriptors = allWindows.enumerated().map { index, window in
                 WindowDescriptor(id: index, title: window.title, frame: window.frame,
@@ -289,69 +296,59 @@ final class DockHoverController {
             model.windows = resolvedWindows
             model.page = min(model.page, model.pageCount - 1)
             model.message = nil
-            guard !resolvedWindows.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
+            model.captureSourceListUnavailable = false
+            guard !resolvedWindows.isEmpty else { panel.orderOut(nil); return }
             positionPanel()
             if !panel.isVisible { panel.orderFrontRegardless() }
 
-            let accessibilityFrames = Dictionary(axWindows.compactMap { window in
-                window.windowNumber.map { (Int($0), window.frame) }
-            }, uniquingKeysWith: { current, _ in current })
             let visible = Set(model.visibleWindows.map(\.id))
+            let page = model.page
             for (index, window) in resolvedWindows.enumerated() where visible.contains(window.id) {
                 guard session == currentSession, !Task.isCancelled else { return }
-                let previous = model.thumbnails[window.id]
-                // 最小化会使窗口流暂停，保留明确标记的历史预览；从未捕获过则展示占位。
-                guard !window.isMinimized else {
-                    model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .minimized : .cached, capturedAt: previous?.capturedAt ?? 0)
-                    continue
-                }
+                guard page == model.page, permissions.screenCapture, !model.isOperating else { return }
+                // 本次悬停保存首次截图结果。翻页时让正在进行的截图结束，避免返回时重复捕获。
+                guard model.thumbnails[window.id] == nil, !window.isMinimized else { continue }
                 guard let windowID = mapping[index], let windowNumber = resolvedWindows[index].windowNumber else {
-                    model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
+                    capture.logPreviewResult(for: application, window: window, stage: "windowMatch", result: "unavailable")
+                    model.thumbnails[window.id] = Thumbnail(image: nil, state: .unavailable)
                     continue
                 }
-                do {
-                    let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: windowNumber)
-                    if let cached, let source = shareable.first(where: { Int($0.windowID) == windowID }),
-                       let frame = accessibilityFrames[windowID],
-                       WindowCapture.isStageManagerProxy(capturedFrame: source.frame, accessibilityFrame: frame) {
-                        model.thumbnails[window.id] = cached
-                        continue
-                    }
-                    let raw: CGImage
-                    let sourceFrame: CGRect?
-                    if let source = shareable.first(where: { Int($0.windowID) == windowID }) {
-                        raw = try await capture.capture(source)
-                        sourceFrame = source.frame
-                    } else {
-                        raw = try await capture.capture(windowID: windowNumber)
-                        sourceFrame = nil
-                    }
-                    let prepared = await capture.prepareThumbnail(raw, capturedFrame: sourceFrame,
-                                                                  accessibilityFrame: accessibilityFrames[windowID])
-                    guard session == currentSession, !Task.isCancelled else { return }
-                    switch prepared {
-                    case .straight(let image):
-                        model.thumbnails[window.id] = Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
-                    case .corrected(let image):
-                        model.thumbnails[window.id] = cached ?? Thumbnail(image: image, state: .ready, capturedAt: ProcessInfo.processInfo.systemUptime)
-                    case .unavailable:
-                        model.thumbnails[window.id] = cached ?? Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
-                    }
-                } catch {
-                    guard session == currentSession, !Task.isCancelled else { return }
-                    capture.logFailure(error, pid: application.processIdentifier)
-                    let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: windowNumber)
-                    model.thumbnails[window.id] = cached ?? Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
+                let source = shareable.first { Int($0.windowID) == windowID }
+                let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: windowNumber)
+                let thumbnail = await capture.capturePreview(window, source: source, cached: cached,
+                                                             catalog: catalog, application: application)
+                guard session == currentSession, !Task.isCancelled else { return }
+                if thumbnail.state == .permissionRequired { permissions.refresh() }
+                if !permissions.screenCapture {
+                    model.requiresScreenPermission = true
+                    model.thumbnails = [:]
+                    return
                 }
+                if thumbnail.state == .ready {
+                    foregroundCache.store(thumbnail, pid: application.processIdentifier, windowID: windowNumber)
+                }
+                model.thumbnails[window.id] = thumbnail
             }
-            model.pruneCache()
         }
     }
 
-    private func markUnavailable() {
-        for window in model.visibleWindows {
-            let previous = model.thumbnails[window.id]
-            model.thumbnails[window.id] = Thumbnail(image: previous?.image, state: previous?.image == nil ? .unavailable : .cached, capturedAt: previous?.capturedAt ?? 0)
+    /// 非活动应用在台前调度中可能不返回 AX 窗口，使用已确认的截图表面补卡片。
+    private func fallbackWindows(from descriptors: [WindowDescriptor], excluding numbers: Set<CGWindowID>,
+                                 previous: [AccessibleWindow]) -> [AccessibleWindow] {
+        descriptors.compactMap { descriptor in
+            let number = CGWindowID(descriptor.id)
+            let title = descriptor.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard descriptor.isSignificant, number != 0, !numbers.contains(number),
+                  descriptor.frame.width > 80, descriptor.frame.height > 50,
+                  !title.isEmpty, title.lowercased() != "undefined",
+                  descriptor.locationLabel != nil || descriptor.isOnScreen else { return nil }
+            let id = previous.first { $0.windowNumber == number }?.id ?? UUID()
+            return AccessibleWindow(id: id, element: nil, title: title, frame: descriptor.frame,
+                                    windowNumber: number, isMinimized: false, canClose: false, canMinimize: false,
+                                    isOnCurrentDesktop: descriptor.locationLabel == nil,
+                                    locationLabel: descriptor.locationLabel,
+                                    locationDisplayID: descriptor.locationDisplayID,
+                                    locationSpaceID: descriptor.locationSpaceID)
         }
     }
 
