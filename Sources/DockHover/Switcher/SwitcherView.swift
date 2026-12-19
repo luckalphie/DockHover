@@ -125,6 +125,7 @@ private struct SwitcherCard: View {
     let cardHeight: CGFloat
     let imageHeight: CGFloat
     let action: () -> Void
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
@@ -141,14 +142,27 @@ private struct SwitcherCard: View {
             }
             .padding(8)
             .frame(width: cardWidth, height: cardHeight)
-            .background(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.035),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 2))
+                .strokeBorder(borderColor, lineWidth: selected ? 2 : 1.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.08), value: isHovered)
         .accessibilityLabel(DockHoverLanguage.text("Switch to %@") + item.title)
+    }
+
+    private var cardBackground: Color {
+        if selected { return Color.accentColor.opacity(isHovered ? 0.26 : 0.18) }
+        if isHovered { return Color.primary.opacity(0.14) }
+        return Color.primary.opacity(0.035)
+    }
+
+    private var borderColor: Color {
+        if selected { return .accentColor }
+        if isHovered { return Color.primary.opacity(0.35) }
+        return .clear
     }
 
     @ViewBuilder private var preview: some View {
