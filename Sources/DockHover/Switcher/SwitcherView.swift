@@ -1,0 +1,172 @@
+import AppKit
+import SwiftUI
+
+struct SwitcherView: View {
+    @ObservedObject var model: SwitcherModel
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        Group {
+            if model.displayMode == .list {
+                listBody
+            } else {
+                previewBody
+            }
+        }
+        .frame(width: model.panelSize.width, height: model.panelSize.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.14)))
+    }
+
+    // MARK: - 文字列表（默认，沿用原 WindowSwitcher 样式）
+
+    private var listBody: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(DockHoverLanguage.text("Windows")).font(.headline).foregroundStyle(.secondary).padding(.horizontal, 4)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(model.items.indices), id: \.self) { index in
+                            SwitcherListRow(item: model.items[index], selected: index == model.selectedIndex) {
+                                onSelect(index)
+                            }
+                            .id(index)
+                        }
+                    }
+                }
+                .onChange(of: model.selectedIndex) { _, newValue in
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        proxy.scrollTo(newValue, anchor: .center)
+                    }
+                }
+                .onAppear {
+                    proxy.scrollTo(model.selectedIndex, anchor: .center)
+                }
+            }
+        }
+        .padding(14)
+    }
+
+    // MARK: - 缩略图预览（可选）
+
+    private var previewBody: some View {
+        VStack(spacing: 6) {
+            let rows = model.previewRows
+            let cols = max(1, model.previewColumns)
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                HStack(spacing: model.spacing) {
+                    ForEach(Array(row.enumerated()), id: \.element.id) { offset, item in
+                        let index = model.page * max(1, model.pageSize) + rowIndex * cols + offset
+                        SwitcherCard(item: item, thumbnail: model.thumbnail(for: item),
+                                     selected: index == model.selectedIndex,
+                                     cardWidth: model.cardWidth, cardHeight: model.cardHeight,
+                                     imageHeight: model.imageHeight) {
+                            onSelect(index)
+                        }
+                    }
+                }
+            }
+            if model.pageCount > 1 {
+                Text("\(model.page + 1) / \(model.pageCount)")
+                    .font(.system(size: 10, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(height: model.pagerHeight)
+            }
+        }
+        .padding(model.inset)
+    }
+}
+
+// MARK: - 列表行
+
+private struct SwitcherListRow: View {
+    let item: SwitcherWindow
+    let selected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.appName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.title).font(.system(size: 13)).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if selected { Text("⌘⇥").font(.caption2).foregroundStyle(.secondary) }
+            }
+            .padding(.vertical, 5).padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .background(rowBackground, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.08), value: isHovered)
+        .accessibilityLabel(DockHoverLanguage.text("Switch to %@") + item.title)
+    }
+
+    private var rowBackground: Color {
+        if selected { return Color.accentColor.opacity(isHovered ? 0.36 : 0.28) }
+        if isHovered { return Color.primary.opacity(0.10) }
+        return .clear
+    }
+}
+
+// MARK: - 缩略图卡片
+
+private struct SwitcherCard: View {
+    let item: SwitcherWindow
+    let thumbnail: Thumbnail
+    let selected: Bool
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let imageHeight: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 17, height: 17)
+                    Text(item.title)
+                        .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                        .lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 22)
+                preview
+            }
+            .padding(8)
+            .frame(width: cardWidth, height: cardHeight)
+            .background(selected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.035),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(DockHoverLanguage.text("Switch to %@") + item.title)
+    }
+
+    @ViewBuilder private var preview: some View {
+        ZStack {
+            Color.primary.opacity(0.055)
+            if let image = thumbnail.image {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            } else if thumbnail.state == .loading {
+                ProgressView().controlSize(.small)
+            } else {
+                VStack(spacing: 6) {
+                    Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 34, height: 34)
+                    Text(item.appName).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .frame(width: cardWidth - 16, height: imageHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.09)))
+    }
+}
