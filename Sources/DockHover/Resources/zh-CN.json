@@ -133,5 +133,14 @@
   "Interface text updates immediately without restarting.": "界面文字即时更新，无需重启。",
   "Secure input limitation": "安全输入限制",
   "During secure input (for example a login password field), macOS filters global keyboard events. Command+Tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work.": "在安全输入期间（例如登录页密码框），macOS 会过滤全局键盘事件。⌘Tab 可能弹出系统切换器而非 DockHover，方向键与 Esc 也可能无法使用。",
-  "See the README for details.": "详见 README。"
+  "See the README for details.": "详见 README。",
+  "Desktop indicator": "桌面指示器",
+  "Show the current desktop number in the menu bar.": "在菜单栏显示当前桌面的编号。",
+  "Enable desktop indicator": "启用桌面指示器",
+  "Show the current desktop number in the menu bar. Click the number to see each desktop and the apps running on it.": "在菜单栏显示当前桌面的编号。点击编号可查看各个桌面及其中运行的应用。",
+  "How it works": "工作方式",
+  "Each display numbers its own desktops independently. The indicator follows the display under the pointer.": "每个显示器独立编号自己的桌面、互不影响。菜单栏图标跟随鼠标所在的显示器。",
+  "When a full-screen app is active, the indicator keeps the last desktop number.": "全屏应用激活时，图标保持上一个普通桌面的编号。",
+  "Clicking a desktop activates a window on it to trigger the native sliding animation; empty desktops switch instantly.": "点击桌面会激活该桌面上的一个窗口，以触发系统原生滑动动画；空桌面则瞬时切换。",
+  "No desktops available": "没有可用的桌面"
 }

@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 private enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, preview, switcher, permissions, about
+    case general, preview, switcher, indicator, permissions, about
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return DockHoverLanguage.text("General")
         case .preview: return DockHoverLanguage.text("Window preview")
         case .switcher: return DockHoverLanguage.text("Window switcher")
+        case .indicator: return DockHoverLanguage.text("Desktop indicator")
         case .permissions: return DockHoverLanguage.text("Permissions")
         case .about: return DockHoverLanguage.text("About")
         }
@@ -22,6 +23,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return DockHoverLanguage.text("Appearance and language.")
         case .preview: return DockHoverLanguage.text("Hover a Dock icon to preview its windows.")
         case .switcher: return DockHoverLanguage.text("Switch between all windows with Command+Tab.")
+        case .indicator: return DockHoverLanguage.text("Show the current desktop number in the menu bar.")
         case .permissions: return DockHoverLanguage.text("Manage system access and startup options.")
         case .about: return DockHoverLanguage.text("About this app and updates.")
         }
@@ -32,6 +34,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: return "gearshape"
         case .preview: return "macwindow.on.rectangle"
         case .switcher: return "rectangle.on.rectangle"
+        case .indicator: return "number"
         case .permissions: return "hand.raised"
         case .about: return "info.circle"
         }
@@ -88,7 +91,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 20)
 
-            sidebarGroup(title: "Features", items: [.preview, .switcher])
+            sidebarGroup(title: "Features", items: [.preview, .switcher, .indicator])
             sidebarGroup(title: "Other", items: [.general, .permissions, .about])
 
             Spacer(minLength: 12)
@@ -142,6 +145,7 @@ struct SettingsView: View {
         switch item {
         case .preview: return preferences.previewEnabled
         case .switcher: return preferences.switcherEnabled
+        case .indicator: return preferences.desktopIndicatorEnabled
         case .general, .permissions, .about: return nil
         }
     }
@@ -163,16 +167,16 @@ struct SettingsView: View {
     }
 
     private var statusColor: Color {
-        if !preferences.previewEnabled && !preferences.switcherEnabled { return .secondary }
-        if !permissions.accessibility { return .orange }
+        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled { return .secondary }
+        if (preferences.previewEnabled || preferences.switcherEnabled) && !permissions.accessibility { return .orange }
         return .green
     }
 
     private var statusText: String {
-        if !preferences.previewEnabled && !preferences.switcherEnabled {
+        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled {
             return DockHoverLanguage.text("All features are off")
         }
-        if !permissions.accessibility {
+        if (preferences.previewEnabled || preferences.switcherEnabled) && !permissions.accessibility {
             return DockHoverLanguage.text("Waiting for Accessibility permission")
         }
         if !preferences.previewEnabled {
@@ -197,6 +201,7 @@ struct SettingsView: View {
                 case .general: generalTab
                 case .preview: previewTab
                 case .switcher: switcherTab
+                case .indicator: indicatorTab
                 case .permissions: permissionsTab
                 case .about: aboutTab
                 }
@@ -374,6 +379,35 @@ struct SettingsView: View {
                 }
                 .disabled(!preferences.switcherEnabled)
                 .opacity(preferences.switcherEnabled ? 1 : 0.5)
+            }
+            .padding(.horizontal, 26).padding(.top, 18).padding(.bottom, 24)
+        }
+    }
+
+    // MARK: - Desktop indicator tab
+
+    private var indicatorTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                featureCard(icon: "number",
+                            title: DockHoverLanguage.text("Enable desktop indicator"),
+                            subtitle: DockHoverLanguage.text("Show the current desktop number in the menu bar. Click the number to see each desktop and the apps running on it."),
+                            isOn: $preferences.desktopIndicatorEnabled)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionLabel("How it works")
+                    settingsCard {
+                        Text(DockHoverLanguage.text("Each display numbers its own desktops independently. The indicator follows the display under the pointer."))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Divider().opacity(0.5)
+                        Text(DockHoverLanguage.text("When a full-screen app is active, the indicator keeps the last desktop number."))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Divider().opacity(0.5)
+                        Text(DockHoverLanguage.text("Clicking a desktop activates a window on it to trigger the native sliding animation; empty desktops switch instantly."))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .opacity(preferences.desktopIndicatorEnabled ? 1 : 0.5)
             }
             .padding(.horizontal, 26).padding(.top, 18).padding(.bottom, 24)
         }

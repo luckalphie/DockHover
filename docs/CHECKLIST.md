@@ -38,7 +38,10 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] Launch at login agrees with the macOS login item state.
 - [ ] **Check for Updates…** reads `appcast.xml` and installs a new version after signature verification.
 - [ ] The menu bar icon is distinct from WindowSwitcher.
-- [ ] The settings sidebar shows four panes; window preview and window switcher toggle independently and persist after relaunch.
+- [ ] The settings sidebar shows preview, switcher, indicator, general, permissions, and about panes; window preview, window switcher, and desktop indicator toggle independently and persist after relaunch.
+- [ ] With the desktop indicator enabled, a number appears in the menu bar showing the current desktop, updates when switching desktops, skips full-screen spaces, keeps the last desktop number while a full-screen app is active, and disappears when disabled.
+- [ ] Clicking the indicator number lists each desktop with the icons of apps running on it; with multiple displays each display numbers its own desktops independently and the indicator follows the display under the pointer.
+- [ ] Clicking a desktop switches to it: desktops with a window activate that window to trigger the native sliding animation, empty desktops switch instantly; Settings and About note this behavior.
 - [ ] With the switcher enabled and Accessibility granted, Command+Tab cycles all windows in MRU order, Shift reverses, releasing Command activates, and Escape cancels.
 - [ ] Holding Command alone, Command+Option+Tab, Command+Control+Tab, and Command+` are passed to the system untouched.
 - [ ] A quick Command+Tab switches without flashing the overlay; holding Command briefly shows the overlay once, with the selected window highlighted and paging on wide screens.

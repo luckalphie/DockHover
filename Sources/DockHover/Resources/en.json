@@ -133,5 +133,14 @@
   "Interface text updates immediately without restarting.": "Interface text updates immediately without restarting.",
   "Secure input limitation": "Secure input limitation",
   "During secure input (for example a login password field), macOS filters global keyboard events. Command+Tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work.": "During secure input (for example a login password field), macOS filters global keyboard events. Command+Tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work.",
-  "See the README for details.": "See the README for details."
+  "See the README for details.": "See the README for details.",
+  "Desktop indicator": "Desktop indicator",
+  "Show the current desktop number in the menu bar.": "Show the current desktop number in the menu bar.",
+  "Enable desktop indicator": "Enable desktop indicator",
+  "Show the current desktop number in the menu bar. Click the number to see each desktop and the apps running on it.": "Show the current desktop number in the menu bar. Click the number to see each desktop and the apps running on it.",
+  "How it works": "How it works",
+  "Each display numbers its own desktops independently. The indicator follows the display under the pointer.": "Each display numbers its own desktops independently. The indicator follows the display under the pointer.",
+  "When a full-screen app is active, the indicator keeps the last desktop number.": "When a full-screen app is active, the indicator keeps the last desktop number.",
+  "Clicking a desktop activates a window on it to trigger the native sliding animation; empty desktops switch instantly.": "Clicking a desktop activates a window on it to trigger the native sliding animation; empty desktops switch instantly.",
+  "No desktops available": "No desktops available"
 }
