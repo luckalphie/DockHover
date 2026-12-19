@@ -8,6 +8,8 @@
 - Panel layout: bottom, left, and right Dock positions, negative-coordinate secondary displays, and small screens.
 - Window matching: duplicate titles, identical geometry, unique-title fallback, empty titles, and empty collections.
 - Hover timing: stable delay, fast icon changes, pointer transit, Escape suppression, and state reset.
+- Window switcher MRU history: activation ordering, transition protection, and rollback.
+- Command+Tab session state: plain Command hold, forward/backward cycling, Escape cancellation, and post-session reset.
 
 Record the results of each run before delivery.
 
@@ -36,6 +38,16 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] Launch at login agrees with the macOS login item state.
 - [ ] **Check for Updates…** reads `appcast.xml` and installs a new version after signature verification.
 - [ ] The menu bar icon is distinct from WindowSwitcher.
+- [ ] The settings sidebar shows four panes; window preview and window switcher toggle independently and persist after relaunch.
+- [ ] With the switcher enabled and Accessibility granted, Command+Tab cycles all windows in MRU order, Shift reverses, releasing Command activates, and Escape cancels.
+- [ ] Holding Command alone, Command+Option+Tab, Command+Control+Tab, and Command+` are passed to the system untouched.
+- [ ] A quick Command+Tab switches without flashing the overlay; holding Command briefly shows the overlay once, with the selected window highlighted and paging on wide screens.
+- [ ] Starting a switcher session dismisses any hover preview, and hover preview stays paused while the switcher is active.
+- [ ] With the switcher disabled or Accessibility revoked, the system Command+Tab switcher works normally.
+- [ ] During secure input (password fields) and full-screen Screen Sharing, Command+Tab is handed back to the system.
+- [ ] The default switcher is a text list (app name + window title); choosing the thumbnail style shows a card grid and still works without Screen Recording.
+- [ ] The switcher lists only windows on the current desktop by default; enabling the other-displays / other-desktops switches widens the scope accordingly.
+- [ ] Switcher thumbnails match the selected windows; without Screen Recording authorization it falls back to app icons and titles.
 
 ## Delivery limitations
 
