@@ -38,12 +38,23 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     }
 }
 
+final class SettingsSelection: ObservableObject {
+    @Published fileprivate var section: SettingsSection = .preview
+
+    func showAbout() { section = .about }
+}
+
 struct SettingsView: View {
     @ObservedObject var preferences: AppPreferences
     @ObservedObject var permissions: PermissionStore
-    @State private var section: SettingsSection = .preview
+    @ObservedObject var selection: SettingsSelection
     @State private var languageVersion = 0
     var showDemo: () -> Void
+
+    private var section: SettingsSection {
+        get { selection.section }
+        nonmutating set { selection.section = newValue }
+    }
 
     var body: some View {
         // 读取语言版本号以注册依赖：语言变化时正文重新取值，无需重启且不重置当前 tab。

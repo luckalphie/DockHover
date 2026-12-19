@@ -73,8 +73,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pauseItem: NSMenuItem!
     private var switcherItem: NSMenuItem!
     private var settingsItem: NSMenuItem!
+    private var aboutItem: NSMenuItem!
     private var updatesItem: NSMenuItem!
     private var quitItem: NSMenuItem!
+    private var mainAboutItem: NSMenuItem!
+    private var mainSettingsItem: NSMenuItem!
+    private var mainQuitItem: NSMenuItem!
+    private var mainCloseItem: NSMenuItem!
+    private let settingsSelection = SettingsSelection()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.applicationIconImage = AppIcon.image(size: 512)
@@ -84,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshLocalizedChrome() }
         }
+        configureMainMenu()
         configureMenu()
         controller = DockHoverController(preferences: preferences, permissions: permissions)
         controller.openSettings = { [weak self] in self?.showSettings() }
@@ -96,6 +103,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.start()
         switcher.start()
         if !permissions.accessibility || !UserDefaults.standard.bool(forKey: "hasOpenedSettings") { showSettings() }
+    }
+
+    /// 菜单栏应用没有可见主菜单，但 ⌘Q/⌘W/⌘, 这类键等价必须由 NSApp.mainMenu 分发。
+    /// 这里建一套不显示的主菜单，让状态栏菜单里标注的快捷键真正可用。
+    private func configureMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appSubmenu = NSMenu()
+        mainAboutItem = NSMenuItem(title: DockHoverLanguage.text("About DockHover"), action: #selector(showAbout), keyEquivalent: "")
+        mainAboutItem.target = self
+        appSubmenu.addItem(mainAboutItem)
+        mainSettingsItem = NSMenuItem(title: DockHoverLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
+        mainSettingsItem.target = self
+        appSubmenu.addItem(mainSettingsItem)
+        appSubmenu.addItem(.separator())
+        mainQuitItem = NSMenuItem(title: DockHoverLanguage.text("Quit DockHover"), action: #selector(quitApplication), keyEquivalent: "q")
+        mainQuitItem.target = self
+        appSubmenu.addItem(mainQuitItem)
+        appItem.submenu = appSubmenu
+        mainMenu.addItem(appItem)
+
+        let fileItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        let fileSubmenu = NSMenu()
+        mainCloseItem = NSMenuItem(title: DockHoverLanguage.text("Close Window"), action: #selector(closeKeyWindow), keyEquivalent: "w")
+        mainCloseItem.target = self
+        fileSubmenu.addItem(mainCloseItem)
+        fileItem.submenu = fileSubmenu
+        mainMenu.addItem(fileItem)
+
+        NSApp.mainMenu = mainMenu
     }
 
     private func configureMenu() {
@@ -111,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         title.isEnabled = false
         menu.addItem(title)
         menu.addItem(.separator())
-        pauseItem = NSMenuItem(title: DockHoverLanguage.text("Pause hover preview"), action: #selector(togglePaused), keyEquivalent: "")
+        pauseItem = NSMenuItem(title: DockHoverLanguage.text("Enable Dock hover preview"), action: #selector(togglePaused), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(pauseItem)
         switcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Cmd+Tab window switcher"), action: #selector(toggleSwitcher), keyEquivalent: "")
@@ -120,6 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsItem = NSMenuItem(title: DockHoverLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
+        aboutItem = NSMenuItem(title: DockHoverLanguage.text("About DockHover"), action: #selector(showAbout), keyEquivalent: "")
+        aboutItem.target = self
+        menu.addItem(aboutItem)
         updatesItem = NSMenuItem(title: DockHoverLanguage.text("Check for Updates…"), action: #selector(UpdateChecker.checkForUpdates(_:)), keyEquivalent: "")
         updatesItem.target = UpdateChecker.shared
         menu.addItem(updatesItem)
@@ -132,18 +173,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// 语言切换后立即刷新菜单栏与已打开窗口的文案，无需重启。
     private func refreshLocalizedChrome() {
-        pauseItem.title = preferences.previewEnabled ? DockHoverLanguage.text("Pause hover preview") : DockHoverLanguage.text("Resume hover preview")
+        pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
         switcherItem.title = DockHoverLanguage.text("Enable Cmd+Tab window switcher")
         settingsItem.title = DockHoverLanguage.text("Settings…")
+        aboutItem.title = DockHoverLanguage.text("About DockHover")
         updatesItem.title = DockHoverLanguage.text("Check for Updates…")
         quitItem.title = DockHoverLanguage.text("Quit DockHover")
+        mainAboutItem.title = DockHoverLanguage.text("About DockHover")
+        mainSettingsItem.title = DockHoverLanguage.text("Settings…")
+        mainQuitItem.title = DockHoverLanguage.text("Quit DockHover")
+        mainCloseItem.title = DockHoverLanguage.text("Close Window")
         statusItem.button?.toolTip = DockHoverLanguage.text("DockHover · hover to preview, click to switch")
         settingsWindow?.title = DockHoverLanguage.text("DockHover Settings")
         demoWindow?.title = DockHoverLanguage.text("DockHover Sample · no screen capture")
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        pauseItem.title = preferences.previewEnabled ? DockHoverLanguage.text("Pause hover preview") : DockHoverLanguage.text("Resume hover preview")
+        pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
+        pauseItem.state = preferences.previewEnabled ? .on : .off
         switcherItem.state = preferences.switcherEnabled ? .on : .off
         permissions.refresh()
     }
@@ -169,13 +216,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.title = DockHoverLanguage.text("DockHover Settings")
             window.identifier = NSUserInterfaceItemIdentifier("DockHoverSettings")
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, showDemo: { [weak self] in self?.showDemo() }))
+            window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, selection: settingsSelection, showDemo: { [weak self] in self?.showDemo() }))
             window.center()
             settingsWindow = window
         }
         UserDefaults.standard.set(true, forKey: "hasOpenedSettings")
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func showAbout() {
+        settingsSelection.showAbout()
+        showSettings()
     }
 
     @objc private func showDemo() {
@@ -191,6 +243,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         demoWindow?.makeKeyAndOrderFront(nil)
     }
+
+    @objc private func closeKeyWindow() {
+        NSApp.keyWindow?.performClose(nil)
+    }
+
+    // 菜单栏应用关掉设置窗口不应退出（退出走 ⌘Q 或状态栏菜单）。
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()
