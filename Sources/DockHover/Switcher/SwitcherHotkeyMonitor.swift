@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import Carbon.HIToolbox
 import CoreGraphics
 
 /// 与 WindowSwitcher v1.1.0 一致：当前焦点窗口处于全屏（含远程桌面全屏）时
@@ -24,10 +23,6 @@ enum ScreenSharingGuard {
             abs(frame.minY - display.minY) <= tolerance &&
             abs(frame.width - display.width) <= tolerance &&
             abs(frame.height - display.height) <= tolerance
-    }
-
-    static var isSecureInputEnabled: Bool {
-        IsSecureEventInputEnabled()
     }
 
     static func currentDisplayBounds() -> CGRect? {
