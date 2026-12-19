@@ -12,6 +12,7 @@ enum WindowDiscovery {
     struct DiscoveredAXWindow: @unchecked Sendable {
         let element: AXUIElement
         let admitted: WindowAdmission.AdmittedWindow?
+        let rejectedNumber: CGWindowID?
     }
 
     enum AXDiscoveryResult: @unchecked Sendable {
@@ -31,11 +32,50 @@ enum WindowDiscovery {
         let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
         guard error == .success || error == .noValue else { return .unavailable }
         let elements = (value as? [AXUIElement]) ?? []
-        let reads: [DiscoveredAXWindow] = elements.prefix(100).map { element in
+        let displays = displayBounds()
+        var reads: [DiscoveredAXWindow] = []
+        for element in elements.prefix(100) {
+            guard !Task.isCancelled else { return .unavailable }
             AXUIElementSetMessagingTimeout(element, timeout)
-            return DiscoveredAXWindow(element: element, admitted: WindowAdmission.admit(element))
+            switch WindowAdmission.inspect(element) {
+            case .unknown:
+                reads.append(DiscoveredAXWindow(element: element, admitted: nil, rejectedNumber: nil))
+            case .rejected:
+                reads.append(DiscoveredAXWindow(element: element, admitted: nil, rejectedNumber: AccessibilityService.windowNumber(element)))
+            case .accepted(let window):
+                let valid = window.isMinimized || isPlausibleFrame(window.frame, displays: displays)
+                reads.append(DiscoveredAXWindow(element: element, admitted: valid ? window : nil, rejectedNumber: valid ? nil : window.windowNumber))
+            }
         }
         return .read(reads)
+    }
+
+    static func displayBounds() -> [CGRect] {
+        var displays = [CGDirectDisplayID](repeating: 0, count: 32)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(UInt32(displays.count), &displays, &count) == .success else { return [] }
+        return displays.prefix(Int(count)).map(CGDisplayBounds)
+    }
+
+    static func isPlausibleFrame(_ frame: CGRect, displays: [CGRect]) -> Bool {
+        guard frame.origin.x.isFinite, frame.origin.y.isFinite, frame.width.isFinite, frame.height.isFinite else { return false }
+        return displays.isEmpty || displays.contains { $0.insetBy(dx: -$0.width, dy: -$0.height).intersects(frame) }
+    }
+
+    static func resolveNumbers(_ windows: [AccessibleWindow], from descriptors: [WindowDescriptor],
+                               previous: [AccessibleWindow] = []) -> [AccessibleWindow] {
+        guard windows.contains(where: { $0.windowNumber == nil }) else { return windows }
+        let ax = windows.enumerated().map { index, window in
+            WindowDescriptor(id: index, title: window.title, frame: window.frame, windowNumber: window.windowNumber)
+        }
+        let matches = WindowMatching.match(accessibility: ax, capture: descriptors)
+        return windows.enumerated().map { index, window in
+            guard window.windowNumber == nil, let match = matches[index], let number = CGWindowID(exactly: match) else { return window }
+            var resolved = window
+            resolved.windowNumber = number
+            if let old = previous.first(where: { $0.windowNumber == number }) { resolved.id = old.id }
+            return resolved
+        }
     }
 
     /// 步骤二：从 SkyLight/CG 窗口描述补齐没有 AX element 的窗口（其他桌面/显示器）。
@@ -47,10 +87,11 @@ enum WindowDiscovery {
         allowedPIDs: Set<pid_t>? = nil,
         previous: [AccessibleWindow] = []
     ) -> [AccessibleWindow] {
+        let displays = displayBounds()
         var seen = numbers
         return descriptors.compactMap { descriptor in
-            let fallbackNumber: CGWindowID? = descriptor.id > 0 ? CGWindowID(descriptor.id) : nil
-            guard descriptor.isSignificant,
+            let fallbackNumber: CGWindowID? = descriptor.id > 0 ? CGWindowID(exactly: descriptor.id) : nil
+            guard descriptor.isSignificant, isPlausibleFrame(descriptor.frame, displays: displays),
                   let number = descriptor.windowNumber ?? fallbackNumber,
                   number != 0, !seen.contains(number),
                   WindowDescriptor.minimalFrame(descriptor.frame) != nil else { return nil }

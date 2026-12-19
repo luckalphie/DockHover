@@ -23,6 +23,8 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     private var preferenceSink: AnyCancellable?
     private var notificationTokens: [NSObjectProtocol] = []
     private var timer: Timer?
+    private var selectionTask: Task<Void, Never>?
+    private var nextTopologyRead: TimeInterval = 0
     private var isEnabled = false
     /// 每个显示器最近一次普通桌面编号，用于全屏 App 激活时保持不变。
     private var lastNumbers: [String: Int] = [:]
@@ -65,6 +67,8 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             startTimer()
             refresh()
         } else {
+            selectionTask?.cancel()
+            selectionTask = nil
             stopTimer()
             removeObservers()
             removeStatusItem()
@@ -105,59 +109,11 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             return
         }
         statusItem.isVisible = true
-        let image = badgeImage(for: number)
-        if button.image !== image { button.image = image }
+        button.image = badgeImage(for: number)
         if !button.title.isEmpty { button.title = "" }
         let description = DockHoverLanguage.format("Desktop %d", Int32(number))
         if button.toolTip != description { button.toolTip = description }
         button.setAccessibilityLabel(description)
-    }
-
-    /// 带圆角矩形边框的桌面编号徽章。暗色主题白底黑字，浅色主题黑底白字，保证高对比。
-    private func badgeImage(for number: Int) -> NSImage {
-        let text = "\(number)" as NSString
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let textSize = text.size(withAttributes: attributes)
-        let insetX: CGFloat = 5
-        let minHeight: CGFloat = 17
-        let width = ceil(textSize.width) + insetX * 2
-        let height = max(ceil(textSize.height) + 4, minHeight)
-        let size = NSSize(width: width, height: height)
-
-        let dark = isDarkAppearance
-        let background: NSColor = dark ? .white : .black
-        let foreground: NSColor = dark ? .black : .white
-        let border: NSColor = dark
-            ? NSColor.black.withAlphaComponent(0.35)
-            : NSColor.white.withAlphaComponent(0.45)
-
-        let image = NSImage(size: size, flipped: false) { rect in
-            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 1.5),
-                                    xRadius: 4, yRadius: 4)
-            background.setFill()
-            path.fill()
-            border.setStroke()
-            path.lineWidth = 1.5
-            path.stroke()
-
-            let textRect = NSRect(x: insetX,
-                                  y: (rect.height - textSize.height) / 2 - 0.5,
-                                  width: textSize.width,
-                                  height: textSize.height)
-            let drawAttributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: foreground,
-            ]
-            text.draw(in: textRect, withAttributes: drawAttributes)
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
-
-    private var isDarkAppearance: Bool {
-        NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
 
     // MARK: - Observation
@@ -178,11 +134,13 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         }
         let defaultNames: [Notification.Name] = [
             NSApplication.didChangeScreenParametersNotification,
-            .dockHoverLanguageChanged,
         ]
         for name in defaultNames {
             notificationTokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.refresh() }
+                Task { @MainActor in
+                    self?.selectionTask?.cancel()
+                    self?.refresh()
+                }
             })
         }
     }
@@ -208,8 +166,12 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     private func startTimer() {
         guard timer == nil else { return }
         // 兜底：Mission Control 中重排/增删桌面、鼠标跨显示器时未必触发通知，低频刷新。
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isEnabled else { return }
+                if ProcessInfo.processInfo.systemUptime >= self.nextTopologyRead { self.refresh() }
+                else if self.activeDisplayID(in: self.snapshots) != self.displayedDisplayID { self.updateDisplay() }
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -225,6 +187,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     private func refresh() {
         guard isEnabled else { return }
         let latest = DisplaySpaces.snapshots()
+        nextTopologyRead = ProcessInfo.processInfo.systemUptime + 8
         snapshots = latest
         let liveIDs = Set(latest.map(\.displayID))
         lastNumbers = lastNumbers.filter { liveIDs.contains($0.key) }
@@ -233,18 +196,18 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
                 lastNumbers[snapshot.displayID] = number
             }
         }
-        let displayID = activeDisplayID(in: latest)
-        displayedDisplayID = displayID
-        if let snapshot = latest.first(where: { $0.displayID == displayID }),
-           let number = DesktopNumbering.resolvedNumber(spaces: snapshot.spaces,
-                                                         currentSpaceID: snapshot.currentSpaceID,
-                                                         lastKnown: lastNumbers[snapshot.displayID]) {
-            displayedNumber = number
-            updateStatusItem(number: number)
-        } else {
-            displayedNumber = nil
-            updateStatusItem(number: nil)
+        updateDisplay()
+    }
+
+    private func updateDisplay() {
+        let displayID = activeDisplayID(in: snapshots)
+        let number = snapshots.first(where: { $0.displayID == displayID }).flatMap {
+            DesktopNumbering.resolvedNumber(spaces: $0.spaces, currentSpaceID: $0.currentSpaceID, lastKnown: lastNumbers[$0.displayID])
         }
+        guard displayedDisplayID != displayID || displayedNumber != number || statusItem?.button?.image == nil else { return }
+        displayedDisplayID = displayID
+        displayedNumber = number
+        updateStatusItem(number: number)
     }
 
     private func activeDisplayID(in snapshots: [DisplaySpaceSnapshot]) -> String? {
@@ -291,103 +254,38 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// 菜单标题：左侧桌面编号，右侧该桌面的运行 app 图标（文本附件保证图标跟在文字后）。
-    private func menuTitle(number: Int, icon: NSImage?) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        let textAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
-        ]
-        result.append(NSAttributedString(string: "\(number)", attributes: textAttributes))
-        if let icon {
-            result.append(NSAttributedString(string: "  ", attributes: textAttributes))
-            let attachment = NSTextAttachment()
-            attachment.image = icon
-            attachment.bounds = NSRect(x: 0, y: -2, width: icon.size.width, height: icon.size.height)
-            result.append(NSAttributedString(attachment: attachment))
-        }
-        return result
-    }
-
     @objc private func selectDesktop(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? DesktopSpaceTarget else { return }
-        // 优先复用切换器跨桌面激活窗口的路径，让系统带原生滑动动画切到目标桌面。
-        // 这条路径是间歇性的：激活应用有时只把它设为前台而不改变当前桌面，所以等待菜单收起后
-        // 触发、激活后校验当前桌面，未切到目标就瞬时兜底，保证「点哪切哪」始终可靠。
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            // NSMenu 跟踪期间系统可能忽略激活请求，稍等菜单完全收起。
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            let windows = self.preferredWindows(forSpace: target.spaceID, onDisplay: target.displayID)
-            var activated = false
-            for window in windows {
-                if await self.catalog.revealSpace(spaceID: target.spaceID, window: window) {
-                    activated = true
-                    break
-                }
-            }
-            if activated {
-                for _ in 0..<10 {
-                    try? await Task.sleep(nanoseconds: 60_000_000)
-                    if self.currentSpaceID(forDisplay: target.displayID) == target.spaceID { return }
-                    if self.currentSpaceID(forDisplay: target.displayID) == nil { break }
-                }
-            }
-            DisplaySpaces.activateSpace(target.spaceID, onDisplay: target.displayID)
+        selectionTask?.cancel()
+        let intent = catalog.navigation.begin()
+        selectionTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            guard let self, self.isEnabled, self.catalog.navigation.isCurrent(intent) else { return }
+            await self.navigate(to: target, intent: intent)
         }
     }
 
-    /// 优先选择「只在目标桌面存在」的应用窗口：这类激活才会把当前桌面切过去；
-    /// 同时在当前桌面和目标桌面都有窗口的应用放在后面。
-    private func preferredWindows(forSpace spaceID: UInt64, onDisplay displayID: String) -> [DisplaySpaces.SpaceWindow] {
-        let windows = DisplaySpaces.spaceWindows(onSpace: spaceID)
-        guard let snapshot = DisplaySpaces.snapshots().first(where: { $0.displayID == displayID }),
-              let current = snapshot.currentSpaceID, current != spaceID else { return windows }
-        let activePIDs = Set(DisplaySpaces.appPIDs(onSpace: current))
-        let exclusive = windows.filter { !activePIDs.contains($0.pid) }
-        let shared = windows.filter { activePIDs.contains($0.pid) }
-        return exclusive + shared
-    }
-
-    private func currentSpaceID(forDisplay displayID: String) -> UInt64? {
-        DisplaySpaces.snapshots().first(where: { $0.displayID == displayID })?.currentSpaceID
-    }
-
-    private func addPlaceholder(to menu: NSMenu, text: String) {
-        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        menu.addItem(item)
-    }
-
-    /// 把一个桌面上的运行应用图标合成到菜单项图片中，超过 6 个显示 "+N"。
-    private func compositeIcon(for pids: [pid_t]) -> NSImage? {
-        let apps = pids.compactMap { NSRunningApplication(processIdentifier: $0) }
-            .filter { !$0.isTerminated && $0.activationPolicy != .prohibited && $0.icon != nil }
-        guard !apps.isEmpty else { return nil }
-        let shown = Array(apps.prefix(6))
-        let overflow = apps.count - shown.count
-        let iconSize: CGFloat = 16
-        let gap: CGFloat = 2
-        let fontSize: CGFloat = 10
-        let overflowText = overflow > 0 ? "+\(overflow)" as NSString : nil
-        let textAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .medium),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ]
-        let overflowWidth = overflowText.map { ceil($0.size(withAttributes: textAttributes).width) } ?? 0
-        let width = CGFloat(shown.count) * iconSize + CGFloat(max(0, shown.count - 1)) * gap
-            + (overflowText != nil ? gap + overflowWidth : 0)
-        let image = NSImage(size: NSSize(width: ceil(width), height: iconSize), flipped: false) { _ in
-            var x: CGFloat = 0
-            for app in shown {
-                app.icon?.draw(in: NSRect(x: x, y: 0, width: iconSize, height: iconSize))
-                x += iconSize + gap
+    private func navigate(to target: DesktopSpaceTarget, intent: UUID) async {
+        guard let source = currentSpace(for: target), source != target.spaceID else { return }
+        let sourcePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let activePIDs = Set(DisplaySpaces.appPIDs(onSpace: source))
+        let windows = DisplaySpaces.spaceWindows(onSpace: target.spaceID)
+        let preferred = windows.first { !activePIDs.contains($0.pid) } ?? windows.first
+        if let window = preferred, await catalog.revealSpace(spaceID: target.spaceID, window: window, intent: intent) {
+            for _ in 0..<10 {
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+                guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
+                let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                if front != nil && front != sourcePID && front != window.pid { return }
             }
-            if let overflowText {
-                overflowText.draw(at: NSPoint(x: x, y: (iconSize - fontSize) / 2 - 0.5), withAttributes: textAttributes)
-            }
-            return true
         }
-        image.isTemplate = false
-        return image
+        guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
+        DisplaySpaces.activateSpace(target.spaceID, onDisplay: target.displayID)
+    }
+
+    private func currentSpace(for target: DesktopSpaceTarget) -> UInt64? {
+        guard let display = DisplaySpaces.snapshots().first(where: { $0.displayID == target.displayID }),
+              display.spaces.contains(where: { $0.id == target.spaceID && $0.isDesktop }) else { return nil }
+        return display.currentSpaceID
     }
 }

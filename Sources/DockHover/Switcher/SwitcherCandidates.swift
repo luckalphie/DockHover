@@ -1,0 +1,58 @@
+import AppKit
+
+struct SwitcherCandidates {
+    var desktops = DesktopSnapshot(memberships: [:])
+    var items: [WindowKey: SwitcherWindow] = [:]
+    var history = WindowHistory<WindowKey>()
+
+    @MainActor
+    static func load(preferences: AppPreferences, capture: WindowCapture, catalog: WindowCatalog) async -> (DesktopSnapshot, [SwitcherWindow])? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let excluded = WindowFilter.excludedBundleIDs(from: preferences.excludedApplications)
+        let desktops = DesktopSnapshot.read()
+        let descriptors = capture.allSpaceWindowDescriptors(targetDisplayID: nil, snapshot: desktops)
+        let snapshot = await SwitcherWindowEnumerator.enumerate(excludedPIDs: [ownPID], excludedBundleIDs: excluded,
+                                                                descriptors: descriptors)
+        guard !Task.isCancelled else { return nil }
+        let known = snapshot.rejected.union(snapshot.items.compactMap(\.window.windowNumber))
+        let extra = SwitcherWindowEnumerator.supplement(from: descriptors, excluding: known,
+                                                        excludedPIDs: [ownPID], excludedBundleIDs: excluded)
+        var combined = snapshot.items
+        for var item in extra {
+            guard !Task.isCancelled else { return nil }
+            item.window = await catalog.restoreElement(for: item.window, pid: item.pid)
+            combined.append(item)
+        }
+        let locations = Dictionary(grouping: descriptors, by: \.ownerPID)
+        var removed = Set<UUID>()
+        for (pid, group) in Dictionary(grouping: combined, by: \.pid) where group.count > 1 {
+            guard !Task.isCancelled else { return nil }
+            let kept = await catalog.groupedWindows(group.map(\.window), for: group[0].application, locations: locations[pid] ?? [])
+            let ids = Set(kept.map(\.id))
+            for item in group where !ids.contains(item.window.id) { removed.insert(item.window.id) }
+        }
+        guard !Task.isCancelled else { return nil }
+        return (desktops, combined.filter { !removed.contains($0.window.id) && !$0.application.isTerminated })
+    }
+
+    mutating func update(_ windows: [SwitcherWindow], desktops: DesktopSnapshot) {
+        self.desktops = desktops
+        items = Dictionary(windows.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        history.reconcile(windows.map(\.key))
+    }
+
+    func ordered(displayID: String?, otherDisplays: Bool, otherDesktops: Bool, pending: WindowKey?) -> [SwitcherWindow] {
+        let filter = desktops.desktopFilter(for: displayID, showsOtherDisplays: otherDisplays, showsOtherDesktops: otherDesktops)
+        let visible = Set(items.values.filter { filter?.includes($0.window.windowNumber) != false }.map(\.key))
+        return history.snapshot(visible: visible, pending: pending).compactMap { key in
+            guard var item = items[key], !item.application.isTerminated else { return nil }
+            if let number = item.window.windowNumber, let target = desktops.target(for: number, displayID: displayID, includeOtherDesktops: otherDesktops) {
+                item.window.locationSpaceID = target.spaceID
+                item.window.locationDisplayID = target.displayID
+                item.window.locationLabel = target.label
+                item.window.isOnCurrentDesktop = filter?.isOnCurrentDesktop(number) ?? true
+            }
+            return item
+        }
+    }
+}

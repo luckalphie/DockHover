@@ -77,7 +77,7 @@ private struct WindowCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(DockHoverLanguage.text("Switch to %@") + title + (isOtherLocation ? DockHoverLanguage.format(" at %@", locationLabel) : ""))
+        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", title) + (isOtherLocation ? DockHoverLanguage.format(" at %@", locationLabel) : ""))
         .help(isOtherLocation ? "\(title) · \(locationLabel)" : title)
         .overlay(alignment: .topTrailing) {
             if hovering {
@@ -107,7 +107,7 @@ private struct WindowCard: View {
             if let image = thumbnail.image {
                 // 台前调度切换时 AX 和捕获源尺寸可能不同，画面只按实际像素比例缩放。
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
-                if thumbnail.state != .ready {
+                if !thumbnail.state.label.isEmpty {
                     Text(thumbnail.state.label).font(.system(size: 10, weight: .medium))
                         .padding(.horizontal, 8).padding(.vertical, 4).background(.regularMaterial, in: Capsule())
                         .padding(6).frame(maxHeight: .infinity, alignment: .bottom)

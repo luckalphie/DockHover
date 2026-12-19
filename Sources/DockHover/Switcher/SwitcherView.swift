@@ -105,7 +105,7 @@ private struct SwitcherListRow: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.08), value: isHovered)
-        .accessibilityLabel(DockHoverLanguage.text("Switch to %@") + item.title)
+        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", item.title))
     }
 
     private var rowBackground: Color {
@@ -150,7 +150,7 @@ private struct SwitcherCard: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.08), value: isHovered)
-        .accessibilityLabel(DockHoverLanguage.text("Switch to %@") + item.title)
+        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", item.title))
     }
 
     private var cardBackground: Color {

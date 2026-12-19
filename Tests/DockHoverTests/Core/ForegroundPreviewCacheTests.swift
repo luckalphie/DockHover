@@ -11,6 +11,10 @@ struct ForegroundPreviewCacheTests {
         let context = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8,
                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 4, height: 8))
         return context.makeImage()!
     }
 

@@ -34,3 +34,22 @@ enum SystemLifecycleObservers {
         }
     }
 }
+
+struct SessionSuspension {
+    private var pending = Set<Notification.Name>()
+    var isSuspended: Bool { !pending.isEmpty }
+
+    mutating func suspend(_ event: Notification.Name) {
+        pending.insert(event)
+    }
+
+    mutating func resume(_ event: Notification.Name) {
+        switch event {
+        case NSWorkspace.didWakeNotification: pending.remove(NSWorkspace.willSleepNotification)
+        case NSWorkspace.screensDidWakeNotification: pending.remove(NSWorkspace.screensDidSleepNotification)
+        case NSWorkspace.sessionDidBecomeActiveNotification: pending.remove(NSWorkspace.sessionDidResignActiveNotification)
+        case Notification.Name("com.apple.screenIsUnlocked"): pending.remove(Notification.Name("com.apple.screenIsLocked"))
+        default: break
+        }
+    }
+}

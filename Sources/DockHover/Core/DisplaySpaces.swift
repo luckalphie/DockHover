@@ -75,7 +75,7 @@ enum DisplaySpaces {
             let current = uint64((display["Current Space"] as? [String: Any])?["id64"])
             let spaces = (display["Spaces"] as? [[String: Any]] ?? []).compactMap { space -> DisplaySpace? in
                 guard let id = uint64(space["id64"]) else { return nil }
-                let type = (space["type"] as? NSNumber)?.intValue ?? 0
+                let type = (space["type"] as? NSNumber)?.intValue ?? (space["type"] as? String).flatMap(Int.init) ?? 0
                 return DisplaySpace(id: id, type: type)
             }
             return DisplaySpaceSnapshot(displayID: identifier.uppercased(), spaces: spaces, currentSpaceID: current)
@@ -95,14 +95,18 @@ enum DisplaySpaces {
     }
 
     /// 指定 Space 上的普通窗口列表，按窗口顺序去重到每个进程一个窗口。
-    @MainActor
-    static func spaceWindows(onSpace spaceID: UInt64) -> [SpaceWindow] {
+    static func windowIDs(onSpace spaceID: UInt64) -> [CGWindowID] {
         guard let connection = cgsMainConnection?(),
               let copyWindows = cgsWindowsWithOptions else { return [] }
         var setTags = 0
         var clearTags = 0
-        let windowIDs = copyWindows(connection, 0, [spaceID] as CFArray, 7, &setTags, &clearTags)
+        return copyWindows(connection, 0, [spaceID] as CFArray, 7, &setTags, &clearTags)
             .takeRetainedValue() as? [CGWindowID] ?? []
+    }
+
+    @MainActor
+    static func spaceWindows(onSpace spaceID: UInt64) -> [SpaceWindow] {
+        let windowIDs = windowIDs(onSpace: spaceID)
         guard !windowIDs.isEmpty else { return [] }
         let rawIDs = windowIDs.map { UnsafeRawPointer(bitPattern: UInt($0)) }
         let array = rawIDs.withUnsafeBufferPointer {

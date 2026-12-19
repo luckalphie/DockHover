@@ -13,25 +13,50 @@ final class WindowFocusObserver {
     private let readQueue = DispatchQueue(label: "DockHover.focusReads", qos: .userInitiated, attributes: .concurrent)
     private let onFocus: (WindowKey) -> Void
 
-    private let frontPID: () -> pid_t?
-    private let readFocus: (pid_t) -> WindowKey?
+    private(set) var latest: (pid: pid_t, key: WindowKey, fullscreen: Bool?)?
+    private var running = false
+    private var registrations: [pid_t: Task<Void, Never>] = [:]
+    private var retries: [pid_t: Task<Void, Never>] = [:]
 
-    init(frontPID: @escaping () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier },
-         readFocus: @escaping (pid_t) -> WindowKey? = WindowFocusObserver.focusedWindow,
-         onFocus: @escaping (WindowKey) -> Void) {
-        self.frontPID = frontPID
-        self.readFocus = readFocus
+    init(onFocus: @escaping (WindowKey) -> Void) {
         self.onFocus = onFocus
     }
 
+    func stop() {
+        running = false
+        refreshTask?.cancel()
+        refreshTask = nil
+        invalidateReads()
+        latest = nil
+        for task in registrations.values { task.cancel() }
+        registrations.removeAll()
+        for task in retries.values { task.cancel() }
+        retries.removeAll()
+        for pid in Array(observers.keys) { remove(pid) }
+        for token in workspaceTokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        workspaceTokens.removeAll()
+    }
+
+    func watchOnly(_ app: NSRunningApplication) {
+        stop()
+        running = true
+        observe(app)
+    }
+
     func start() {
+        guard !running else { return }
+        running = true
+        if let front = NSWorkspace.shared.frontmostApplication { scheduleRead(front.processIdentifier) }
         for app in NSWorkspace.shared.runningApplications { observe(app) }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification] {
             workspaceTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
                 Task { @MainActor in
+                    guard self.running else { return }
                     self.invalidateReads()
+                    self.latest = nil
+                    if let app = NSWorkspace.shared.frontmostApplication { self.scheduleRead(app.processIdentifier) }
                     for app in NSWorkspace.shared.runningApplications { self.observe(app) }
                     self.onWindowsChanged?()
                 }
@@ -39,21 +64,30 @@ final class WindowFocusObserver {
         }
         workspaceTokens.append(center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
-                Task { @MainActor in self?.observe(app); self?.onWindowsChanged?() }
+                Task { @MainActor in
+                    guard let self, self.running else { return }
+                    self.observe(app)
+                    self.onWindowsChanged?()
+                }
             }
         })
         workspaceTokens.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
-                Task { @MainActor in self?.remove(app.processIdentifier); self?.onWindowsChanged?() }
+                Task { @MainActor in
+                    guard let self, self.running else { return }
+                    self.remove(app.processIdentifier)
+                    self.onWindowsChanged?()
+                }
             }
         })
         workspaceTokens.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
                 Task { @MainActor in
-                    self?.onWindowsChanged?()
+                    guard let self, self.running else { return }
+                    self.onWindowsChanged?()
                     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
-                    self?.observe(app)
-                    self?.scheduleRead(app.processIdentifier)
+                    self.observe(app)
+                    self.scheduleRead(app.processIdentifier)
                 }
             }
         })
@@ -61,71 +95,89 @@ final class WindowFocusObserver {
 
     /// 同一进程内较新的焦点才会使旧查询失效。后台应用的通知不会抢占前台查询。
     func scheduleRead(_ pid: pid_t) {
-        guard frontPID() == pid else { return }
+        guard running, let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier == pid else { return }
+        let remote = ScreenSharingGuard.isRemote(front.bundleIdentifier)
         let token = UUID()
         pendingReads[pid] = token
-        readQueue.async { [weak self, readFocus] in
-            let key = readFocus(pid)
+        latest = nil
+        readQueue.async { [weak self] in
+            let result = Self.readFocus(pid, remote: remote)
             Task { @MainActor [weak self] in
-                guard let self, self.pendingReads[pid] == token else { return }
+                guard let self, self.running, self.pendingReads[pid] == token else { return }
                 self.pendingReads[pid] = nil
-                if let key, self.frontPID() == pid { self.onFocus(key) }
+                guard let result, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                self.latest = (pid, result.key, result.fullscreen)
+                self.onFocus(result.key)
             }
         }
     }
 
     func invalidateReads() { pendingReads.removeAll() }
 
-    nonisolated static func focusedWindow(_ pid: pid_t) -> WindowKey? {
+    nonisolated static func readFocus(_ pid: pid_t, remote: Bool = false) -> (key: WindowKey, fullscreen: Bool?)? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.08)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        guard let value = AccessibilityService.value(app, kAXFocusedWindowAttribute as CFString),
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         let element = value as! AXUIElement
-        if let number = AccessibilityService.windowNumber(element) { return .windowNumber(number) }
-        return .accessibility(element)
+        AXUIElementSetMessagingTimeout(element, 0.08)
+        if AccessibilityService.string(element, kAXRoleAttribute as CFString) == kAXWindowRole {
+            let key = AccessibilityService.windowNumber(element).map(WindowKey.windowNumber) ?? .accessibility(element)
+            return (key, remote ? ScreenSharingGuard.fullscreen(of: element) : nil)
+        }
+        return frontWindowNumber(pid).map { (.windowNumber($0), nil) }
+    }
+
+    nonisolated static func frontWindowNumber(_ pid: pid_t) -> CGWindowID? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] else { return nil }
+        let top = list.first {
+            ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid && ($0[kCGWindowLayer] as? NSNumber)?.intValue == 0
+        }
+        return (top?[kCGWindowNumber] as? NSNumber)?.uint32Value
     }
 
     private func observe(_ app: NSRunningApplication, attempt: Int = 0) {
         let pid = app.processIdentifier
-        guard !app.isTerminated, app.activationPolicy == .regular,
+        guard running, !app.isTerminated, app.activationPolicy == .regular,
               pid != ProcessInfo.processInfo.processIdentifier, observers[pid] == nil else { return }
-        var observer: AXObserver?
-        defer {
-            if observers[pid] == nil && attempt < 3 {
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 1_000_000_000)
+        guard registrations[pid] == nil else { return }
+        retries.removeValue(forKey: pid)?.cancel()
+        registrations[pid] = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            let observer = await self.subscribe(pid: pid)
+            guard !Task.isCancelled, self.running else { return }
+            self.registrations[pid] = nil
+            guard !app.isTerminated else { return }
+            if let observer {
+                self.observers[pid] = observer
+                CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+            } else if attempt < 3 {
+                self.retries[pid] = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(attempt + 1)) } catch { return }
                     self?.observe(app, attempt: attempt + 1)
                 }
             }
         }
+    }
+
+    nonisolated private func subscribe(pid: pid_t) async -> AXObserver? {
+        var observer: AXObserver?
         let callback: AXObserverCallback = { _, element, name, context in
             guard let context else { return }
             let owner = Unmanaged<WindowFocusObserver>.fromOpaque(context).takeUnretainedValue()
             let name = name as String
-            if name != (kAXFocusedWindowChangedNotification as String) && name != (kAXMainWindowChangedNotification as String) {
-                owner.scheduleRefresh()
-                return
-            }
             var pid: pid_t = 0
             guard AXUIElementGetPid(element, &pid) == .success else { return }
             Task { @MainActor in
-                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-                if name == (kAXFocusedWindowChangedNotification as String) {
-                    if CFEqual(element, AXUIElementCreateApplication(pid)) {
-                        owner.scheduleRead(pid)
-                    } else {
-                        owner.pendingReads[pid] = nil
-                        let key: WindowKey = AccessibilityService.windowNumber(element).map { .windowNumber($0) } ?? .accessibility(element)
-                        owner.onFocus(key)
-                    }
-                } else {
+                guard owner.running, owner.observers[pid] != nil else { return }
+                if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
                     owner.scheduleRead(pid)
+                } else {
+                    owner.scheduleRefresh()
                 }
             }
         }
-        guard AXObserverCreate(pid, callback, &observer) == .success, let observer else { return }
+        guard !Task.isCancelled, AXObserverCreate(pid, callback, &observer) == .success, let observer else { return nil }
         let element = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(element, 0.1)
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -134,19 +186,24 @@ final class WindowFocusObserver {
             let result = AXObserverAddNotification(observer, element, name as CFString, context)
             subscribed = subscribed || result == .success || result == .notificationAlreadyRegistered
         }
-        guard subscribed else { return }
+        guard subscribed, !Task.isCancelled else { return nil }
         for name in [kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification] {
             _ = AXObserverAddNotification(observer, element, name as CFString, context)
         }
-        observers[pid] = observer
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        return observer
     }
 
     /// 拖动和缩放会连续触发通知，合并为一次后台扫描。
     private func scheduleRefresh() {
         refreshTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            Task { @MainActor in self?.onWindowsChanged?() }
+            Task { @MainActor in
+                guard let self, self.running else { return }
+                if let front = NSWorkspace.shared.frontmostApplication, ScreenSharingGuard.isRemote(front.bundleIdentifier) {
+                    self.scheduleRead(front.processIdentifier)
+                }
+                self.onWindowsChanged?()
+            }
         }
         refreshTask = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
@@ -154,6 +211,9 @@ final class WindowFocusObserver {
 
     private func remove(_ pid: pid_t) {
         pendingReads[pid] = nil
+        registrations.removeValue(forKey: pid)?.cancel()
+        retries.removeValue(forKey: pid)?.cancel()
+        if latest?.pid == pid { latest = nil }
         if let observer = observers.removeValue(forKey: pid) {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
