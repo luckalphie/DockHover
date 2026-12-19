@@ -6,31 +6,7 @@ import SwiftUI
 enum DockHoverApp {
     static func main() {
         if CommandLine.arguments.contains("--diagnose") {
-            print("DockHover \(AppVersion.display)")
-            print("macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
-            print("Accessibility: \(AXIsProcessTrusted() ? "granted" : "not granted")")
-            print("Screen capture: \(CGPreflightScreenCaptureAccess() ? "granted" : "not granted")")
-            print("Dock processes: \(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").count)")
-            let semaphore = DispatchSemaphore(value: 0)
-            var switcherCount = -1
-            Task.detached {
-                let snapshot = await SwitcherWindowEnumerator.enumerate(
-                    excludedPIDs: [ProcessInfo.processInfo.processIdentifier],
-                    excludedBundleIDs: []
-                )
-                switcherCount = snapshot.items.count
-                semaphore.signal()
-            }
-            _ = semaphore.wait(timeout: .now() + 5)
-            print("Switcher windows (AX): \(switcherCount)")
-            let capture = WindowCapture()
-            let descriptors = capture.allSpaceWindowDescriptors(targetDisplayID: nil)
-            let otherDesktops = descriptors.filter { $0.locationLabel != nil }
-            print("Space windows (presented): \(descriptors.count)")
-            print("Space windows (other desktops/displays): \(otherDesktops.count)")
-            for descriptor in otherDesktops.prefix(8) {
-                print("  [\(descriptor.locationLabel ?? "?")] pid=\(descriptor.ownerPID ?? 0) \(descriptor.title)")
-            }
+            Diagnostics.report()
             return
         }
         let app = NSApplication.shared
@@ -100,12 +76,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                       catalog: controller.catalog, capture: controller.capture,
                                       thumbnailStore: controller.foregroundCache.thumbnailStore)
         controller.isSwitcherActive = { [weak self] in self?.switcher?.isActive ?? false }
-        switcher.onWillBeginSession = { [weak self] in self?.controller?.dismiss(suppress: true) }
+        switcher.onWillBeginSession = { [weak self] in self?.controller?.switcherWillBegin() }
+        switcher.onFocusChanged = { [weak self] in self?.controller.foregroundChanged() }
+        switcher.onWindowsChanged = { [weak self] in self?.controller.windowsChanged() }
+        controller.onPrivacyReset = { [weak self] in self?.switcher.resetThumbnails() }
         permissions.startObserving()
         controller.start()
         switcher.start()
         desktopIndicator = DesktopIndicatorController(preferences: preferences, catalog: controller.catalog)
         desktopIndicator.start()
+        if !permissions.accessibility { settingsSelection.showPermissions() }
         if !permissions.accessibility || !UserDefaults.standard.bool(forKey: "hasOpenedSettings") { showSettings() }
     }
 

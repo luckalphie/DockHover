@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-/// 当前焦点窗口处于全屏（含远程桌面伪全屏）时把 Command+Tab 交还给系统，
+/// 远程桌面焦点窗口处于全屏（含远程桌面伪全屏）时把 Command+Tab 交还给系统，
 /// 让按键透传给远端系统，而不是被切换器吞掉。原生全屏以 AXFullScreen 为准；
 /// 远程桌面客户端的伪全屏常明确报告 false 或不提供该属性，因此仍用几何兜底。
 enum ScreenSharingGuard {
@@ -22,17 +22,20 @@ enum ScreenSharingGuard {
             abs(frame.height - displayBounds.height) <= tolerance
     }
 
-    static func isFullscreen() -> Bool {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return false }
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(axApp, 0.1)
-        guard let value = AccessibilityService.value(axApp, kAXFocusedWindowAttribute as CFString),
-              CFGetTypeID(value) == AXUIElementGetTypeID() else { return false }
-        let window = value as! AXUIElement
-        AXUIElementSetMessagingTimeout(window, 0.1)
+    static func isRemote(_ bundleID: String?) -> Bool {
+        guard let bundleID else { return false }
+        return ["com.apple.ScreenSharing", "com.microsoft.rdc.macos", "com.teamviewer.TeamViewer"].contains(bundleID)
+    }
+
+    static func shouldBypass(bundleID: String?, fullscreen: Bool?) -> Bool {
+        isRemote(bundleID) && fullscreen != false
+    }
+
+    static func fullscreen(of window: AXUIElement) -> Bool? {
         let flag = AccessibilityService.value(window, "AXFullScreen" as CFString) as? NSNumber
         let frame = AccessibilityService.frame(window)
         let bounds = frame.flatMap { displayBounds(containing: $0) }
+        guard flag?.boolValue == true || bounds != nil else { return nil }
         return isFullscreen(fullScreenFlag: flag, frame: frame, displayBounds: bounds)
     }
 

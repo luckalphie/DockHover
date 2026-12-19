@@ -43,6 +43,7 @@ final class ForegroundPreviewCache {
     func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }
         self.enabled = enabled
+        if !enabled { suspendObservation() }
     }
 
     func suspendObservation() {
@@ -97,15 +98,18 @@ final class ForegroundPreviewCache {
             cancelPending()
             focus = next
             lastCaptureAttemptAt = now
+            let storeGeneration = thumbnailStore.generation
             captureTask = Task { [weak self] in
                 guard let self else { return }
-                await captureFocused(app, focus: next, frame: frame, generation: currentGeneration)
+                await captureFocused(app, focus: next, frame: frame, generation: currentGeneration,
+                                     storeGeneration: storeGeneration)
             }
         }
     }
 
     private func focusedWindow(for app: NSRunningApplication, refresh: Bool = false) async -> (CGWindowID, CGRect)? {
         if let focused = await catalog.focusedWindow(for: app) { return focused }
+        guard !Task.isCancelled, enabled else { return nil }
         let now = ProcessInfo.processInfo.systemUptime
         if fallbackPID != app.processIdentifier {
             fallbackPID = app.processIdentifier
@@ -116,27 +120,30 @@ final class ForegroundPreviewCache {
         nextFallbackObservationAt = now + 5
         let windows = try? await capture.loadShareableWindows(for: app.processIdentifier)
         let window = windows?.first(where: { $0.isActive && $0.isOnScreen && $0.frame.width >= 60 && $0.frame.height >= 40 })
-        guard fallbackPID == app.processIdentifier else { return nil }
+        guard !Task.isCancelled, enabled, fallbackPID == app.processIdentifier else { return nil }
         fallbackFocus = window.map { ($0.windowID, $0.frame) }
         return fallbackFocus
     }
 
-    private func captureFocused(_ app: NSRunningApplication, focus next: Focus, frame: CGRect, generation currentGeneration: UUID) async {
+    private func captureFocused(_ app: NSRunningApplication, focus next: Focus, frame: CGRect,
+                                generation currentGeneration: UUID, storeGeneration: UUID) async {
         do { try await Task.sleep(for: .milliseconds(900)) }
         catch { return }
-        guard enabled, generation == currentGeneration,
+        guard enabled, generation == currentGeneration, thumbnailStore.generation == storeGeneration,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               let (focusedID, focusedFrame) = await focusedWindow(for: app, refresh: true),
-              focusedID == next.key.windowID, focusedFrame.size == frame.size else { return }
+              !Task.isCancelled, generation == currentGeneration, enabled, focusedID == next.key.windowID, focusedFrame.size == frame.size else { return }
         do {
             let windows = try await capture.loadShareableWindows(for: app.processIdentifier)
-            guard let window = windows.first(where: { $0.windowID == next.key.windowID }),
+            guard !Task.isCancelled, enabled, generation == currentGeneration, CGPreflightScreenCaptureAccess(),
+                  let window = windows.first(where: { $0.windowID == next.key.windowID }),
                   window.isOnScreen, !WindowCapture.isStageManagerProxy(capturedFrame: window.frame, accessibilityFrame: frame) else { return }
             let image = try await capture.capture(window)
             let result = await capture.prepareThumbnail(image, capturedFrame: window.frame, accessibilityFrame: frame)
             guard !Task.isCancelled, enabled, generation == currentGeneration, focus == next,
+                  thumbnailStore.generation == storeGeneration,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
-                  case .straight(let straight) = result else { return }
+                  CGPreflightScreenCaptureAccess(), !app.isTerminated, case .straight(let straight) = result else { return }
             thumbnailStore.store(image: straight, key: .windowNumber(next.key.windowID), pid: next.key.pid)
         } catch {
             // 窗口切换和关闭期间截图可能失败，保留已有画面。

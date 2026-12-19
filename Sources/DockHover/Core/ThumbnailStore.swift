@@ -19,8 +19,15 @@ final class ThumbnailStore {
         let capturedAt: TimeInterval
     }
 
-    /// 最多保留的缩略图数量，超量时淘汰最早截图的条目。
-    var maxEntries = 60
+    var maxEntries = 30 { didSet { prune() } }
+    var maxBytes = 40 * 1024 * 1024 { didSet { prune() } }
+    private var accessOrder: [WindowKey] = []
+    private(set) var generation = UUID()
+
+    var byteCount: Int {
+        entries.values.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height }
+    }
+
     /// 缓存图的新鲜时长；切换器超过后先显示旧图，同时在后台刷新。
     var ttl: TimeInterval = 60
 
@@ -30,6 +37,7 @@ final class ThumbnailStore {
 
     func entry(for key: WindowKey, pid: pid_t) -> Entry? {
         guard let entry = entries[key], entry.pid == pid else { return nil }
+        touch(key)
         return entry
     }
 
@@ -47,33 +55,41 @@ final class ThumbnailStore {
     func store(_ thumbnail: Thumbnail, key: WindowKey, pid: pid_t,
                at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard thumbnail.state == .ready, let image = thumbnail.image else { return }
-        entries[key] = Entry(image: image, pid: pid, capturedAt: time)
-        prune()
+        store(image: image, key: key, pid: pid, at: time)
     }
 
     func store(image: CGImage, key: WindowKey, pid: pid_t,
                at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard image.height > 0, image.bytesPerRow <= maxBytes / image.height,
+              !WindowCapture.isLikelyBlank(image) else { return }
+        if let existing = entries[key], existing.pid == pid, existing.capturedAt > time { return }
         entries[key] = Entry(image: image, pid: pid, capturedAt: time)
+        touch(key)
         prune()
     }
 
-    /// 会话开始时把仍匹配当前候选的缓存预填进模型，避免首帧空白。
-    func seed(for items: [(key: WindowKey, pid: pid_t)]) -> [WindowKey: Thumbnail] {
-        var result: [WindowKey: Thumbnail] = [:]
+    func seed(for items: [(key: WindowKey, pid: pid_t)], now: TimeInterval = ProcessInfo.processInfo.systemUptime)
+        -> (images: [WindowKey: Thumbnail], fresh: Set<WindowKey>) {
+        var images: [WindowKey: Thumbnail] = [:]
+        var fresh = Set<WindowKey>()
         for item in items {
             guard let entry = entry(for: item.key, pid: item.pid) else { continue }
-            result[item.key] = Thumbnail(image: entry.image, state: .cached)
+            images[item.key] = Thumbnail(image: entry.image, state: .cached)
+            if isFresh(entry, now: now) { fresh.insert(item.key) }
         }
-        return result
+        return (images, fresh)
     }
 
     func removeAll() {
+        generation = UUID()
         entries.removeAll()
+        accessOrder.removeAll()
     }
 
     /// 应用退出时清掉该进程的全部截图。
     func removeWindows(for pid: pid_t) {
         entries = entries.filter { $0.value.pid != pid }
+        prune()
     }
 
     /// 清理已关闭窗口的截图：按窗口号向 WindowServer 查询是否仍存在。
@@ -98,13 +114,18 @@ final class ThumbnailStore {
             case .accessibility: return true
             }
         }
+        prune()
+    }
+
+    private func touch(_ key: WindowKey) {
+        accessOrder.removeAll { $0 == key }
+        accessOrder.append(key)
     }
 
     private func prune() {
-        guard entries.count > maxEntries else { return }
-        let oldest = entries.sorted { $0.value.capturedAt < $1.value.capturedAt }
-        for (key, _) in oldest.prefix(entries.count - maxEntries) {
-            entries.removeValue(forKey: key)
+        accessOrder.removeAll { entries[$0] == nil }
+        while !accessOrder.isEmpty && (entries.count > maxEntries || byteCount > maxBytes) {
+            entries.removeValue(forKey: accessOrder.removeFirst())
         }
     }
 }

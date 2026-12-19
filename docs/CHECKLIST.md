@@ -1,4 +1,4 @@
-# DockHover 1.0 Acceptance Checklist
+# DockHover Acceptance Checklist
 
 [简体中文](CHECKLIST.zh-CN.md)
 
@@ -10,6 +10,9 @@
 - Hover timing: stable delay, fast icon changes, pointer transit, Escape suppression, and state reset.
 - Window switcher MRU history: activation ordering, transition protection, and rollback.
 - Command+Tab session state: plain Command hold, forward/backward cycling, Escape cancellation, and post-session reset.
+
+- Verify thumbnail quality, LRU and byte limits, overlapping sleep and lock, display scope and superseded actions.
+- Check localization keys and format arguments. Packaging must fail when the bundle is missing.
 
 Record the results of each run before delivery.
 
@@ -41,16 +44,21 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] The settings sidebar shows preview, switcher, indicator, general, permissions, and about panes; window preview, window switcher, and desktop indicator toggle independently and persist after relaunch.
 - [ ] With the desktop indicator enabled, a number appears in the menu bar showing the current desktop, updates when switching desktops, skips full-screen spaces, keeps the last desktop number while a full-screen app is active, and disappears when disabled.
 - [ ] Clicking the indicator number lists each desktop with the icons of apps running on it; with multiple displays each display numbers its own desktops independently and the indicator follows the display under the pointer.
-- [ ] Clicking a desktop switches to it: desktops with a window activate that window to trigger the native sliding animation, empty desktops switch instantly; Settings and About note this behavior.
-- [ ] With the switcher enabled and Accessibility granted, Command+Tab cycles all windows in MRU order, Shift reverses, releasing Command activates, and Escape cancels.
+- [ ] Clicking a desktop switches to it: desktops with a window activate that window to trigger the native sliding animation, empty desktops switch instantly; check the direct fallback if activation fails.
+- [ ] With the switcher enabled and Accessibility granted, Command+Tab cycles eligible windows in MRU order, Shift reverses, releasing Command activates, and Escape cancels.
 - [ ] Holding Command alone, Command+Option+Tab, Command+Control+Tab, and Command+` are passed to the system untouched.
 - [ ] A quick Command+Tab switches without flashing the overlay; holding Command briefly shows the overlay once, with the selected window highlighted and paging on wide screens.
 - [ ] Starting a switcher session dismisses any hover preview, and hover preview stays paused while the switcher is active.
 - [ ] With the switcher disabled or Accessibility revoked, the system Command+Tab switcher works normally.
-- [ ] During secure input (password fields), behavior matches the documented limitation: Command+Tab may open the system switcher, and arrow keys / Escape rely on best-effort key-state polling; only full-screen Screen Sharing hands events back to the system.
+- [ ] During secure input (password fields), behavior matches the documented limitation: Command+Tab may open the system switcher, and arrow keys / Escape rely on best-effort key-state polling; check remote clients separately.
 - [ ] The default switcher is a text list (app name + window title); choosing the thumbnail style shows a card grid and still works without Screen Recording.
 - [ ] The switcher lists only windows on the current desktop by default; enabling the other-displays / other-desktops switches widens the scope accordingly.
 - [ ] Switcher thumbnails match the selected windows; without Screen Recording authorization it falls back to app icons and titles.
+
+- [ ] Move the pointer between displays and open or close windows while holding Command. The next session uses the new display.
+- [ ] Click two desktop targets quickly and disconnect a display. Old requests must not switch back.
+- [ ] Verify regular full-screen apps, windowed remote clients and full-screen remote clients separately.
+- [ ] Change language in General and check all six panes and the VoiceOver window names.
 
 ## Delivery limitations
 

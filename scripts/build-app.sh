@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 DOCKHOVER_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-DOCKHOVER_VERSION="${DOCKHOVER_VERSION:-2.2.0}"
+if [ -z "${DOCKHOVER_VERSION:-}" ]; then
+    DOCKHOVER_VERSION="$(plutil -extract CFBundleShortVersionString raw "$DOCKHOVER_ROOT/Resources/Info.plist")"
+fi
 DOCKHOVER_DESIGNATED_REQUIREMENT='identifier "com.luckalphie.dockhover"'
 if ! printf '%s\n' "$DOCKHOVER_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     echo "Invalid DockHover version: $DOCKHOVER_VERSION (expected MAJOR.MINOR.PATCH)" >&2
@@ -15,9 +17,9 @@ DOCKHOVER_STAGING="$(mktemp -d "$DOCKHOVER_ROOT/.build/package.XXXXXX")"
 DOCKHOVER_APP="$DOCKHOVER_STAGING/DockHover.app"
 mkdir -p "$DOCKHOVER_APP/Contents/MacOS" "$DOCKHOVER_APP/Contents/Resources" "$DOCKHOVER_APP/Contents/Frameworks"
 cp "$DOCKHOVER_BINARY_DIR/DockHover" "$DOCKHOVER_APP/Contents/MacOS/DockHover"
-if [ -d "$DOCKHOVER_BINARY_DIR/DockHover_DockHover.bundle" ]; then
-    cp -R "$DOCKHOVER_BINARY_DIR/DockHover_DockHover.bundle" "$DOCKHOVER_APP/Contents/Resources/DockHover_DockHover.bundle"
-fi
+DOCKHOVER_BUNDLE="$DOCKHOVER_APP/Contents/Resources/DockHover_DockHover.bundle"
+cp -R "$DOCKHOVER_BINARY_DIR/DockHover_DockHover.bundle" "$DOCKHOVER_BUNDLE"
+"$DOCKHOVER_SWIFT" "$DOCKHOVER_ROOT/scripts/validate-localizations.swift" "$DOCKHOVER_BUNDLE"
 cp -R "$DOCKHOVER_BINARY_DIR/Sparkle.framework" "$DOCKHOVER_APP/Contents/Frameworks/Sparkle.framework"
 xcrun install_name_tool -add_rpath '@executable_path/../Frameworks' "$DOCKHOVER_APP/Contents/MacOS/DockHover"
 cp "$DOCKHOVER_ROOT/Resources/Info.plist" "$DOCKHOVER_APP/Contents/Info.plist"

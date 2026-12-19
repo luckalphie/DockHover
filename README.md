@@ -14,11 +14,11 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 - Windows of the same app stay in creation order; focusing a window does not reshuffle the cards.
 - Independent window capture preserves the aspect ratio of landscape, portrait, and ultra-wide windows.
 - Configure hover delay, thumbnail width, excluded apps, and launch at login.
-- Switch between English and Simplified Chinese from the menu bar; the default follows the system language.
-- Optional Command+Tab window switcher: hold Command and press Tab to cycle through every window in most-recently-used order, add Shift to go backward, release Command to switch, or press Escape to cancel. It can be enabled independently of hover preview from the settings sidebar.
-- The switcher defaults to a compact text list (app name and window title) and can be switched to a thumbnail grid in Settings; two opt-in switches let it include windows from other displays or other desktops (both off by default); it only yields to the system switcher during full-screen Screen Sharing sessions. During secure input (e.g. a login password field), macOS filters global keyboard events, so some switcher shortcuts and arrow-key navigation may not respond (see [Secure input and switcher limitations](#secure-input-and-switcher-limitations)).
-- Window admission uses the same rules as hover preview, but the switcher lists only windows on the current desktop; hover preview still includes other displays and desktops. Focus changes are confirmed through per-app Accessibility observers before the MRU order is updated.
-- Optional desktop indicator: shows the current desktop number in the menu bar. Each display numbers its own desktops independently and the indicator follows the display under the pointer; when a full-screen app is active it keeps the last desktop number; clicking the number lists desktops with the running app icons on each, and clicking a desktop switches to it. Switching activates a window on the target desktop to trigger the native sliding animation; empty desktops switch instantly (also noted in Settings and About).
+- Choose English, Simplified Chinese or the system language in **Settings → General**.
+- Enable Command+Tab independently in Settings. Hold Command and press Tab to cycle through eligible windows in recent-use order. Add Shift to reverse, release Command to switch or press Escape to cancel.
+- The switcher defaults to a text list. Thumbnail mode loads only the visible page. The first Tab fixes the display under the pointer and the order for that session. Closed windows drop out. New windows appear in the next session.
+- By default the switcher uses the current desktop on that display. Other displays and other desktops can be enabled separately. Hover previews include both. Full-screen apps do not consume desktop numbers.
+- The optional menu bar indicator follows the pointer’s display. It keeps the last desktop number during full screen. Select a desktop to request a native animated switch through a window on it. Empty desktops and unconfirmed switches use direct switching.
 - Pause, resume, open settings, and quit from the menu bar.
 - Check for updates from the menu bar. Sparkle downloads, verifies, and installs signed releases.
 - The preview UI can be opened without permissions. With Accessibility access alone, window titles can still be used to switch windows.
@@ -27,7 +27,7 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 
 Run `sh scripts/build-app.sh` in the project directory to create `dist/DockHover.app`. The script builds an arm64 binary with the currently selected Xcode toolchain and does not change the SDK.
 
-The default version is `2.2.0`. Override it with `DOCKHOVER_VERSION=2.2.1`. DockHover uses semantic three-part versions: increment the second number for a new feature, for example `1.0.0 → 1.1.0`, and the third number for a bug fix, for example `1.0.0 → 1.0.1`.
+The build reads `CFBundleShortVersionString` from `Resources/Info.plist`. Set `DOCKHOVER_VERSION` to override it for a build. Increment the minor version for features and the patch version for fixes. Packaging requires matching English and Chinese resources in the SwiftPM bundle.
 
 To publish a Sparkle update, build the target version and run `sh scripts/prepare-update.sh`. The script creates a ZIP and `appcast.xml` in `dist/update-<version>/`. Upload both files to the GitHub Release `v<version>`. The app reads `appcast.xml` from the latest release. Automatic checks are disabled; choose **Check for Updates…** from the menu bar to start one. Update signing reuses the local `cn.webhub.updates` Sparkle key. Back up that key: losing it prevents signing updates for existing installations.
 
@@ -41,9 +41,9 @@ Diagnostics are available with `dist/DockHover.app/Contents/MacOS/DockHover --di
 
 ## Permissions and privacy
 
-**Accessibility** is used to identify Dock items, enumerate or operate windows, and — when the window switcher is enabled — to intercept Command+Tab and focus the selected window. **Screen recording** is used to generate window thumbnails; audio is not captured. Global event monitors dismiss the preview on Escape or an outside click and do not store keystrokes. The switcher event tap only watches Command+Tab, Command+Shift+Tab, Escape, and arrow keys; other keystrokes pass through untouched. Only full-screen Screen Sharing sessions release the event back to the system. During secure input (e.g. a login password field), macOS filters key-down events from the tap; see the limitations below.
+**Accessibility** lets DockHover identify Dock items, observe windows and perform actions. **Screen Recording** provides window images without audio. Keyboard events are not saved. Full-screen screen-sharing and remote-desktop sessions pass Command+Tab through to macOS, including while their full-screen status is unknown. Other full-screen apps remain eligible. See [secure input limitations](#secure-input-and-switcher-limitations).
 
-DockHover loads a thumbnail once per visible window in each hover session. If ScreenCaptureKit reports an internal capture error, DockHover uses a cached frame or tries a fallback capture once for a verified window. Turning pages reuses existing thumbnails and loads windows that appear for the first time. With **Cache foreground windows** enabled, DockHover also captures the focused window after it settles and refreshes it at most once every 15 seconds between previews. This cache stays in memory, up to 30 windows or 40 MB, and is cleared on lock, sleep, pause, permission revocation, or when the setting is disabled. Excluded apps are skipped. Images and titles are never uploaded or saved to disk. Apart from GitHub Releases access when the user manually checks for updates, DockHover has no networking, telemetry, or account system. Settings are stored in the macOS user preferences system.
+Hover previews keep one result per window for the session, including when paging. **Settings → Window preview → Cache foreground window images** captures a settled foreground window between previews. A stable window is refreshed at most once every 15 seconds. Hover and switcher share an in-memory history of up to 30 normal images or 40 MiB, whichever comes first. Reuse does not reset the 60-second freshness timer. Locking, sleeping, pausing, disabling caching, changing exclusions or losing permission clears history. The switcher can still capture on demand when foreground caching is off. Excluded apps are skipped. Images and titles are never uploaded or saved to disk. GitHub Releases is contacted for manual updates.
 
 Hover detection first uses the system hit-test result, then falls back to Dock accessibility elements and icon geometry. A mouse transit area between the Dock and preview panel keeps the panel open while the pointer moves slowly toward it.
 
@@ -51,7 +51,7 @@ Closing a window may trigger the owning app's unsaved-changes dialog. DockHover 
 
 ## Secure input and switcher limitations
 
-When a secure text field (for example a login page password box) is focused, macOS enables Secure Event Input and filters `keyDown` events from global event taps. DockHover uses public APIs only, so it does not disable the system Command+Tab symbolic hotkey through a private API or register a Carbon takeover hotkey. As a result, during secure input:
+When a secure text field (for example a login page password box) is focused, macOS enables Secure Event Input and filters `keyDown` events from global event taps. DockHover does not disable the system Command+Tab symbolic hotkey through a private API or register a Carbon takeover hotkey. As a result, during secure input:
 
 - Command+Tab may open the system switcher instead of DockHover.
 - If a DockHover switcher session is already open, arrow keys and Escape fall back to best-effort polling of `CGEventSource.keyState`, which may still not work in some secure-input apps (such as some login windows).
@@ -60,13 +60,13 @@ A complete takeover requires calling the private SkyLight API `CGSSetSymbolicHot
 
 ## Stage Manager and window state
 
-DockHover captures windows independently with ScreenCaptureKit. It uses the first successful normal capture, then a stored thumbnail, then a perspective-corrected Stage Manager proxy, and finally shows an unavailable message. Perspective correction estimates the window edges from transparency and uses Vision as a fallback for known proxies. If an inactive app does not expose windows through Accessibility, DockHover uses the presented window surfaces from ScreenCaptureKit and Stage Manager to populate the preview. Corrected images can have less detail than normal captures. The foreground cache can be disabled in General settings.
+DockHover captures windows independently with ScreenCaptureKit. It uses the first successful normal capture, then a stored thumbnail, then a perspective-corrected Stage Manager proxy, and finally shows an unavailable message. Perspective correction estimates the window edges from transparency and uses Vision as a fallback for known proxies. If an inactive app does not expose windows through Accessibility, DockHover uses the presented window surfaces from ScreenCaptureKit and Stage Manager to populate the preview. Corrected images can have less detail than normal captures. Blank and corrected frames cannot replace normal images in history.
 
 Accessibility supplies the window list. Capture and desktop information supply thumbnails and locations for those windows. Previously confirmed windows on other desktops are retained while their accessibility elements remain valid. Window numbers take priority when matching previews.
 
 Windows merged into a macOS tab group appear as one preview. The selected tab represents the group, while separate windows remain available individually.
 
-Minimized windows remain in the list so they can be restored. A cached frame is labeled "Last Preview"; a window that was never captured shows "Window Minimized". The cache does not survive a panel session, so reopening the panel does not guarantee a minimized-window frame. Capture failures are likewise distinguished from a cached preview.
+Minimized windows remain in the list so they can be restored. A cached frame is labeled "Last Preview"; a window that was never captured shows "Window Minimized". The panel releases its session images on dismissal, so reopening the panel does not guarantee a minimized-window frame. Capture failures are likewise distinguished from a cached preview.
 
 Stage Manager switching, cross-desktop moves, full-screen windows, special apps, Dock magnification, and autohide still require hands-on verification. Passing aspect-ratio tests does not replace those checks. See [the acceptance checklist](docs/CHECKLIST.md).
 

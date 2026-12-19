@@ -35,6 +35,14 @@ struct WindowHistory<ID: Hashable> {
         return result
     }
 
+    static func survivingSelection(_ ids: [ID], selected: Int, live: Set<ID>) -> (ids: [ID], index: Int)? {
+        let remaining = ids.filter(live.contains)
+        guard !remaining.isEmpty else { return nil }
+        let key = ids.indices.contains(selected) ? ids[selected] : nil
+        let index = key.flatMap { remaining.firstIndex(of: $0) } ?? min(max(0, selected), remaining.count - 1)
+        return (remaining, index)
+    }
+
     static func initialIndex(_ ids: [ID], current: ID?, reverse: Bool) -> Int {
         guard ids.count > 1 else { return 0 }
         if reverse { return ids.count - 1 }

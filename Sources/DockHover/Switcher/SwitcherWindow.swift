@@ -12,7 +12,7 @@ extension AccessibleWindow {
 
 struct SwitcherWindow: Identifiable {
     let key: WindowKey
-    let window: AccessibleWindow
+    var window: AccessibleWindow
     let application: NSRunningApplication
     let appName: String
     let icon: NSImage
@@ -24,24 +24,26 @@ struct SwitcherWindow: Identifiable {
 
 struct SwitcherSnapshot {
     let items: [SwitcherWindow]
+    var rejected: Set<CGWindowID> = []
 }
 
 /// 与 WindowSwitcher v1.1.0 一致：以 AX 为主枚举所有常规应用的窗口，
 /// 不依赖 CG 的 on-screen 列表，避免台前调度隐藏窗口组或其他桌面窗口被遗漏。
 enum SwitcherWindowEnumerator {
-    static func enumerate(excludedPIDs: Set<pid_t>, excludedBundleIDs: Set<String>) async -> SwitcherSnapshot {
+    static func enumerate(excludedPIDs: Set<pid_t>, excludedBundleIDs: Set<String>, descriptors: [WindowDescriptor] = []) async -> SwitcherSnapshot {
         let apps = NSWorkspace.shared.runningApplications.filter {
             WindowFilter.isEligibleApplication($0, excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs)
         }
 
         // AX 是同步跨进程调用，并发枚举各应用，主线程只收集结果。
-        let axWindows = await withTaskGroup(of: (pid_t, [AccessibleWindow]).self) { group in
+        let locations = Dictionary(grouping: descriptors, by: \.ownerPID)
+        let reads = await withTaskGroup(of: (pid_t, AXCandidates).self) { group in
             for app in apps {
                 let pid = app.processIdentifier
-                group.addTask { (pid, axWindows(pid: pid)) }
+                group.addTask { (pid, axWindows(pid: pid, descriptors: locations[pid] ?? [])) }
             }
-            var result: [pid_t: [AccessibleWindow]] = [:]
-            for await (pid, windows) in group { result[pid] = windows }
+            var result: [pid_t: AXCandidates] = [:]
+            for await (pid, candidates) in group { result[pid] = candidates }
             return result
         }
 
@@ -49,18 +51,20 @@ enum SwitcherWindowEnumerator {
         var seen = Set<WindowKey>()
         for app in apps {
             guard !app.isTerminated else { continue }
-            for window in axWindows[app.processIdentifier] ?? [] {
+            guard let candidates = reads[app.processIdentifier], !candidates.windows.isEmpty else { continue }
+            let icon = appIcon(for: app)
+            for window in candidates.windows {
                 guard let key = window.switchKey, seen.insert(key).inserted else { continue }
                 let appName = app.localizedName ?? ""
                 let title = window.title.isEmpty ? appName : window.title
                 guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
                 items.append(SwitcherWindow(
                     key: key, window: window, application: app, appName: appName,
-                    icon: appIcon(for: app), title: title
+                    icon: icon, title: title
                 ))
             }
         }
-        return SwitcherSnapshot(items: items)
+        return SwitcherSnapshot(items: items, rejected: Set(reads.values.flatMap(\.rejected)))
     }
 
     /// AX 只列出当前桌面的窗口；从 SkyLight 的 Space 描述补回其他桌面/显示器的窗口。
@@ -86,18 +90,30 @@ enum SwitcherWindowEnumerator {
     }
 
     /// 单个应用的标准窗口列表。读取与准入复用 WindowDiscovery，与悬停预览同源。
-    private static func axWindows(pid: pid_t) -> [AccessibleWindow] {
-        guard case .read(let discovered) = WindowDiscovery.enumerateAX(pid: pid, timeout: 0.25) else { return [] }
-        return discovered.compactMap { read in
-            guard let admitted = read.admitted else { return nil }
+    private struct AXCandidates {
+        var windows: [AccessibleWindow] = []
+        var rejected: Set<CGWindowID> = []
+    }
+
+    private static func axWindows(pid: pid_t, descriptors: [WindowDescriptor]) -> AXCandidates {
+        var result = AXCandidates()
+        guard !Task.isCancelled, case .read(let discovered) = WindowDiscovery.enumerateAX(pid: pid, timeout: 0.25) else { return result }
+        for read in discovered {
+            guard let admitted = read.admitted else {
+                if let id = read.rejectedNumber { result.rejected.insert(id) }
+                continue
+            }
             var window = AccessibleWindow(
                 id: UUID(), element: read.element, title: admitted.title, frame: admitted.frame,
                 windowNumber: admitted.windowNumber, isMinimized: admitted.isMinimized,
                 canClose: admitted.canClose, canMinimize: admitted.canMinimize
             )
             window.ownerPID = pid
-            return window
+            result.windows.append(window)
         }
+        result.rejected.subtract(result.windows.compactMap(\.windowNumber))
+        result.windows = WindowDiscovery.resolveNumbers(result.windows, from: descriptors.filter { !result.rejected.contains(CGWindowID($0.id)) })
+        return result
     }
 
     /// 应用图标回退：个别应用不提供 icon 时用 bundle 路径取系统图标。

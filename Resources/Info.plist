@@ -3,7 +3,12 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>zh_CN</string>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>DockHover</string>
 	<key>CFBundleExecutable</key>
@@ -29,7 +34,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>DockHover 仅在显示预览时捕获目标窗口，用于生成缩略图。画面不上传，也不保存到磁盘。</string>
+	<string>DockHover 为悬停预览和窗口切换生成缩略图。开启前台缓存后，也会在窗口成为前台时截图。画面不上传，也不保存到磁盘。</string>
 	<key>SUEnableAutomaticChecks</key>
 	<false/>
 	<key>SUFeedURL</key>

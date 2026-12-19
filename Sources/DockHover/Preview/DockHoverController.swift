@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ScreenCaptureKit
 import SwiftUI
 import os
@@ -17,10 +18,20 @@ final class DockHoverController {
     private var timer: Timer?
     private var refreshTask: Task<Void, Never>?
     private var target: DockTarget?
+    private var subscriptions = Set<AnyCancellable>()
+    private var lastPoint: CGPoint?
+    private var lastDockTarget: DockTarget?
+    private var nextHitTest: TimeInterval = 0
+    private var nextRefresh: TimeInterval = 0
+    private var pageTask: Task<Void, Never>?
+    private var sources: [CGWindowID: SCWindow] = [:]
+    private lazy var previewObserver = WindowFocusObserver { [weak self] _ in self?.windowsChanged() }
+    var onPrivacyReset: (() -> Void)?
     private var session = UUID()
     private var hover = HoverIntent()
     private var eventMonitors: [Any] = []
-    private var suspended = false
+    private var suspension = SessionSuspension()
+    private var suspended: Bool { suspension.isSuspended }
     private var nextObservationAt: TimeInterval = 0
     private var messageExpiresAt: TimeInterval = 0
     var openSettings: (() -> Void)?
@@ -41,6 +52,16 @@ final class DockHoverController {
     }
 
     func start() {
+        preferences.$previewEnabled.combineLatest(preferences.$cacheForegroundPreviews, preferences.$excludedApplications)
+            .dropFirst().sink { [weak self] _, _, _ in self?.resetCapture() }.store(in: &subscriptions)
+        permissions.$screenCapture.combineLatest(permissions.$accessibility)
+            .dropFirst().sink { [weak self] _, _ in self?.resetCapture() }.store(in: &subscriptions)
+        preferences.$switcherEnabled.combineLatest(preferences.$switcherShowsThumbnails, preferences.$switcherDisplayMode)
+            .dropFirst().sink { [weak self] _, _, _ in self?.resetCapture() }.store(in: &subscriptions)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector: #selector(foregroundChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(windowsChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        previewObserver.onWindowsChanged = { [weak self] in self?.windowsChanged() }
         timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -71,10 +92,36 @@ final class DockHoverController {
 
     func stop() {
         timer?.invalidate()
-        foregroundCache.setEnabled(false)
+        subscriptions.removeAll()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        DistributedNotificationCenter.default().removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+        resetCapture()
         eventMonitors.forEach(NSEvent.removeMonitor)
         eventMonitors = []
         dismiss()
+    }
+
+    private func resetCapture() {
+        catalog.navigation.begin()
+        foregroundCache.setEnabled(false)
+        foregroundCache.clear()
+        nextObservationAt = 0
+        lastPoint = nil
+        lastDockTarget = nil
+        dismiss()
+        hover.reset()
+        onPrivacyReset?()
+    }
+
+    @objc func foregroundChanged() {
+        nextObservationAt = 0
+        nextHitTest = 0
+    }
+
+    @objc func windowsChanged() {
+        foregroundChanged()
+        if target != nil { nextRefresh = min(nextRefresh, ProcessInfo.processInfo.systemUptime + 0.15) }
     }
 
     private func configurePanel() {
@@ -102,7 +149,7 @@ final class DockHoverController {
             permissions.accessibility && permissions.screenCapture
         foregroundCache.setEnabled(cacheEnabled)
         if cacheEnabled && target == nil && !switcherActive && now >= nextObservationAt {
-            nextObservationAt = now + 1
+            nextObservationAt = now + 4
             foregroundCache.observe { [preferences] in preferences.isExcluded($0) }
         }
         guard !suspended, !switcherActive, preferences.previewEnabled, permissions.accessibility else {
@@ -110,19 +157,29 @@ final class DockHoverController {
             hover.reset()
             return
         }
+        if let target, now >= nextRefresh, refreshTask == nil {
+            startRefreshing(target.application)
+        }
         let point = NSEvent.mouseLocation
         if panel.isVisible, let target,
            panel.frame.contains(point) || PreviewGeometry.inTransit(point, anchor: target.anchor, panel: panel.frame, edge: target.edge) {
             hover.update(candidate: nil, insidePanel: true, now: now)
             return
         }
-        let newTarget = dock.target(at: point, now: now)
-        let eligible = newTarget.flatMap { preferences.isExcluded($0.application.bundleIdentifier) ? nil : $0 }
+        if point != lastPoint || now >= nextHitTest {
+            lastPoint = point
+            nextHitTest = now + (hover.candidate == nil ? 1 : 0.6)
+            lastDockTarget = dock.target(at: point, now: now)
+        }
+        let eligible = lastDockTarget.flatMap { preferences.isExcluded($0.application.bundleIdentifier) ? nil : $0 }
         hover.update(candidate: eligible?.pid, insidePanel: false, now: now)
         if let eligible {
             if eligible.pid == target?.pid {
-                target = eligible
-                if panel.isVisible { positionPanel() }
+                if target?.anchor != eligible.anchor || target?.displayID != eligible.displayID {
+                    target = eligible
+                    if panel.isVisible { positionPanel() }
+                    windowsChanged()
+                }
             } else if hover.isReady(now: now, delay: panel.isVisible ? 0.1 : preferences.hoverDelay) {
                 beginPreview(for: eligible)
             }
@@ -140,6 +197,7 @@ final class DockHoverController {
         let availableWidth = target.screenFrame.width - 2 * (PreviewGeometry.margin + PreviewGeometry.inset)
         model.cardWidth = min(preferences.cardWidth, max(120, availableWidth))
         model.pageSize = PreviewGeometry.columns(screenWidth: target.screenFrame.width, cardWidth: model.cardWidth)
+        if !preferences.switcherEnabled { previewObserver.watchOnly(target.application) }
         startRefreshing(target.application)
     }
 
@@ -147,18 +205,19 @@ final class DockHoverController {
         guard target != nil, !model.isOperating, (0..<model.pageCount).contains(model.page + delta) else { return }
         model.page += delta
         positionPanel()
+        loadVisiblePage()
     }
 
     private func startRefreshing(_ application: NSRunningApplication) {
-        refreshTask?.cancel()
+        guard refreshTask == nil, !model.isOperating else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= messageExpiresAt else { return }
+        nextRefresh = now + 6
         let currentSession = session
         refreshTask = Task { [weak self] in
             guard let self else { return }
-            while !Task.isCancelled && self.session == currentSession {
-                await self.refreshWindows(for: application, session: currentSession)
-                do { try await Task.sleep(for: .seconds(1)) }
-                catch { return }
-            }
+            await refreshWindows(for: application, session: currentSession)
+            if session == currentSession { refreshTask = nil }
         }
     }
 
@@ -167,142 +226,96 @@ final class DockHoverController {
             if session == currentSession { dismiss(suppress: true) }
             return
         }
-        guard !model.isOperating, ProcessInfo.processInfo.systemUptime >= messageExpiresAt else { return }
-        do {
-            let axWindows = await catalog.windows(for: application, previous: model.windows)
-            guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
-
-            let locationDescriptors = capture.loadSpaceWindowDescriptors(for: application.processIdentifier,
-                                                                         targetDisplayID: target?.displayID)
-            let locationByID = Dictionary(locationDescriptors.map { ($0.id, $0) }, uniquingKeysWith: { current, _ in current })
-            let previousDesktopStates = Dictionary(model.windows.map { ($0.id, $0.isOnCurrentDesktop) },
-                                                   uniquingKeysWith: { _, latest in latest })
-            // 位置打标走共用原语，保留本端的上一次桌面状态兜底。
-            let locatedWindows = WindowDiscovery.applyLocations(axWindows, descriptors: locationDescriptors,
-                                                               previousDesktopStates: previousDesktopStates)
-            model.requiresScreenPermission = !permissions.screenCapture
-
-            guard permissions.screenCapture else {
-                let grouped = await catalog.groupedWindows(locatedWindows, for: application, locations: locationDescriptors)
+        let pid = application.processIdentifier
+        let discovery = await catalog.windows(for: application, previous: model.windows)
+        guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
+        let locations = capture.loadSpaceWindowDescriptors(for: pid, targetDisplayID: target?.displayID)
+            .filter { !discovery.rejected.contains(CGWindowID($0.id)) }
+        let byID = Dictionary(locations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var descriptors = byID
+        var unavailable = false
+        if permissions.screenCapture {
+            do {
+                let shareable = try await capture.loadShareableWindows(for: pid)
                 guard session == currentSession, !Task.isCancelled else { return }
-                model.windows = grouped
-                model.page = min(model.page, model.pageCount - 1)
-                model.message = nil
-                guard !grouped.isEmpty else { panel.orderOut(nil); model.thumbnails = [:]; return }
-                positionPanel()
-                if !panel.isVisible { panel.orderFrontRegardless() }
-                model.thumbnails = [:]
-                return
-            }
-
-            let shareable: [SCWindow]
-            do { shareable = try await capture.loadShareableWindows(for: application.processIdentifier) }
-            catch {
+                sources.removeAll(keepingCapacity: true)
+                for window in shareable where !discovery.rejected.contains(window.windowID) {
+                    let id = Int(window.windowID)
+                    sources[window.windowID] = window
+                    let location = byID[id]
+                    let title = window.title.flatMap { $0.isEmpty ? nil : $0 } ?? location?.title ?? ""
+                    descriptors[id] = WindowDescriptor(id: id, title: title, frame: window.frame, windowNumber: window.windowID,
+                                                       ownerPID: pid, isOnScreen: window.isOnScreen,
+                                                       isSignificant: window.frame.width >= 60 && window.frame.height >= 40,
+                                                       locationLabel: location?.locationLabel, locationDisplayID: location?.locationDisplayID,
+                                                       locationSpaceID: location?.locationSpaceID)
+                }
+            } catch {
                 guard session == currentSession, !Task.isCancelled else { return }
                 capture.logPreviewResult(for: application, stage: "windowList", result: "unavailable", error: error)
+                unavailable = true
+                sources.removeAll()
                 permissions.refresh()
-                let grouped = await catalog.groupedWindows(locatedWindows, for: application, locations: locationDescriptors)
-                guard session == currentSession, !Task.isCancelled else { return }
-                model.windows = grouped
-                model.page = min(model.page, model.pageCount - 1)
-                model.message = nil
-                model.requiresScreenPermission = !permissions.screenCapture
-                model.captureSourceListUnavailable = true
-                if model.requiresScreenPermission { model.thumbnails = [:] }
-                if grouped.isEmpty {
-                    panel.orderOut(nil)
-                } else {
-                    positionPanel()
-                    panel.orderFrontRegardless()
-                }
-                return
             }
+        }
+        guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
+        let all = descriptors.values.sorted { $0.id < $1.id }
+        let previousStates = Dictionary(model.windows.map { ($0.id, $0.isOnCurrentDesktop) }, uniquingKeysWith: { _, last in last })
+        let matched = WindowDiscovery.resolveNumbers(discovery.windows, from: all, previous: model.windows)
+        var combined = WindowDiscovery.applyLocations(matched, descriptors: locations, previousDesktopStates: previousStates)
+        if permissions.screenCapture {
+            let recovered = await catalog.windowsOnOtherDesktops(for: pid, locations: locations, excluding: Set(combined.compactMap(\.windowNumber)))
             guard session == currentSession, !Task.isCancelled else { return }
+            combined += recovered
+            combined += WindowDiscovery.supplement(from: all, excluding: Set(combined.compactMap(\.windowNumber)),
+                                                   allowedPIDs: [pid], previous: model.windows)
+        }
+        let grouped = await catalog.groupedWindows(WindowCatalog.orderedByCreation(combined), for: application, locations: locations)
+        guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
+        model.requiresScreenPermission = !permissions.screenCapture
+        model.captureSourceListUnavailable = unavailable
+        model.windows = grouped
+        model.page = min(model.page, model.pageCount - 1)
+        model.message = nil
+        let live = Set(grouped.map(\.id))
+        model.thumbnails = model.thumbnails.filter { live.contains($0.key) }
+        guard !grouped.isEmpty else { panel.orderOut(nil); return }
+        positionPanel()
+        if !panel.isVisible { panel.orderFrontRegardless() }
+        loadVisiblePage()
+    }
 
-            let scDescriptors = shareable.map { window in
-                let location = locationByID[Int(window.windowID)]
-                return WindowDescriptor(id: Int(window.windowID), title: window.title ?? "", frame: window.frame,
-                                        isOnScreen: window.isOnScreen,
-                                        isSignificant: window.frame.width >= 60 && window.frame.height >= 40,
-                                        locationLabel: location?.locationLabel,
-                                        locationDisplayID: location?.locationDisplayID,
-                                        locationSpaceID: location?.locationSpaceID)
-            }
-            let captureDescriptors = Dictionary((scDescriptors + locationDescriptors).map { ($0.id, $0) },
-                                               uniquingKeysWith: { current, _ in current }).values.sorted { $0.id < $1.id }
-            // 系统截图表面不能直接生成卡片，只补回此前由 AX 确认的跨桌面窗口。
-            let recovered = await catalog.windowsOnOtherDesktops(for: application.processIdentifier, locations: locationDescriptors,
-                                                                 excluding: Set(locatedWindows.compactMap(\.windowNumber)))
-            guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
-            let knownNumbers = Set((locatedWindows + recovered).compactMap(\.windowNumber))
-            let fallback = WindowDiscovery.supplement(from: captureDescriptors, excluding: knownNumbers,
-                                                      previous: model.windows)
-            if !fallback.isEmpty {
-                logger.notice("preview fallback app=\(application.bundleIdentifier ?? "unknown", privacy: .public) pid=\(application.processIdentifier, privacy: .public) windows=\(fallback.count, privacy: .public)")
-            }
-            let combined = WindowCatalog.orderedByCreation(locatedWindows + recovered + fallback)
-            let allWindows = await catalog.groupedWindows(combined, for: application, locations: locationDescriptors)
-            guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
-            let allDescriptors = allWindows.enumerated().map { index, window in
-                WindowDescriptor(id: index, title: window.title, frame: window.frame,
-                                  windowNumber: window.windowNumber,
-                                  isOnScreen: window.isOnCurrentDesktop,
-                                  isSignificant: true)
-            }
-            let mapping = WindowMatching.match(accessibility: allDescriptors, capture: captureDescriptors)
-            let captureByID = Dictionary(captureDescriptors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            let resolvedWindows = allWindows.enumerated().map { index, window in
-                var resolved = window
-                if let matched = mapping[index] {
-                    resolved.windowNumber = CGWindowID(matched)
-                    if let location = locationByID[matched] {
-                        resolved.locationLabel = location.locationLabel
-                        resolved.locationDisplayID = location.locationDisplayID
-                        resolved.locationSpaceID = location.locationSpaceID
-                        resolved.isOnCurrentDesktop = location.locationLabel == nil
-                    } else if let captured = captureByID[matched] {
-                        resolved.locationLabel = captured.locationLabel
-                        resolved.locationDisplayID = captured.locationDisplayID
-                        resolved.locationSpaceID = captured.locationSpaceID
-                        resolved.isOnCurrentDesktop = captured.locationLabel == nil
-                    }
-                }
-                return resolved
-            }
-            model.windows = resolvedWindows
-            model.page = min(model.page, model.pageCount - 1)
-            model.message = nil
-            model.captureSourceListUnavailable = false
-            guard !resolvedWindows.isEmpty else { panel.orderOut(nil); return }
-            positionPanel()
-            if !panel.isVisible { panel.orderFrontRegardless() }
-
-            let visible = Set(model.visibleWindows.map(\.id))
-            let page = model.page
-            for (index, window) in resolvedWindows.enumerated() where visible.contains(window.id) {
-                guard session == currentSession, !Task.isCancelled else { return }
-                guard page == model.page, permissions.screenCapture, !model.isOperating else { return }
-                // 本次悬停保存首次截图结果。翻页时让正在进行的截图结束，避免返回时重复捕获。
-                guard model.thumbnails[window.id] == nil, !window.isMinimized else { continue }
-                guard let windowID = mapping[index], let windowNumber = resolvedWindows[index].windowNumber else {
-                    capture.logPreviewResult(for: application, window: window, stage: "windowMatch", result: "unavailable")
+    private func loadVisiblePage() {
+        guard pageTask == nil, let application = target?.application, permissions.screenCapture else { return }
+        let currentSession = session
+        let generation = foregroundCache.thumbnailStore.generation
+        pageTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if session == currentSession { pageTask = nil } }
+            while session == currentSession, !Task.isCancelled, !model.isOperating, permissions.screenCapture,
+                  generation == foregroundCache.thumbnailStore.generation, !application.isTerminated,
+                  let window = model.visibleWindows.first(where: { self.model.thumbnails[$0.id] == nil && !$0.isMinimized }) {
+                guard let number = window.windowNumber else {
                     model.thumbnails[window.id] = Thumbnail(image: nil, state: .unavailable)
                     continue
                 }
-                let source = shareable.first { Int($0.windowID) == windowID }
-                let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: windowNumber)
-                let thumbnail = await capture.capturePreview(window, source: source, cached: cached,
+                let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: number)
+                let thumbnail = await capture.capturePreview(window, source: sources[number], cached: cached,
                                                              catalog: catalog, application: application)
-                guard session == currentSession, !Task.isCancelled else { return }
-                if thumbnail.state == .permissionRequired { permissions.refresh() }
-                if !permissions.screenCapture {
-                    model.requiresScreenPermission = true
-                    model.thumbnails = [:]
+                guard session == currentSession, !Task.isCancelled, generation == foregroundCache.thumbnailStore.generation,
+                      !application.isTerminated else { return }
+                guard thumbnail.state != .permissionRequired, CGPreflightScreenCaptureAccess() else {
+                    permissions.refresh()
+                    if session == currentSession {
+                        foregroundCache.clear()
+                        onPrivacyReset?()
+                        model.requiresScreenPermission = true
+                        model.thumbnails = [:]
+                    }
                     return
                 }
-                if thumbnail.state == .ready {
-                    foregroundCache.store(thumbnail, pid: application.processIdentifier, windowID: windowNumber)
-                }
+                guard model.windows.contains(where: { $0.id == window.id }) else { continue }
+                foregroundCache.store(thumbnail, pid: application.processIdentifier, windowID: number)
                 model.thumbnails[window.id] = thumbnail
             }
         }
@@ -314,12 +327,22 @@ final class DockHoverController {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
+    func switcherWillBegin() {
+        catalog.navigation.begin()
+        foregroundCache.suspendObservation()
+        dismiss(suppress: true)
+    }
+
     func dismiss(suppress: Bool = false) {
         if suppress { hover.suppressUntilExit() }
         guard target != nil || panel.isVisible else { return }
         session = UUID()
         refreshTask?.cancel()
         refreshTask = nil
+        pageTask?.cancel()
+        pageTask = nil
+        sources.removeAll()
+        previewObserver.stop()
         target = nil
         messageExpiresAt = 0
         panel.orderOut(nil)
@@ -330,16 +353,19 @@ final class DockHoverController {
     private func perform(_ action: Action, window: AccessibleWindow) {
         guard !model.isOperating, let application = target?.application else { return }
         model.isOperating = true
+        let intent = catalog.navigation.begin()
         let actionSession = session
         Task {
             do {
                 switch action {
-                case .focus: try await catalog.focus(window, application: application)
+                case .focus: try await catalog.focus(window, application: application, intent: intent)
                 case .close: try await catalog.close(window, application: application)
-                case .minimize: try await catalog.toggleMinimized(window, application: application)
+                case .minimize: try await catalog.toggleMinimized(window, application: application, intent: intent)
                 }
                 guard session == actionSession else { return }
                 dismiss(suppress: true)
+            } catch is CancellationError {
+                if session == actionSession { dismiss() }
             } catch {
                 guard session == actionSession else { return }
                 model.isOperating = false
@@ -352,12 +378,26 @@ final class DockHoverController {
 
     @objc private func applicationTerminated(_ notification: Notification) {
         if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+            if target?.pid == app.processIdentifier { dismiss() }
+            lastPoint = nil
             foregroundCache.removeWindows(for: app.processIdentifier)
             Task { await catalog.forgetApplication(app.processIdentifier) }
         }
     }
-    @objc private func willSleep() { suspended = true; foregroundCache.setEnabled(false); dismiss(); hover.reset() }
-    @objc private func didWake() { suspended = false; permissions.refresh(); hover.reset() }
-    @objc private func screenChanged() { dismiss(); hover.reset() }
+    @objc private func willSleep(_ notification: Notification) {
+        suspension.suspend(notification.name)
+        catalog.navigation.begin()
+        resetCapture()
+    }
+
+    @objc private func didWake(_ notification: Notification) {
+        suspension.resume(notification.name)
+        guard !suspended else { return }
+        permissions.refresh()
+        lastPoint = nil
+        hover.reset()
+    }
+
+    @objc private func screenChanged() { lastPoint = nil; dismiss(); hover.reset() }
     @objc private func menuOpened() { dismiss(suppress: true) }
 }

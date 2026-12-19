@@ -7,11 +7,13 @@ enum WindowFilter {
     static func isEligibleApplication(_ app: NSRunningApplication,
                                       excludedPIDs: Set<pid_t> = [],
                                       excludedBundleIDs: Set<String> = []) -> Bool {
-        guard !app.isTerminated,
-              app.activationPolicy == .regular,
-              !excludedPIDs.contains(app.processIdentifier) else { return false }
-        if let bundleID = app.bundleIdentifier, excludedBundleIDs.contains(bundleID) { return false }
-        return true
+        isEligible(pid: app.processIdentifier, bundleID: app.bundleIdentifier, regular: app.activationPolicy == .regular,
+                   terminated: app.isTerminated, excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs)
+    }
+
+    static func isEligible(pid: pid_t, bundleID: String?, regular: Bool, terminated: Bool,
+                           excludedPIDs: Set<pid_t>, excludedBundleIDs: Set<String>) -> Bool {
+        regular && !terminated && !excludedPIDs.contains(pid) && bundleID.map(excludedBundleIDs.contains) != true
     }
 
     /// 把设置里的排除应用文本解析成 bundle ID 集合。
