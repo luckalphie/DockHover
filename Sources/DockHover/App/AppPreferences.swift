@@ -2,6 +2,19 @@ import AppKit
 import Combine
 import ServiceManagement
 
+/// Command+Tab 切换器的展示方式：默认紧凑文字列表，可切换为缩略图预览。
+enum SwitcherDisplayMode: String {
+    case list
+    case preview
+}
+
+/// 应用外观：跟随系统、固定浅色、固定深色。
+enum AppAppearance: String {
+    case system
+    case light
+    case dark
+}
+
 @MainActor
 final class AppPreferences: ObservableObject {
     private let defaults: UserDefaults
@@ -9,7 +22,20 @@ final class AppPreferences: ObservableObject {
     @Published var cardWidth: Double { didSet { defaults.set(cardWidth, forKey: "cardWidth") } }
     @Published var excludedApplications: String { didSet { defaults.set(excludedApplications, forKey: "excludedApplications") } }
     @Published var cacheForegroundPreviews: Bool { didSet { defaults.set(cacheForegroundPreviews, forKey: "cacheForegroundPreviews") } }
-    @Published var isPaused = false
+    @Published var previewEnabled: Bool { didSet { defaults.set(previewEnabled, forKey: "previewEnabled") } }
+    @Published var switcherEnabled: Bool { didSet { defaults.set(switcherEnabled, forKey: "switcherEnabled") } }
+    @Published var switcherDisplayMode: SwitcherDisplayMode {
+        didSet { defaults.set(switcherDisplayMode.rawValue, forKey: "switcherDisplayMode") }
+    }
+    @Published var switcherShowsThumbnails: Bool { didSet { defaults.set(switcherShowsThumbnails, forKey: "switcherShowsThumbnails") } }
+    @Published var switcherShowsOtherDisplays: Bool { didSet { defaults.set(switcherShowsOtherDisplays, forKey: "switcherShowsOtherDisplays") } }
+    @Published var switcherShowsOtherDesktops: Bool { didSet { defaults.set(switcherShowsOtherDesktops, forKey: "switcherShowsOtherDesktops") } }
+    @Published var appearance: AppAppearance {
+        didSet {
+            defaults.set(appearance.rawValue, forKey: "appearance")
+            Self.applyAppearance(appearance)
+        }
+    }
     @Published private(set) var launchAtLogin = false
     @Published private(set) var loginMessage: String?
 
@@ -21,12 +47,31 @@ final class AppPreferences: ObservableObject {
         cardWidth = width.isFinite ? min(max(width, 180), 320) : 240
         excludedApplications = defaults.string(forKey: "excludedApplications") ?? ""
         cacheForegroundPreviews = defaults.object(forKey: "cacheForegroundPreviews") as? Bool ?? true
+        previewEnabled = defaults.object(forKey: "previewEnabled") as? Bool ?? true
+        switcherEnabled = defaults.object(forKey: "switcherEnabled") as? Bool ?? false
+        switcherDisplayMode = SwitcherDisplayMode(rawValue: defaults.string(forKey: "switcherDisplayMode") ?? "") ?? .list
+        switcherShowsThumbnails = defaults.object(forKey: "switcherShowsThumbnails") as? Bool ?? true
+        switcherShowsOtherDisplays = defaults.object(forKey: "switcherShowsOtherDisplays") as? Bool ?? false
+        switcherShowsOtherDesktops = defaults.object(forKey: "switcherShowsOtherDesktops") as? Bool ?? false
+        appearance = AppAppearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         refreshLoginStatus()
     }
 
+    static func applyAppearance(_ mode: AppAppearance) {
+        // 测试环境下 NSApp 可能未启动，用 shared 保证安全。
+        let app = NSApplication.shared
+        switch mode {
+        case .system: app.appearance = nil
+        case .light: app.appearance = NSAppearance(named: .aqua)
+        case .dark: app.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    func applyAppearance() { Self.applyAppearance(appearance) }
+
     func isExcluded(_ bundleID: String?) -> Bool {
         guard let bundleID else { return false }
-        return Set(excludedApplications.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }).contains(bundleID)
+        return WindowFilter.excludedBundleIDs(from: excludedApplications).contains(bundleID)
     }
 
     func refreshLoginStatus() {
