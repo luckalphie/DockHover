@@ -536,6 +536,36 @@ actor WindowCatalog {
         guard activated || raised == .success || main == .success || focused == .success else { throw WindowActionError.failed }
     }
 
+    /// 通过激活目标桌面上的一个窗口，借助「把窗口带到前台」流程让系统带原生动画切换到该桌面。
+    /// 仅使用项目已在切换器跨桌面路径验证过的私有 API，返回是否成功提交激活。
+    func revealSpace(spaceID: UInt64, window: DisplaySpaces.SpaceWindow) -> Bool {
+        guard AXIsProcessTrusted(),
+              let application = NSRunningApplication(processIdentifier: window.pid),
+              !application.isTerminated else { return false }
+        let cached = verifiedWindows[window.pid]?[window.windowID]
+        var target = AccessibleWindow(
+            id: cached?.id ?? UUID(),
+            element: cached?.element,
+            title: cached?.title ?? "",
+            frame: cached?.frame ?? .zero,
+            windowNumber: window.windowID,
+            isMinimized: cached?.isMinimized ?? false,
+            canClose: cached?.canClose ?? false,
+            canMinimize: cached?.canMinimize ?? false
+        )
+        target.isOnCurrentDesktop = false
+        target.locationSpaceID = spaceID
+        target.ownerPID = window.pid
+        do {
+            try focus(target, application: application)
+            actionLogger.notice("reveal-space pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) space=\(spaceID, privacy: .public)")
+            return true
+        } catch {
+            actionLogger.notice("reveal-space failed pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+
     func close(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         try validate(window, application: application)
         guard let element = window.element, let button = AccessibilityService.value(element, kAXCloseButtonAttribute as CFString), CFGetTypeID(button) == AXUIElementGetTypeID() else { throw WindowActionError.unsupported }

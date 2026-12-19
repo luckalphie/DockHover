@@ -66,12 +66,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let permissions = PermissionStore()
     private var controller: DockHoverController!
     private var switcher: SwitcherController!
+    private var desktopIndicator: DesktopIndicatorController!
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var demoWindow: NSWindow?
     private var languageObserver: NSObjectProtocol?
     private var pauseItem: NSMenuItem!
     private var switcherItem: NSMenuItem!
+    private var indicatorItem: NSMenuItem!
     private var settingsItem: NSMenuItem!
     private var aboutItem: NSMenuItem!
     private var updatesItem: NSMenuItem!
@@ -102,6 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         permissions.startObserving()
         controller.start()
         switcher.start()
+        desktopIndicator = DesktopIndicatorController(preferences: preferences, catalog: controller.catalog)
+        desktopIndicator.start()
         if !permissions.accessibility || !UserDefaults.standard.bool(forKey: "hasOpenedSettings") { showSettings() }
     }
 
@@ -155,6 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Cmd+Tab window switcher"), action: #selector(toggleSwitcher), keyEquivalent: "")
         switcherItem.target = self
         menu.addItem(switcherItem)
+        indicatorItem = NSMenuItem(title: DockHoverLanguage.text("Enable desktop indicator"), action: #selector(toggleDesktopIndicator), keyEquivalent: "")
+        indicatorItem.target = self
+        menu.addItem(indicatorItem)
         settingsItem = NSMenuItem(title: DockHoverLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -175,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshLocalizedChrome() {
         pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
         switcherItem.title = DockHoverLanguage.text("Enable Cmd+Tab window switcher")
+        indicatorItem.title = DockHoverLanguage.text("Enable desktop indicator")
         settingsItem.title = DockHoverLanguage.text("Settings…")
         aboutItem.title = DockHoverLanguage.text("About DockHover")
         updatesItem.title = DockHoverLanguage.text("Check for Updates…")
@@ -184,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainQuitItem.title = DockHoverLanguage.text("Quit DockHover")
         mainCloseItem.title = DockHoverLanguage.text("Close Window")
         statusItem.button?.toolTip = DockHoverLanguage.text("DockHover · hover to preview, click to switch")
+        desktopIndicator?.refreshLocalization()
         settingsWindow?.title = DockHoverLanguage.text("DockHover Settings")
         demoWindow?.title = DockHoverLanguage.text("DockHover Sample · no screen capture")
     }
@@ -192,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
         pauseItem.state = preferences.previewEnabled ? .on : .off
         switcherItem.state = preferences.switcherEnabled ? .on : .off
+        indicatorItem.state = preferences.desktopIndicatorEnabled ? .on : .off
         permissions.refresh()
     }
 
@@ -205,6 +215,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if preferences.switcherEnabled && !permissions.accessibility {
             permissions.requestAccessibility()
         }
+    }
+
+    @objc private func toggleDesktopIndicator() {
+        preferences.desktopIndicatorEnabled.toggle()
     }
 
     @objc func showSettings() {
@@ -257,6 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        desktopIndicator?.stop()
         switcher?.stop()
         controller?.stop()
     }
