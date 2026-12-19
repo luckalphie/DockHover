@@ -432,13 +432,12 @@ struct SettingsView: View {
                     Image(nsImage: AppIcon.image(size: 128)).resizable().frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("DockHover").font(.system(size: 24, weight: .bold, design: .rounded))
-                        HStack(spacing: 8) {
-                            Text(DockHoverLanguage.text("An entry point for every window."))
-                                .font(.system(size: 12)).foregroundStyle(.secondary)
-                            Text(DockHoverLanguage.format("Preview build %@", AppVersion.display))
-                                .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                                .padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
-                        }
+                        Text(DockHoverLanguage.text("An entry point for every window."))
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text(DockHoverLanguage.format("Version %@", AppVersion.displayWithBuild))
+                            .font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
                     }
                 }
 
