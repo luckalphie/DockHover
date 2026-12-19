@@ -22,14 +22,19 @@ enum DockHoverLanguage {
         }
     }
 
-    private static let translations: [String: String] = {
-        let resource = isChinese ? "zh-CN" : "en"
+    private static func load(_ resource: String) -> [String: String] {
         let url = Bundle.main.url(forResource: resource, withExtension: "json")
             ?? Bundle.module.url(forResource: resource, withExtension: "json")
         guard let url, let data = try? Data(contentsOf: url),
               let values = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
         return values
-    }()
+    }
+
+    private static let english: [String: String] = load("en")
+    private static let chinese: [String: String] = load("zh-CN")
+
+    /// 按当前语言即时取译文，切换语言后无需重启即可刷新界面。
+    private static var translations: [String: String] { isChinese ? chinese : english }
 
     static func text(_ english: String) -> String { translations[english] ?? english }
     static func format(_ english: String, _ value: CVarArg) -> String {
@@ -37,47 +42,5 @@ enum DockHoverLanguage {
     }
     static func format(_ english: String, _ first: CVarArg, _ second: CVarArg) -> String {
         String(format: text(english), first, second)
-    }
-}
-
-final class LanguageMenu: NSObject, NSMenuDelegate {
-    static let shared = LanguageMenu()
-
-    func makeItem() -> NSMenuItem {
-        let item = NSMenuItem(title: DockHoverLanguage.text("Language"), action: nil, keyEquivalent: "")
-        let menu = NSMenu(title: DockHoverLanguage.text("Language"))
-        menu.delegate = self
-        for (title, value) in [
-            (DockHoverLanguage.text("System Default"), "system"),
-            ("English", "en"),
-            ("简体中文", "zh-CN")
-        ] {
-            let choice = NSMenuItem(title: title, action: #selector(selectLanguage(_:)), keyEquivalent: "")
-            choice.target = self
-            choice.representedObject = value
-            menu.addItem(choice)
-        }
-        updateStates(menu)
-        item.submenu = menu
-        return item
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) { updateStates(menu) }
-
-    private func updateStates(_ menu: NSMenu) {
-        for item in menu.items {
-            item.state = (item.representedObject as? String) == DockHoverLanguage.preference ? .on : .off
-        }
-    }
-
-    @objc private func selectLanguage(_ sender: NSMenuItem) {
-        guard let language = sender.representedObject as? String, language != DockHoverLanguage.preference else { return }
-        DockHoverLanguage.preference = language
-        if let menu = sender.menu { updateStates(menu) }
-        let alert = NSAlert()
-        alert.messageText = DockHoverLanguage.text("Language changed")
-        alert.informativeText = DockHoverLanguage.text("Restart DockHover to apply the language change to all windows.")
-        alert.addButton(withTitle: DockHoverLanguage.text("OK"))
-        alert.runModal()
     }
 }
