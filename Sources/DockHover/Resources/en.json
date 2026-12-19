@@ -130,5 +130,8 @@
   "Dark": "Dark",
   "Choose light or dark appearance, or follow the system. Changes apply immediately.": "Choose light or dark appearance, or follow the system. Changes apply immediately.",
   "App language": "App language",
-  "Interface text updates immediately without restarting.": "Interface text updates immediately without restarting."
+  "Interface text updates immediately without restarting.": "Interface text updates immediately without restarting.",
+  "Secure input limitation": "Secure input limitation",
+  "During secure input (for example a login password field), macOS filters global keyboard events. Command+Tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work.": "During secure input (for example a login password field), macOS filters global keyboard events. Command+Tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work.",
+  "See the README for details.": "See the README for details."
 }

@@ -130,5 +130,8 @@
   "Dark": "深色",
   "Choose light or dark appearance, or follow the system. Changes apply immediately.": "选择浅色或深色外观，或跟随系统。更改立即生效。",
   "App language": "应用语言",
-  "Interface text updates immediately without restarting.": "界面文字即时更新，无需重启。"
+  "Interface text updates immediately without restarting.": "界面文字即时更新，无需重启。",
+  "Secure input limitation": "安全输入限制",
+  "During secure input (for example a login password field), macOS filters global keyboard events. Command+Tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work.": "在安全输入期间（例如登录页密码框），macOS 会过滤全局键盘事件。⌘Tab 可能弹出系统切换器而非 DockHover，方向键与 Esc 也可能无法使用。",
+  "See the README for details.": "详见 README。"
 }
