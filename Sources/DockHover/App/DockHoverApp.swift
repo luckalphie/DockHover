@@ -158,12 +158,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsItem = NSMenuItem(title: DockHoverLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
-        aboutItem = NSMenuItem(title: DockHoverLanguage.text("About DockHover"), action: #selector(showAbout), keyEquivalent: "")
-        aboutItem.target = self
-        menu.addItem(aboutItem)
         updatesItem = NSMenuItem(title: DockHoverLanguage.text("Check for Updates…"), action: #selector(UpdateChecker.checkForUpdates(_:)), keyEquivalent: "")
         updatesItem.target = UpdateChecker.shared
         menu.addItem(updatesItem)
+        aboutItem = NSMenuItem(title: DockHoverLanguage.text("About DockHover"), action: #selector(showAbout), keyEquivalent: "")
+        aboutItem.target = self
+        menu.addItem(aboutItem)
         menu.addItem(.separator())
         quitItem = NSMenuItem(title: DockHoverLanguage.text("Quit DockHover"), action: #selector(quitApplication), keyEquivalent: "q")
         quitItem.target = self
