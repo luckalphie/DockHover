@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import ScreenCaptureKit
 import SwiftUI
@@ -117,6 +118,14 @@ final class SwitcherController {
     private var desktopFilter: DesktopWindowFilter?
     private var screenSharingBypass = false
     private var suspended = false
+    /// 安全输入下系统过滤 CGEventTap 的 keyDown：会话期间轮询按键状态读取方向键 / Esc。
+    private var secureKeyTimer: Timer?
+    private var secureKeyWasDown: [Int64: Bool] = [:]
+    private var secureKeyRepeatAt: [Int64: TimeInterval] = [:]
+    private static let securePolledKeys: [Int64] = [
+        SwitcherNavigation.leftKey, SwitcherNavigation.rightKey,
+        SwitcherNavigation.upKey, SwitcherNavigation.downKey, 53,
+    ]
     private var cancellables = Set<AnyCancellable>()
 
     var onWillBeginSession: (() -> Void)?
@@ -333,6 +342,8 @@ final class SwitcherController {
         case .flagsChanged:
             return handleCommand(held: event.flags.contains(.maskCommand))
         case .keyDown:
+            // 安全输入下系统会过滤真实 keyDown；模拟/异常事件也忽略，统一交给按键状态轮询。
+            if IsSecureEventInputEnabled() { return false }
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             if keyCode == 53 { return handleEscape() }
             if keyCode == 48 { return handleTabKey(event) }
@@ -431,6 +442,7 @@ final class SwitcherController {
         model.items = orderedItems
         model.selectedIndex = selectedIndex
         scheduleOverlayTimer()
+        startSecureKeyPollingIfNeeded()
         if ProcessInfo.processInfo.systemUptime - lastRefreshAt > 0.8 {
             scheduleRefresh(after: 0)
         }
@@ -502,6 +514,7 @@ final class SwitcherController {
     private func finish(activate: Bool) {
         overlayTimer?.invalidate()
         overlayTimer = nil
+        stopSecureKeyPolling()
         session = UUID()
         thumbnailTask?.cancel()
         thumbnailTask = nil
@@ -519,6 +532,7 @@ final class SwitcherController {
         state.end()
         overlayTimer?.invalidate()
         overlayTimer = nil
+        stopSecureKeyPolling()
         session = UUID()
         thumbnailTask?.cancel()
         thumbnailTask = nil
@@ -527,6 +541,61 @@ final class SwitcherController {
         lastThumbnailKeys = []
         activator.cancel()
         selectedIndex = 0
+    }
+
+    // MARK: - Secure input key polling
+
+    /// 安全输入（密码框聚焦）下系统过滤 CGEventTap 的 keyDown，但按键状态仍可查询。
+    /// 切换器显示期间按 20ms 轮询方向键 / Esc，实现与普通输入一致的方向键导航与取消。
+    private func startSecureKeyPollingIfNeeded() {
+        guard IsSecureEventInputEnabled(), secureKeyTimer == nil else { return }
+        secureKeyWasDown.removeAll()
+        secureKeyRepeatAt.removeAll()
+        let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pollSecureKeys() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        secureKeyTimer = timer
+    }
+
+    private func stopSecureKeyPolling() {
+        secureKeyTimer?.invalidate()
+        secureKeyTimer = nil
+        secureKeyWasDown.removeAll()
+        secureKeyRepeatAt.removeAll()
+    }
+
+    private func pollSecureKeys() {
+        guard state.sessionActive else { stopSecureKeyPolling(); return }
+        // 安全输入关闭后 CGEventTap 恢复接收 keyDown，轮询退出避免一次按键处理两次。
+        guard IsSecureEventInputEnabled() else { stopSecureKeyPolling(); return }
+        let now = ProcessInfo.processInfo.systemUptime
+        for key in Self.securePolledKeys {
+            guard state.sessionActive else { break }
+            let down = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key))
+            let wasDown = secureKeyWasDown[key] ?? false
+            if down {
+                if !wasDown {
+                    secureKeyWasDown[key] = true
+                    secureKeyRepeatAt[key] = now + 0.32
+                    handlePolledKey(key)
+                } else if let next = secureKeyRepeatAt[key], now >= next {
+                    secureKeyRepeatAt[key] = now + 0.11
+                    handlePolledKey(key)
+                }
+            } else {
+                secureKeyWasDown[key] = false
+                secureKeyRepeatAt[key] = nil
+            }
+        }
+    }
+
+    private func handlePolledKey(_ key: Int64) {
+        if key == 53 {
+            _ = handleEscape()
+        } else {
+            _ = handleArrowKey(key)
+        }
     }
 
     private func cancelSessionFromSystem() {
