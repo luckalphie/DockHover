@@ -44,7 +44,7 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] A quick Command+Tab switches without flashing the overlay; holding Command briefly shows the overlay once, with the selected window highlighted and paging on wide screens.
 - [ ] Starting a switcher session dismisses any hover preview, and hover preview stays paused while the switcher is active.
 - [ ] With the switcher disabled or Accessibility revoked, the system Command+Tab switcher works normally.
-- [ ] During secure input (password fields), Command+Tab is still handled by DockHover; only full-screen Screen Sharing hands it back to the system.
+- [ ] During secure input (password fields), behavior matches the documented limitation: Command+Tab may open the system switcher, and arrow keys / Escape rely on best-effort key-state polling; only full-screen Screen Sharing hands events back to the system.
 - [ ] The default switcher is a text list (app name + window title); choosing the thumbnail style shows a card grid and still works without Screen Recording.
 - [ ] The switcher lists only windows on the current desktop by default; enabling the other-displays / other-desktops switches widens the scope accordingly.
 - [ ] Switcher thumbnails match the selected windows; without Screen Recording authorization it falls back to app icons and titles.
