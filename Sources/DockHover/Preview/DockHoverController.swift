@@ -3,27 +3,17 @@ import ScreenCaptureKit
 import SwiftUI
 import os
 
-private final class PreviewPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-}
-
-private final class PreviewHostingView: NSHostingView<PreviewView> {
-    // 预览面板不激活 DockHover，首次点击应直接交给窗口卡片。
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
 @MainActor
 final class DockHoverController {
     let model = PreviewModel()
     private let preferences: AppPreferences
     private let permissions: PermissionStore
     private let dock = DockObserver()
-    private let catalog: WindowCatalog
-    private let capture = WindowCapture()
-    private let foregroundCache: ForegroundPreviewCache
+    let catalog: WindowCatalog
+    let capture = WindowCapture()
+    let foregroundCache: ForegroundPreviewCache
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Preview")
-    private var panel: PreviewPanel!
+    private var panel: OverlayPanel!
     private var timer: Timer?
     private var refreshTask: Task<Void, Never>?
     private var target: DockTarget?
@@ -34,6 +24,7 @@ final class DockHoverController {
     private var nextObservationAt: TimeInterval = 0
     private var messageExpiresAt: TimeInterval = 0
     var openSettings: (() -> Void)?
+    var isSwitcherActive: (() -> Bool)?
 
     init(preferences: AppPreferences, permissions: PermissionStore) {
         let catalog = WindowCatalog()
@@ -72,18 +63,10 @@ final class DockHoverController {
             }
             return event
         }) { eventMonitors.append(monitor) }
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        SystemLifecycleObservers.register(target: self, willSleep: #selector(willSleep), didWake: #selector(didWake),
+                                          screenChanged: #selector(screenChanged), menuOpened: #selector(menuOpened))
+        // 应用退出清理统一由此处负责：共享缩略图缓存 + AX 已验证缓存。
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(applicationTerminated(_:)), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
-        // 锁屏通知用于立即清理内存缩略图；不读取锁屏上的窗口内容。
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(willSleep), name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(didWake), name: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(screenChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(menuOpened), name: NSMenu.didBeginTrackingNotification, object: nil)
     }
 
     func stop() {
@@ -95,7 +78,7 @@ final class DockHoverController {
     }
 
     private func configurePanel() {
-        panel = PreviewPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = DockHoverLanguage.text("DockHover Window Preview")
         panel.identifier = NSUserInterfaceItemIdentifier("DockHoverPreview")
         panel.isOpaque = false
@@ -107,21 +90,22 @@ final class DockHoverController {
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.acceptsMouseMovedEvents = true
-        let host = PreviewHostingView(rootView: PreviewView(model: model))
+        let host = FirstMouseHostingView(rootView: PreviewView(model: model))
         host.sizingOptions = []
         panel.contentView = host
     }
 
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
-        let cacheEnabled = !suspended && !preferences.isPaused && preferences.cacheForegroundPreviews &&
+        let switcherActive = isSwitcherActive?() ?? false
+        let cacheEnabled = !suspended && preferences.previewEnabled && preferences.cacheForegroundPreviews &&
             permissions.accessibility && permissions.screenCapture
         foregroundCache.setEnabled(cacheEnabled)
-        if cacheEnabled && target == nil && now >= nextObservationAt {
+        if cacheEnabled && target == nil && !switcherActive && now >= nextObservationAt {
             nextObservationAt = now + 1
             foregroundCache.observe { [preferences] in preferences.isExcluded($0) }
         }
-        guard !suspended, !preferences.isPaused, permissions.accessibility else {
+        guard !suspended, !switcherActive, preferences.previewEnabled, permissions.accessibility else {
             if target != nil { dismiss() }
             hover.reset()
             return
@@ -193,18 +177,9 @@ final class DockHoverController {
             let locationByID = Dictionary(locationDescriptors.map { ($0.id, $0) }, uniquingKeysWith: { current, _ in current })
             let previousDesktopStates = Dictionary(model.windows.map { ($0.id, $0.isOnCurrentDesktop) },
                                                    uniquingKeysWith: { _, latest in latest })
-            let locatedWindows = axWindows.map { window in
-                var updated = window
-                if let number = window.windowNumber, let location = locationByID[Int(number)] {
-                    updated.locationLabel = location.locationLabel
-                    updated.locationDisplayID = location.locationDisplayID
-                    updated.locationSpaceID = location.locationSpaceID
-                    updated.isOnCurrentDesktop = location.locationLabel == nil
-                } else {
-                    updated.isOnCurrentDesktop = previousDesktopStates[window.id] ?? true
-                }
-                return updated
-            }
+            // 位置打标走共用原语，保留本端的上一次桌面状态兜底。
+            let locatedWindows = WindowDiscovery.applyLocations(axWindows, descriptors: locationDescriptors,
+                                                               previousDesktopStates: previousDesktopStates)
             model.requiresScreenPermission = !permissions.screenCapture
 
             guard permissions.screenCapture else {
@@ -260,7 +235,8 @@ final class DockHoverController {
                                                                  excluding: Set(locatedWindows.compactMap(\.windowNumber)))
             guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
             let knownNumbers = Set((locatedWindows + recovered).compactMap(\.windowNumber))
-            let fallback = fallbackWindows(from: captureDescriptors, excluding: knownNumbers, previous: model.windows)
+            let fallback = WindowDiscovery.supplement(from: captureDescriptors, excluding: knownNumbers,
+                                                      previous: model.windows)
             if !fallback.isEmpty {
                 logger.notice("preview fallback app=\(application.bundleIdentifier ?? "unknown", privacy: .public) pid=\(application.processIdentifier, privacy: .public) windows=\(fallback.count, privacy: .public)")
             }
@@ -329,26 +305,6 @@ final class DockHoverController {
                 }
                 model.thumbnails[window.id] = thumbnail
             }
-        }
-    }
-
-    /// 非活动应用在台前调度中可能不返回 AX 窗口，使用已确认的截图表面补卡片。
-    private func fallbackWindows(from descriptors: [WindowDescriptor], excluding numbers: Set<CGWindowID>,
-                                 previous: [AccessibleWindow]) -> [AccessibleWindow] {
-        descriptors.compactMap { descriptor in
-            let number = CGWindowID(descriptor.id)
-            let title = descriptor.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard descriptor.isSignificant, number != 0, !numbers.contains(number),
-                  descriptor.frame.width > 80, descriptor.frame.height > 50,
-                  !title.isEmpty, title.lowercased() != "undefined",
-                  descriptor.locationLabel != nil || descriptor.isOnScreen else { return nil }
-            let id = previous.first { $0.windowNumber == number }?.id ?? UUID()
-            return AccessibleWindow(id: id, element: nil, title: title, frame: descriptor.frame,
-                                    windowNumber: number, isMinimized: false, canClose: false, canMinimize: false,
-                                    isOnCurrentDesktop: descriptor.locationLabel == nil,
-                                    locationLabel: descriptor.locationLabel,
-                                    locationDisplayID: descriptor.locationDisplayID,
-                                    locationSpaceID: descriptor.locationSpaceID)
         }
     }
 

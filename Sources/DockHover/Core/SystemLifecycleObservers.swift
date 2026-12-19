@@ -1,0 +1,36 @@
+import AppKit
+import Foundation
+
+/// 集中注册预览与切换器共用的系统生命周期通知。
+/// 只负责注册，具体响应由 target 的 selector 提供。
+/// 锁屏通知用于及时停掉观察与浮层；不读取锁屏上的窗口内容。
+enum SystemLifecycleObservers {
+    @MainActor
+    static func register(target: AnyObject, willSleep: Selector, didWake: Selector,
+                         screenChanged: Selector? = nil, menuOpened: Selector? = nil) {
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification,
+                     NSWorkspace.screensDidSleepNotification,
+                     NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(target, selector: willSleep, name: name, object: nil)
+        }
+        for name in [NSWorkspace.didWakeNotification,
+                     NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
+            workspace.addObserver(target, selector: didWake, name: name, object: nil)
+        }
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(target, selector: willSleep,
+                                name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
+        distributed.addObserver(target, selector: didWake,
+                                name: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil)
+        if let screenChanged {
+            NotificationCenter.default.addObserver(target, selector: screenChanged,
+                                                   name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        }
+        if let menuOpened {
+            NotificationCenter.default.addObserver(target, selector: menuOpened,
+                                                   name: NSMenu.didBeginTrackingNotification, object: nil)
+        }
+    }
+}

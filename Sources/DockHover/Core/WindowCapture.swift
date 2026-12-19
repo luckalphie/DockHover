@@ -59,6 +59,25 @@ struct Thumbnail {
     let state: ThumbnailState
 }
 
+/// 切换器窗口范围：默认只含当前显示器当前桌面，可由两个开关放开其他显示器/桌面。
+struct DesktopWindowFilter {
+    let allowed: Set<CGWindowID>
+    let known: Set<CGWindowID>
+    /// 当前显示器当前桌面上的窗口，用于激活时判断是否需要跨 Space 路径。
+    let current: Set<CGWindowID>
+
+    /// 已知不在允许范围内的窗口被排除；空间信息未知的窗口保留。
+    func includes(_ windowNumber: CGWindowID?) -> Bool {
+        guard let windowNumber, known.contains(windowNumber) else { return true }
+        return allowed.contains(windowNumber)
+    }
+
+    func isOnCurrentDesktop(_ windowNumber: CGWindowID?) -> Bool {
+        guard let windowNumber, known.contains(windowNumber) else { return true }
+        return current.contains(windowNumber)
+    }
+}
+
 @MainActor
 final class WindowCapture {
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Capture")
@@ -88,6 +107,12 @@ final class WindowCapture {
 
     /// 枚举所有显示器与桌面中的窗口，并按 Dock 所在显示器计算位置标签。
     func loadSpaceWindowDescriptors(for pid: pid_t, targetDisplayID: String?) -> [WindowDescriptor] {
+        allSpaceWindowDescriptors(targetDisplayID: targetDisplayID, pid: pid)
+    }
+
+    /// 所有应用的已呈现窗口；`pid` 为 nil 时不按进程过滤，供切换器补齐 AX 看不到的其他桌面窗口。
+    /// 复用与预览完全一致的 SkyLight 成员关系和 presented 判定，筛选规则不变。
+    func allSpaceWindowDescriptors(targetDisplayID: String?, pid: pid_t? = nil) -> [WindowDescriptor] {
         let memberships = allSpaceWindowMemberships()
         let targets = locationTargets(from: memberships, targetDisplayID: targetDisplayID)
         let windowIDs = Array(presentedWindowIDs(Array(memberships.keys)))
@@ -101,7 +126,9 @@ final class WindowCapture {
         }()
 
         return descriptions.compactMap { item in
-            guard (item[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid,
+            let ownerPID = (item[kCGWindowOwnerPID] as? NSNumber)?.int32Value
+            if let pid, ownerPID != pid { return nil }
+            guard ownerPID != nil,
                   (item[kCGWindowLayer] as? NSNumber)?.intValue == 0,
                   let number = item[kCGWindowNumber] as? NSNumber,
                   let bounds = item[kCGWindowBounds] as? NSDictionary,
@@ -111,12 +138,38 @@ final class WindowCapture {
             return WindowDescriptor(id: Int(windowID),
                                     title: item[kCGWindowName] as? String ?? "",
                                     frame: frame,
+                                    windowNumber: windowID,
+                                    ownerPID: ownerPID,
                                     isOnScreen: item[kCGWindowIsOnscreen] as? Bool ?? false,
                                     isSignificant: frame.width >= 60 && frame.height >= 40,
                                     locationLabel: target?.label,
                                     locationDisplayID: target?.displayID,
                                     locationSpaceID: target?.spaceID)
         }
+    }
+
+    /// 切换器窗口范围：当前显示器当前桌面，可由 showsOtherDisplays / showsOtherDesktops 放开；
+    /// 空间信息不可用时返回 nil（调用方不做范围过滤）。
+    func desktopFilter(for displayID: String?, showsOtherDisplays: Bool, showsOtherDesktops: Bool) -> DesktopWindowFilter? {
+        let memberships = allSpaceWindowMemberships()
+        guard !memberships.isEmpty else { return nil }
+        let hasTarget = !(displayID ?? "").isEmpty
+        var allowed = Set<CGWindowID>()
+        var current = Set<CGWindowID>()
+        for (windowID, locations) in memberships {
+            if locations.contains(where: {
+                WindowFilter.matchesSwitcherScope(displayID: $0.displayID, isCurrentDesktop: $0.isCurrentDesktop,
+                                                  targetDisplayID: displayID,
+                                                  showsOtherDisplays: showsOtherDisplays,
+                                                  showsOtherDesktops: showsOtherDesktops)
+            }) {
+                allowed.insert(windowID)
+            }
+            if locations.contains(where: { $0.isCurrentDesktop && (!hasTarget || $0.displayID == displayID) }) {
+                current.insert(windowID)
+            }
+        }
+        return DesktopWindowFilter(allowed: allowed, known: Set(memberships.keys), current: current)
     }
 
     /// 过滤只有系统残留记录、窗口状态未 ordered-in 且未最小化的幽灵窗口。

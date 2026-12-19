@@ -66,11 +66,18 @@ struct WindowDescriptor: Equatable {
     let title: String
     let frame: CGRect
     var windowNumber: CGWindowID? = nil
+    var ownerPID: pid_t? = nil
     var isOnScreen: Bool = true
     var isSignificant: Bool = true
     var locationLabel: String? = nil
     var locationDisplayID: String? = nil
     var locationSpaceID: UInt64? = nil
+
+    /// 切换器补齐窗口时使用的几何准入，与 WindowAdmission.isStandardWindow 的尺寸门槛一致。
+    static func minimalFrame(_ frame: CGRect) -> CGRect? {
+        guard !frame.isEmpty, frame.width > 80, frame.height > 50 else { return nil }
+        return frame
+    }
 }
 
 enum WindowMatching {
