@@ -2,37 +2,49 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-/// 与 WindowSwitcher v1.1.0 一致：当前焦点窗口处于全屏（含远程桌面全屏）时
-/// 把 Command+Tab 交还给系统，避免吞掉系统的全屏切换。
+/// 当前焦点窗口处于全屏（含远程桌面伪全屏）时把 Command+Tab 交还给系统，
+/// 让按键透传给远端系统，而不是被切换器吞掉。原生全屏以 AXFullScreen 为准；
+/// 远程桌面客户端的伪全屏常明确报告 false 或不提供该属性，因此仍用几何兜底。
 enum ScreenSharingGuard {
+    /// 纯判断逻辑，便于单测。
+    /// - fullScreenFlag: AXFullScreen 的值；nil 表示应用未提供该属性。
+    /// - frame: 焦点窗口的 AX frame。
+    /// - displayBounds: 焦点窗口所在显示器的 bounds。
+    static func isFullscreen(fullScreenFlag: NSNumber?, frame: CGRect?, displayBounds: CGRect?) -> Bool {
+        if let flag = fullScreenFlag, flag.boolValue { return true }
+        // 远程桌面客户端的伪全屏常明确报 false 或不提供该属性，必须继续用几何兜底，
+        // 否则 Cmd+Tab 会被切换器吞掉而无法透传给远端系统。
+        guard let frame = frame, let displayBounds = displayBounds else { return false }
+        let tolerance: CGFloat = 8
+        return abs(frame.minX - displayBounds.minX) <= tolerance &&
+            abs(frame.minY - displayBounds.minY) <= tolerance &&
+            abs(frame.width - displayBounds.width) <= tolerance &&
+            abs(frame.height - displayBounds.height) <= tolerance
+    }
+
     static func isFullscreen() -> Bool {
         guard let app = NSWorkspace.shared.frontmostApplication else { return false }
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(axApp, 0.05)
+        AXUIElementSetMessagingTimeout(axApp, 0.1)
         guard let value = AccessibilityService.value(axApp, kAXFocusedWindowAttribute as CFString),
               CFGetTypeID(value) == AXUIElementGetTypeID() else { return false }
         let window = value as! AXUIElement
-        AXUIElementSetMessagingTimeout(window, 0.05)
-        if let flag = AccessibilityService.value(window, "AXFullScreen" as CFString) as? NSNumber,
-           flag.boolValue {
-            return true
-        }
-        guard let display = currentDisplayBounds(), let frame = AccessibilityService.frame(window) else { return false }
-        let tolerance: CGFloat = 8
-        return abs(frame.minX - display.minX) <= tolerance &&
-            abs(frame.minY - display.minY) <= tolerance &&
-            abs(frame.width - display.width) <= tolerance &&
-            abs(frame.height - display.height) <= tolerance
+        AXUIElementSetMessagingTimeout(window, 0.1)
+        let flag = AccessibilityService.value(window, "AXFullScreen" as CFString) as? NSNumber
+        let frame = AccessibilityService.frame(window)
+        let bounds = frame.flatMap { displayBounds(containing: $0) }
+        return isFullscreen(fullScreenFlag: flag, frame: frame, displayBounds: bounds)
     }
 
-    static func currentDisplayBounds() -> CGRect? {
-        let mouse = CGEvent(source: nil)?.location ?? .zero
+    /// 按窗口中心点找所在显示器，而不是鼠标位置：双屏下焦点窗口与鼠标可能不在同一屏。
+    private static func displayBounds(containing frame: CGRect) -> CGRect? {
+        let center = CGPoint(x: frame.midX, y: frame.midY)
         var count: UInt32 = 0
         var displays = [CGDirectDisplayID](repeating: 0, count: 16)
         guard CGGetActiveDisplayList(UInt32(displays.count), &displays, &count) == .success else { return nil }
         for display in displays.prefix(Int(count)) {
             let bounds = CGDisplayBounds(display)
-            if bounds.contains(mouse) { return bounds }
+            if bounds.contains(center) { return bounds }
         }
         return CGDisplayBounds(CGMainDisplayID())
     }
