@@ -371,7 +371,6 @@ final class SwitcherController {
             screenSharingBypass = true
             return false
         }
-        if ScreenSharingGuard.isSecureInputEnabled { return false }
         let reverse = flags.contains(.maskShift)
         switch state.handle(.tabDown(reverse: reverse)) {
         case .beginSession:
