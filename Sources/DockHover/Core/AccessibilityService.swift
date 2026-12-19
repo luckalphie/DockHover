@@ -2,6 +2,23 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Darwin
+import os
+
+/// 记录空标题 / undefined 标题窗口的出现情况（同窗口只记一次），便于后续决定如何处理。
+private enum WindowTitleLog {
+    static let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "WindowAdmission")
+    private static let lock = NSLock()
+    private static var logged = Set<String>()
+
+    static func record(pid: pid_t, number: CGWindowID?, frame: CGRect, reason: String) {
+        let key = "\(pid)-\(number ?? 0)-\(reason)"
+        lock.lock()
+        let first = logged.insert(key).inserted
+        lock.unlock()
+        guard first else { return }
+        logger.notice("window title fallback pid=\(pid, privacy: .public) number=\(number ?? 0, privacy: .public) reason=\(reason, privacy: .public) size=\(Int(frame.width), privacy: .public)x\(Int(frame.height), privacy: .public)")
+    }
+}
 
 @_silgen_name("_AXUIElementGetWindow")
 private func axWindowNumber(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
@@ -229,9 +246,21 @@ struct AccessibleWindow: Identifiable, @unchecked Sendable {
     var locationLabel: String? = nil
     var locationDisplayID: String? = nil
     var locationSpaceID: UInt64? = nil
+    /// 所属进程；AX 侧由调用方按应用填写，SkyLight 补窗从描述带入，切换器据此关联应用。
+    var ownerPID: pid_t? = nil
 }
 
 enum WindowAdmission {
+    /// 通过准入的窗口属性。预览与切换器都只使用 `admit(_:)` 的结果，筛选规则完全一致。
+    struct AdmittedWindow {
+        let title: String
+        let frame: CGRect
+        let windowNumber: CGWindowID?
+        let isMinimized: Bool
+        let canClose: Bool
+        let canMinimize: Bool
+    }
+
     /// 与 WindowSwitcher 一致，排除模态框和未正确标记的默认操作对话框。
     static func isStandardWindow(subrole: String, isModal: Bool, hasDefaultButton: Bool,
                                  hasFullScreenButton: Bool, frame: CGRect) -> Bool {
@@ -255,6 +284,29 @@ enum WindowAdmission {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.lowercased() == "undefined" ? nil : trimmed
     }
+
+    /// 预览与切换器共用的窗口准入：标准窗口 + 有效标题，并一次性读出后续需要的属性。
+    static func admit(_ element: AXUIElement) -> AdmittedWindow? {
+        guard let frame = standardFrame(of: element) else { return nil }
+        let rawTitle = AccessibilityService.string(element, kAXTitleAttribute as CFString)
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed.lowercased() == "undefined" {
+            var pid: pid_t = 0
+            AXUIElementGetPid(element, &pid)
+            WindowTitleLog.record(pid: pid, number: AccessibilityService.windowNumber(element),
+                                  frame: frame, reason: trimmed.isEmpty ? "empty" : "undefined")
+        }
+        guard let title = windowTitle(rawTitle) else { return nil }
+        var settable = DarwinBoolean(false)
+        let canMinimize = AXUIElementIsAttributeSettable(element, kAXMinimizedAttribute as CFString, &settable) == .success && settable.boolValue
+        let minimized = AccessibilityService.value(element, kAXMinimizedAttribute as CFString) as? Bool ?? false
+        return AdmittedWindow(
+            title: title, frame: frame, windowNumber: AccessibilityService.windowNumber(element),
+            isMinimized: minimized,
+            canClose: AccessibilityService.value(element, kAXCloseButtonAttribute as CFString) != nil,
+            canMinimize: canMinimize
+        )
+    }
 }
 
 enum WindowActionError: LocalizedError {
@@ -270,6 +322,7 @@ enum WindowActionError: LocalizedError {
 
 actor WindowCatalog {
     private var verifiedWindows: [pid_t: [CGWindowID: AccessibleWindow]] = [:]
+    private let actionLogger = Logger(subsystem: "com.luckalphie.dockhover", category: "WindowAction")
 
     func groupedWindows(_ windows: [AccessibleWindow], for application: NSRunningApplication,
                         locations: [WindowDescriptor]) -> [AccessibleWindow] {
@@ -320,12 +373,9 @@ actor WindowCatalog {
     }
 
     func windows(for application: NSRunningApplication, previous: [AccessibleWindow]) -> [AccessibleWindow] {
-        let app = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.15)
-        var result: CFTypeRef?
-        let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &result)
-        guard error == .success || error == .noValue else {
-            // AX 超时期间只保留 WindowServer 仍能确认属于该进程的窗口。
+        // AX 读取与准入走共用原语；这里只保留本端特有的 id 稳定与超时兜底。
+        guard case .read(let discovered) = WindowDiscovery.enumerateAX(pid: application.processIdentifier) else {
+            // AX 超时或无权限期间只保留 WindowServer 仍能确认属于该进程的窗口。
             return previous.filter { window in
                 guard window.element != nil, let number = window.windowNumber else { return false }
                 var rawNumber = UnsafeRawPointer(bitPattern: UInt(number))
@@ -334,22 +384,16 @@ actor WindowCatalog {
                 return descriptions?.contains { ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier } == true
             }
         }
-        let elements = result as? [AXUIElement] ?? []
         var windows = [AccessibleWindow]()
-        for element in elements.prefix(100) {
-            AXUIElementSetMessagingTimeout(element, 0.15)
-            let number = AccessibilityService.windowNumber(element)
-            let minimized = AccessibilityService.value(element, kAXMinimizedAttribute as CFString) as? Bool ?? false
-            // 某些 SWT 对话框报告为标准窗口，默认按钮和全屏按钮可用于识别。
-            guard let frame = WindowAdmission.standardFrame(of: element) else {
-                if let number { verifiedWindows[application.processIdentifier]?[number] = nil }
+        for read in discovered {
+            guard let admitted = read.admitted else {
+                if let number = AccessibilityService.windowNumber(read.element) {
+                    verifiedWindows[application.processIdentifier]?[number] = nil
+                }
                 continue
             }
-            guard let title = WindowAdmission.windowTitle(AccessibilityService.string(element, kAXTitleAttribute as CFString)) else {
-                if let number { verifiedWindows[application.processIdentifier]?[number] = nil }
-                continue
-            }
-            windows.append(recordWindow(element, number: number, title: title, frame: frame, minimized: minimized,
+            windows.append(recordWindow(read.element, number: admitted.windowNumber, title: admitted.title,
+                                        frame: admitted.frame, minimized: admitted.isMinimized,
                                         pid: application.processIdentifier, previous: previous))
         }
         return Self.orderedByCreation(windows)
@@ -405,6 +449,26 @@ actor WindowCatalog {
         }
     }
 
+    /// 为跨桌面补窗恢复真实 AX element。缓存只覆盖此前被 AX 枚举过的窗口——
+    /// 若该窗口曾在当前桌面出现（或被预览确认过），element 仍在，激活即可走 AXRaise 路径，
+    /// 与预览行为一致；未命中则原样返回，由 focus 的 activate 兜底处理。
+    func restoreElement(for window: AccessibleWindow, pid: pid_t) -> AccessibleWindow {
+        guard window.element == nil, let number = window.windowNumber,
+              let cached = verifiedWindows[pid]?[number], let element = cached.element,
+              AccessibilityService.windowNumber(element) == number,
+              let frame = WindowAdmission.standardFrame(of: element),
+              let title = WindowAdmission.windowTitle(AccessibilityService.string(element, kAXTitleAttribute as CFString)) else {
+            return window
+        }
+        var restored = recordWindow(element, number: number, title: title, frame: frame,
+                                    minimized: cached.isMinimized, pid: pid, previous: [window])
+        restored.isOnCurrentDesktop = window.isOnCurrentDesktop
+        restored.locationLabel = window.locationLabel
+        restored.locationDisplayID = window.locationDisplayID
+        restored.locationSpaceID = window.locationSpaceID
+        return restored
+    }
+
     func forgetApplication(_ pid: pid_t) {
         verifiedWindows[pid] = nil
     }
@@ -437,11 +501,17 @@ actor WindowCatalog {
             if dockHoverProcessSerialNumber(for: application.processIdentifier, &processSerialNumber) == noErr,
                setFrontProcessWindow(&processSerialNumber, windowNumber, 0x200) == .success {
                 makeKeyWindow(&processSerialNumber, windowID: windowNumber)
+                var usedAXRaise = false
                 if let element = window.element {
-                    _ = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+                    usedAXRaise = AXUIElementPerformAction(element, kAXRaiseAction as CFString) == .success
                     _ = AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
                     _ = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                } else {
+                    // 跨桌面补窗没有 AX element，窗口级私有 API 只提交请求、不保证把应用带到前台。
+                    // 显式激活目标应用（含其全部窗口），补上预览路径里 AXRaise 所起的激活作用。
+                    _ = application.activate(options: [.activateAllWindows])
                 }
+                actionLogger.notice("cross-desktop focus pid=\(application.processIdentifier, privacy: .public) wid=\(windowNumber, privacy: .public) path=\(usedAXRaise ? "axraise" : "activate-fallback", privacy: .public)")
                 return
             }
         }

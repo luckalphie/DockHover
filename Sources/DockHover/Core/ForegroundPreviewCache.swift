@@ -1,17 +1,12 @@
 import AppKit
 import ScreenCaptureKit
 
-/// 在内存中保留窗口画面，供台前调度隐藏窗口复用。
+/// 跟踪前台窗口并定时截图写入共享缩略图存储，供台前调度隐藏窗口和切换器复用。
 @MainActor
 final class ForegroundPreviewCache {
     private struct Key: Hashable {
         let pid: pid_t
         let windowID: CGWindowID
-    }
-
-    private struct Entry {
-        let image: CGImage
-        let capturedAt: TimeInterval
     }
 
     private struct Focus: Equatable {
@@ -21,7 +16,8 @@ final class ForegroundPreviewCache {
 
     private let catalog: WindowCatalog
     private let capture = WindowCapture()
-    private var entries = [Key: Entry]()
+    /// 与切换器共用的缩略图存储，淘汰与清理逻辑统一在 ThumbnailStore。
+    let thumbnailStore: ThumbnailStore
     private var focus: Focus?
     private var observationTask: Task<Void, Never>?
     private var captureTask: Task<Void, Never>?
@@ -33,21 +29,20 @@ final class ForegroundPreviewCache {
     private var lastCaptureAttemptAt: TimeInterval = 0
     private var nextCleanupAt: TimeInterval = 0
     private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-    private let maxEntries = 30
-    private let maxBytes = 40 * 1024 * 1024
 
-    init(catalog: WindowCatalog) {
+    init(catalog: WindowCatalog, store: ThumbnailStore? = nil) {
         self.catalog = catalog
+        self.thumbnailStore = store ?? ThumbnailStore()
         memoryPressure.setEventHandler { [weak self] in
             Task { @MainActor in self?.clear() }
         }
         memoryPressure.resume()
     }
 
+    /// 只控制是否观察前台窗口；不清空共享存储，避免关闭预览时连带清掉切换器缓存。
     func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }
         self.enabled = enabled
-        if !enabled { clear() }
     }
 
     func suspendObservation() {
@@ -65,7 +60,7 @@ final class ForegroundPreviewCache {
         fallbackFocus = nil
         lastCaptureAttemptAt = 0
         nextCleanupAt = 0
-        entries.removeAll()
+        thumbnailStore.removeAll()
     }
 
     /// 定期读取 AX 焦点，仅在窗口或尺寸变化并稳定后截图一次。
@@ -73,7 +68,7 @@ final class ForegroundPreviewCache {
         guard observationTask == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if enabled, now >= nextCleanupAt {
-            removeClosedWindows()
+            thumbnailStore.removeClosedWindows()
             nextCleanupAt = now + 15
         }
         guard enabled, let app = NSWorkspace.shared.frontmostApplication,
@@ -142,22 +137,20 @@ final class ForegroundPreviewCache {
             guard !Task.isCancelled, enabled, generation == currentGeneration, focus == next,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
                   case .straight(let straight) = result else { return }
-            entries[next.key] = Entry(image: straight, capturedAt: ProcessInfo.processInfo.systemUptime)
-            prune()
+            thumbnailStore.store(image: straight, key: .windowNumber(next.key.windowID), pid: next.key.pid)
         } catch {
             // 窗口切换和关闭期间截图可能失败，保留已有画面。
         }
     }
 
     func thumbnail(pid: pid_t, windowID: CGWindowID) -> Thumbnail? {
-        guard enabled, let entry = entries[Key(pid: pid, windowID: windowID)] else { return nil }
-        return Thumbnail(image: entry.image, state: .cached)
+        guard enabled else { return nil }
+        return thumbnailStore.thumbnail(for: .windowNumber(windowID), pid: pid)
     }
 
     func store(_ thumbnail: Thumbnail, pid: pid_t, windowID: CGWindowID) {
-        guard enabled, let image = thumbnail.image, thumbnail.state == .ready else { return }
-        entries[Key(pid: pid, windowID: windowID)] = Entry(image: image, capturedAt: ProcessInfo.processInfo.systemUptime)
-        prune()
+        guard enabled else { return }
+        thumbnailStore.store(thumbnail, key: .windowNumber(windowID), pid: pid)
     }
 
     private func cancelPending() {
@@ -166,35 +159,10 @@ final class ForegroundPreviewCache {
     }
 
     func removeWindows(for pid: pid_t) {
-        entries = entries.filter { $0.key.pid != pid }
+        thumbnailStore.removeWindows(for: pid)
         if focus?.key.pid == pid {
             cancelPending()
             focus = nil
-        }
-    }
-
-    /// 按窗口号和所属进程清理已关闭的窗口，避免窗口号复用时显示旧画面。
-    private func removeClosedWindows() {
-        guard !entries.isEmpty else { return }
-        let ids = entries.keys.map { UnsafeRawPointer(bitPattern: UInt($0.windowID)) }
-        let array = ids.withUnsafeBufferPointer {
-            CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
-        }
-        guard let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]] else { return }
-        let live = Set(descriptions.compactMap { item -> Key? in
-            guard let number = item[kCGWindowNumber] as? NSNumber,
-                  let owner = item[kCGWindowOwnerPID] as? NSNumber else { return nil }
-            return Key(pid: owner.int32Value, windowID: number.uint32Value)
-        })
-        entries = entries.filter { live.contains($0.key) }
-    }
-
-    private func prune() {
-        var bytes = entries.values.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height }
-        for (key, entry) in entries.sorted(by: { $0.value.capturedAt < $1.value.capturedAt }) {
-            guard entries.count > maxEntries || bytes > maxBytes else { break }
-            bytes -= entry.image.bytesPerRow * entry.image.height
-            entries.removeValue(forKey: key)
         }
     }
 }
