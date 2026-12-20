@@ -27,6 +27,44 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 - Check for updates from the menu bar. Sparkle downloads, verifies, and installs signed releases.
 - The preview UI can be opened without permissions. With Accessibility access alone, window titles can still be used to switch windows.
 
+## Feature guide
+
+### Window preview
+
+![Window preview](docs/images/preview-hero-en.jpg)
+
+Hover a running Dock icon to see every window as a titled, aspect-fit thumbnail. Click a thumbnail to focus that exact window, or use the controls revealed on hover to close, minimize, or restore it without quitting the app. Cards follow a Windows 11 style horizontal layout with up to six windows per page. The preview includes windows from the current desktop, other desktops, and other displays, with non-current locations shown on muted, labeled cards. The interface opens without permissions; with Accessibility access alone, window titles can still be used to switch.
+
+### Command+Tab switcher
+
+![Command+Tab switcher](docs/images/switcher-en.jpg)
+
+Hold Command and press Tab to cycle eligible windows in recent-use order; add Shift to reverse, release Command to switch, or press Escape to cancel. The switcher defaults to a compact text list, while thumbnail mode loads only the visible page. The first Tab fixes the pointer's display and the ordering for that session; closed windows drop out and new windows join the next session. Other displays and other desktops are opt-in. See [secure input limitations](#secure-input-and-switcher-limitations) for cases where the system switcher may take over.
+
+### Desktop indicator
+
+![Desktop indicator](docs/images/indicator-en.jpg)
+
+The optional menu bar indicator follows the pointer's display and keeps the last desktop number while an app is full screen. Selecting a desktop first activates a window on it to request a native animated switch; empty desktops or unconfirmed switches fall back to direct switching. Full-screen apps do not consume a desktop number.
+
+### Clipboard history
+
+![Clipboard history](docs/images/clipboard-en.jpg)
+
+A separate menu bar icon records recently copied plain text (up to 100 items, stored locally). Search the list, hover Favorites to open a secondary list, right-click to favorite or delete (with a five-second undo), and use ⌘F / ⌘⌫ on the selection. Hover a long item to read its full text. Settings control the maximum length per item and ignored apps; passwords and concealed pasteboard content are skipped automatically. Click any item to copy it back.
+
+### Launcher
+
+![Launcher](docs/images/launcher-en.jpg)
+
+The bundled DockHover Launcher helper app adds a Dock icon you can keep and drag anywhere. Clicking it opens a full-screen app grid built on a non-activating panel with all-stage compatibility for Stage Manager. Search, folders, and drag-and-drop arrangement are supported. Grid scope, shortcut, refresh, default arrangement, and hidden apps are configured in the Launcher settings tab.
+
+### Menu bar
+
+![Menu bar](docs/images/menubar-en.jpg)
+
+One menu toggles each feature, opens the launcher, shows settings, checks for signed updates via Sparkle, and offers About, pause/resume, and quit. DockHover itself has no Dock icon; the menu bar is the entry point.
+
 ## Build
 
 Run `sh scripts/build-app.sh` in the project directory to create `dist/DockHover.app`. The script builds an arm64 binary with the currently selected Xcode toolchain and does not change the SDK.
