@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] enabled in
                 Task { @MainActor in self?.launcher?.setEnabled(enabled) }
             }
-        if !permissions.accessibility { settingsSelection.showPermissions() }
+        if !permissions.accessibility { settingsSelection.show(.permissions) }
         if !permissions.accessibility || !UserDefaults.standard.bool(forKey: "hasOpenedSettings") { showSettings() }
         if CommandLine.arguments.contains("--open-settings") { showLauncherSettings() }
     }
@@ -279,7 +279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.title = DockHoverLanguage.text("DockHover Settings")
             window.identifier = NSUserInterfaceItemIdentifier("DockHoverSettings")
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, selection: settingsSelection, clipboard: clipboard, launcher: launcher, showDemo: { [weak self] in self?.showDemo() }))
+            let context = SettingsContext(preferences: preferences, permissions: permissions, selection: settingsSelection, clipboard: clipboard, launcher: launcher, showDemo: { [weak self] in self?.showDemo() })
+            window.contentView = NSHostingView(rootView: SettingsView(context: context))
             window.center()
             settingsWindow = window
         }
@@ -289,12 +290,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showAbout() {
-        settingsSelection.showAbout()
+        settingsSelection.show(.about)
         showSettings()
     }
 
     private func showLauncherSettings() {
-        settingsSelection.showLauncher()
+        settingsSelection.show(.launcher)
         showSettings()
     }
 

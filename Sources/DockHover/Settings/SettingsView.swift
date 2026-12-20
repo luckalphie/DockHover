@@ -2,71 +2,70 @@ import AppKit
 import Combine
 import SwiftUI
 
-enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, preview, switcher, indicator, clipboard, launcher, permissions, about
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .general: return DockHoverLanguage.text("General")
-        case .preview: return DockHoverLanguage.text("Window preview")
-        case .switcher: return DockHoverLanguage.text("Window switcher")
-        case .indicator: return DockHoverLanguage.text("Desktop indicator")
-        case .clipboard: return DockHoverLanguage.text("Clipboard history")
-        case .launcher: return DockHoverLanguage.text("Launcher")
-        case .permissions: return DockHoverLanguage.text("Permissions")
-        case .about: return DockHoverLanguage.text("About")
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .general: return DockHoverLanguage.text("Appearance and language.")
-        case .preview: return DockHoverLanguage.text("Hover a Dock icon to preview its windows.")
-        case .switcher: return DockHoverLanguage.text("Switch between all windows with Command+Tab.")
-        case .indicator: return DockHoverLanguage.text("Show the current desktop number in the menu bar.")
-        case .clipboard: return DockHoverLanguage.text("Browse and search copied text from the menu bar.")
-        case .launcher: return DockHoverLanguage.text("Full-screen app grid with search, folders and drag-and-drop arrangement.")
-        case .permissions: return DockHoverLanguage.text("Manage system access and startup options.")
-        case .about: return DockHoverLanguage.text("About this app and updates.")
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .general: return "gearshape"
-        case .preview: return "macwindow.on.rectangle"
-        case .switcher: return "rectangle.on.rectangle"
-        case .indicator: return "number"
-        case .clipboard: return "list.clipboard"
-        case .launcher: return "square.grid.3x3"
-        case .permissions: return "hand.raised"
-        case .about: return "info.circle"
-        }
-    }
-}
-
-final class SettingsSelection: ObservableObject {
-    @Published fileprivate(set) var section: SettingsSection = .preview
-
-    func showPermissions() { section = .permissions }
-    func showAbout() { section = .about }
-    func showLauncher() { section = .launcher }
-}
-
 struct SettingsView: View {
-    @ObservedObject var preferences: AppPreferences
-    @ObservedObject var permissions: PermissionStore
-    @ObservedObject var selection: SettingsSelection
-    @ObservedObject var clipboard: ClipboardController
-    @ObservedObject var launcher: LauncherController
-    @State private var languageVersion = 0
-    var showDemo: () -> Void
+    /// 所有设置页的元数据唯一来源；新增功能时只需在此追加一条。
+    static let tabs: [SettingsTab] = [
+        SettingsTab(section: .preview, group: .features,
+                    titleKey: "Window preview",
+                    subtitleKey: "Hover a Dock icon to preview its windows.",
+                    symbol: "macwindow.on.rectangle",
+                    isEnabled: \.previewEnabled),
+        SettingsTab(section: .switcher, group: .features,
+                    titleKey: "Window switcher",
+                    subtitleKey: "Switch between all windows with Command+Tab.",
+                    symbol: "rectangle.on.rectangle",
+                    isEnabled: \.switcherEnabled),
+        SettingsTab(section: .indicator, group: .features,
+                    titleKey: "Desktop indicator",
+                    subtitleKey: "Show the current desktop number in the menu bar.",
+                    symbol: "number",
+                    isEnabled: \.desktopIndicatorEnabled),
+        SettingsTab(section: .clipboard, group: .features,
+                    titleKey: "Clipboard history",
+                    subtitleKey: "Browse and search copied text from the menu bar.",
+                    symbol: "list.clipboard",
+                    isEnabled: \.clipboardHistoryEnabled),
+        SettingsTab(section: .launcher, group: .features,
+                    titleKey: "Launcher",
+                    subtitleKey: "Full-screen app grid with search, folders and drag-and-drop arrangement.",
+                    symbol: "square.grid.3x3",
+                    isEnabled: \.launcherEnabled),
+        SettingsTab(section: .general, group: .other,
+                    titleKey: "General",
+                    subtitleKey: "Appearance and language.",
+                    symbol: "gearshape",
+                    isEnabled: nil),
+        SettingsTab(section: .permissions, group: .other,
+                    titleKey: "Permissions",
+                    subtitleKey: "Manage system access and startup options.",
+                    symbol: "hand.raised",
+                    isEnabled: nil),
+        SettingsTab(section: .about, group: .other,
+                    titleKey: "About",
+                    subtitleKey: "About this app and updates.",
+                    symbol: "info.circle",
+                    isEnabled: nil),
+    ]
 
-    private var section: SettingsSection {
-        get { selection.section }
-        nonmutating set { selection.section = newValue }
+    private let context: SettingsContext
+    @ObservedObject private var preferences: AppPreferences
+    @ObservedObject private var permissions: PermissionStore
+    @ObservedObject private var selection: SettingsSelection
+    @State private var languageVersion = 0
+
+    init(context: SettingsContext) {
+        self.context = context
+        _preferences = ObservedObject(wrappedValue: context.preferences)
+        _permissions = ObservedObject(wrappedValue: context.permissions)
+        _selection = ObservedObject(wrappedValue: context.selection)
+    }
+
+    private var section: SettingsSection { selection.section }
+    private var currentTab: SettingsTab {
+        Self.tabs.first { $0.section == section } ?? Self.tabs[0]
+    }
+    private var anyFeatureEnabled: Bool {
+        Self.tabs.contains { $0.enabled(in: preferences) == true }
     }
 
     var body: some View {
@@ -101,37 +100,38 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 20)
 
-            sidebarGroup(title: "Features", items: [.preview, .switcher, .indicator, .clipboard, .launcher])
-            sidebarGroup(title: "Other", items: [.general, .permissions, .about])
+            ForEach(SettingsGroup.allCases) { group in
+                sidebarGroup(group)
+            }
 
             Spacer(minLength: 12)
             sidebarStatus
         }
     }
 
-    private func sidebarGroup(title: String, items: [SettingsSection]) -> some View {
+    private func sidebarGroup(_ group: SettingsGroup) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(DockHoverLanguage.text(title))
+            Text(DockHoverLanguage.text(group.titleKey))
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.tertiary)
                 .padding(.horizontal, 10).padding(.bottom, 4)
-            ForEach(items) { item in
-                sidebarItem(item)
+            ForEach(Self.tabs.filter { $0.group == group }) { tab in
+                sidebarItem(tab)
             }
         }
         .padding(.horizontal, 10).padding(.bottom, 18)
     }
 
-    private func sidebarItem(_ item: SettingsSection) -> some View {
-        let selected = section == item
-        let featureState = featureEnabled(item)
-        return Button { section = item } label: {
+    private func sidebarItem(_ tab: SettingsTab) -> some View {
+        let selected = section == tab.section
+        let featureState = tab.enabled(in: preferences)
+        return Button { selection.show(tab.section) } label: {
             HStack(spacing: 9) {
-                Image(systemName: item.symbol)
+                Image(systemName: tab.symbol)
                     .font(.system(size: 13, weight: .medium))
                     .frame(width: 18)
                     .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                Text(item.title)
+                Text(tab.title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.82))
                 Spacer(minLength: 4)
@@ -148,18 +148,7 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(item.title)
-    }
-
-    private func featureEnabled(_ item: SettingsSection) -> Bool? {
-        switch item {
-        case .preview: return preferences.previewEnabled
-        case .switcher: return preferences.switcherEnabled
-        case .indicator: return preferences.desktopIndicatorEnabled
-        case .clipboard: return preferences.clipboardHistoryEnabled
-        case .launcher: return preferences.launcherEnabled
-        case .general, .permissions, .about: return nil
-        }
+        .accessibilityLabel(tab.title)
     }
 
     private var sidebarStatus: some View {
@@ -179,13 +168,13 @@ struct SettingsView: View {
     }
 
     private var statusColor: Color {
-        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled && !preferences.clipboardHistoryEnabled && !preferences.launcherEnabled { return .secondary }
+        if !anyFeatureEnabled { return .secondary }
         if (preferences.previewEnabled || preferences.switcherEnabled) && !permissions.accessibility { return .orange }
         return .green
     }
 
     private var statusText: String {
-        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled && !preferences.clipboardHistoryEnabled && !preferences.launcherEnabled {
+        if !anyFeatureEnabled {
             return DockHoverLanguage.text("All features are off")
         }
         if (preferences.previewEnabled || preferences.switcherEnabled) && !permissions.accessibility {
@@ -202,22 +191,22 @@ struct SettingsView: View {
     private var detail: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(section.title).font(.system(size: 22, weight: .semibold))
-                Text(section.subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(currentTab.title).font(.system(size: 22, weight: .semibold))
+                Text(currentTab.subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 26).padding(.top, 22).padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             Divider().opacity(0.6)
             Group {
                 switch section {
-                case .general: GeneralSettingsView(preferences: preferences)
-                case .preview: PreviewSettingsView(preferences: preferences)
-                case .switcher: SwitcherSettingsView(preferences: preferences, permissions: permissions)
-                case .indicator: IndicatorSettingsView(preferences: preferences)
-                case .clipboard: ClipboardSettingsView(preferences: preferences, clipboard: clipboard, options: clipboard.options)
-                case .launcher: LauncherSettingsView(preferences: preferences, launcher: launcher)
-                case .permissions: PermissionsSettingsView(preferences: preferences, permissions: permissions, showDemo: showDemo)
-                case .about: AboutSettingsView(showDemo: showDemo)
+                case .general: GeneralSettingsView(preferences: context.preferences)
+                case .preview: PreviewSettingsView(preferences: context.preferences)
+                case .switcher: SwitcherSettingsView(preferences: context.preferences, permissions: context.permissions)
+                case .indicator: IndicatorSettingsView(preferences: context.preferences)
+                case .clipboard: ClipboardSettingsView(preferences: context.preferences, clipboard: context.clipboard, options: context.clipboard.options)
+                case .launcher: LauncherSettingsView(preferences: context.preferences, launcher: context.launcher)
+                case .permissions: PermissionsSettingsView(preferences: context.preferences, permissions: context.permissions, showDemo: context.showDemo)
+                case .about: AboutSettingsView(showDemo: context.showDemo)
                 }
             }
             .id(languageVersion)
