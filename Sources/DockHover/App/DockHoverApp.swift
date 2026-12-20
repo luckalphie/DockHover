@@ -243,7 +243,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openLauncher() {
-        launcher?.openLauncher()
+        // 先让状态栏菜单结束跟踪，避免菜单关闭时的焦点回退把刚唤起的启动器当作失焦收起。
+        DispatchQueue.main.async { [weak self] in self?.launcher?.openLauncher() }
     }
 
     @objc private func togglePaused() {

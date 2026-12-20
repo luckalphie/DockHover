@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import LauncherShared
+import os
 
 /// DockHover 与独立启动器辅助 App 之间的桥接：启停、共享配置、命令与状态。
 @MainActor
@@ -24,6 +25,7 @@ final class LauncherController: ObservableObject {
     }
 
     private static let missingComponentMessage = "Launcher component is missing. Reinstall DockHover."
+    private static let logger = Logger(subsystem: LauncherShared.logSubsystem, category: "bridge")
 
     private let defaults: UserDefaults
     private var statusObserver: NSObjectProtocol?
@@ -89,11 +91,14 @@ final class LauncherController: ObservableObject {
         launchHelper(arguments: ["--background"], activates: false)
     }
 
-    /// 打开启动器：辅助 App 未运行时启动并显示；已运行时发送显示命令并激活。
+    /// 打开启动器：先写入共享打开请求兜底启动竞态，已运行时发送显示命令，未运行时前台拉起。
     func openLauncher() {
-        if !Self.runningHelperApplications().isEmpty {
+        LauncherShared.requestShow()
+        let running = !Self.runningHelperApplications().isEmpty
+        Self.logger.info("openLauncher requested, helperRunning=\(running, privacy: .public)")
+        if running {
             isRunning = true
-            postCommand("show")
+            postCommandAssumingRunning("show")
             return
         }
         launchHelper(arguments: [], activates: true)
@@ -163,8 +168,13 @@ final class LauncherController: ObservableObject {
             launchBackground()
             return
         }
+        postCommandAssumingRunning(command, identifier: identifier)
+    }
+
+    private func postCommandAssumingRunning(_ command: String, identifier: String? = nil) {
         var info: [String: String] = ["command": command]
         if let identifier { info["id"] = identifier }
+        Self.logger.info("post command=\(command, privacy: .public)")
         DistributedNotificationCenter.default().post(
             name: .init(LauncherShared.commandNotification), object: nil, userInfo: info
         )

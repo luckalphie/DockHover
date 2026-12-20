@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import LauncherShared
+import os
 
 @main
 @MainActor
@@ -56,6 +57,9 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
     private var isHiding = false
     private var animationSequence = 0
     private var trackingMenu = false
+    /// 展示后短时间忽略失焦收起，等待菜单关闭/系统激活交接稳定。
+    private var suppressResignHideUntil = Date.distantPast
+    private static let logger = Logger(subsystem: LauncherShared.logSubsystem, category: "launcher")
     private let openSettingsOnLaunch = CommandLine.arguments.contains("--open-settings")
     private var backgroundLaunch: Bool { openSettingsOnLaunch || CommandLine.arguments.contains("--background") }
 
@@ -103,8 +107,15 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
         }
         model.refreshApplications()
         model.writeStatus()
-        if openSettingsOnLaunch { openSettings() }
-        else if !backgroundLaunch { showLauncher() }
+        if openSettingsOnLaunch {
+            _ = LauncherShared.consumeShowRequest()
+            openSettings()
+        } else if LauncherShared.consumeShowRequest() {
+            Self.logger.info("consumed pending show request on launch")
+            showLauncher()
+        } else if !backgroundLaunch {
+            showLauncher()
+        }
     }
 
     private func configureWindow() {
@@ -143,10 +154,22 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
         isHiding = false
         guard positionWindow() else { return }
         model.prepareToShow()
-        // 从菜单栏命令或设置页唤起时主动激活，确保启动器窗口保持 key 而不是被 resignKey 逻辑收起。
-        NSApp.activate()
+        let sequence = animationSequence
+        suppressResignHideUntil = Date().addingTimeInterval(0.6)
+        // 从菜单栏命令或设置页唤起时强制激活；macOS 14+ 的协作式 activate() 在后台 IPC 场景可能被拒绝。
+        NSApp.activate(ignoringOtherApps: true)
         window.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
         window.makeKeyAndOrderFront(nil)
+        // 菜单关闭或系统焦点回退可能稍晚于本次调用；延迟复核并重新抢回焦点，避免窗口被立即隐藏。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.animationSequence == sequence, self.window.isVisible, !self.isHiding else { return }
+            if !NSApp.isActive || !self.window.isKeyWindow {
+                Self.logger.info("reasserting activation after show")
+                NSApp.activate(ignoringOtherApps: true)
+                self.window.makeKeyAndOrderFront(nil)
+            }
+        }
+        Self.logger.info("showLauncher activated, appActive=\(NSApp.isActive, privacy: .public)")
         NSAnimationContext.runAnimationGroup { context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.12 : 0.34
             window.animator().alphaValue = 1
@@ -175,6 +198,10 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.trackingMenu,
                   self.window.isVisible, !self.window.isKeyWindow, NSApp.keyWindow == nil else { return }
+            guard Date() >= self.suppressResignHideUntil else {
+                Self.logger.info("ignoring resign during show grace period")
+                return
+            }
             self.hideLauncher()
         }
     }
@@ -190,7 +217,10 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
 
     private func handleCommand(_ command: String?, identifier: String?) {
         switch command {
-        case "show": showLauncher()
+        case "show":
+            _ = LauncherShared.consumeShowRequest()
+            Self.logger.info("received show command")
+            showLauncher()
         case "refresh": model.refreshApplications()
         case "resetLayout": model.restoreDefaultOrganization()
         case "restoreHidden": if let identifier { model.restoreApplication(id: identifier) }

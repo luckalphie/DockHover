@@ -44,6 +44,35 @@ public enum LauncherShared {
         supportDirectory.appendingPathComponent("launcher-status.json")
     }
 
+    /// 系统统一日志 subsystem，便于用 log show / Console 过滤主程序与启动器生命周期。
+    public static let logSubsystem = "com.luckalphie.dockhover.launcher"
+    /// 打开启动器请求的临时文件；用于覆盖辅助 App 启动尚未注册通知监听时的竞态。
+    public static var showRequestURL: URL {
+        supportDirectory.appendingPathComponent("launcher-show-request")
+    }
+    private static let showRequestMaxAge: TimeInterval = 15
+
+    /// 写入一次打开请求（时间戳），在 post 通知前调用；辅助 App 启动完成后或收到通知时消费。
+    public static func requestShow(at url: URL = showRequestURL, now: Date = Date()) {
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try String(now.timeIntervalSince1970).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            // 写请求失败时仍可依赖 DistributedNotification；不阻断唤起流程。
+        }
+    }
+
+    /// 消费打开请求；超过有效期（例如上次启动失败遗留）视为无效并清理。
+    public static func consumeShowRequest(at url: URL = showRequestURL, now: Date = Date()) -> Bool {
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let contents = try? String(contentsOf: url, encoding: .utf8),
+              let timestamp = TimeInterval(contents.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return false
+        }
+        let age = now.timeIntervalSince1970 - timestamp
+        return age >= -1 && age <= showRequestMaxAge
+    }
+
     public static func sharedDefaults() -> UserDefaults {
         UserDefaults(suiteName: sharedDefaultsSuite) ?? .standard
     }

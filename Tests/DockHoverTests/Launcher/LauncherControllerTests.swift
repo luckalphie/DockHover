@@ -47,6 +47,19 @@ struct LauncherControllerTests {
         #expect(defaults.string(forKey: LauncherShared.languageKey) == "system")
     }
 
+    @Test("打开启动器请求可消费一次，过期请求会被丢弃")
+    func showRequest() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("DockHoverShowRequest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let now = Date(timeIntervalSince1970: 1000)
+        LauncherShared.requestShow(at: url, now: now)
+        #expect(LauncherShared.consumeShowRequest(at: url, now: now.addingTimeInterval(1)))
+        #expect(!LauncherShared.consumeShowRequest(at: url, now: now.addingTimeInterval(2)))
+        LauncherShared.requestShow(at: url, now: now)
+        #expect(!LauncherShared.consumeShowRequest(at: url, now: now.addingTimeInterval(60)))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
     @Test("非法存储值回退到默认配置")
     func invalidFallback() {
         let defaults = makeDefaults()
