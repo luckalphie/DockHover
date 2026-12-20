@@ -37,9 +37,14 @@ struct PreviewView: View {
         .buttonStyle(.plain)
         .padding(PreviewGeometry.inset)
         .frame(width: model.panelSize.width, height: model.panelSize.height)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.14)))
+        .background(.regularMaterial, in: panelShape)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: panelShape)
+        .overlay(panelShape.strokeBorder(.primary.opacity(0.14)))
         .disabled(model.isOperating)
+    }
+
+    private var panelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
     }
 }
 

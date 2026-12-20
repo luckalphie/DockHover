@@ -21,16 +21,27 @@ struct PreviewGeometryTests {
     func staysWithinScreen(edge: DockEdge) {
         let screen = CGRect(x: -1440, y: 120, width: 1440, height: 900)
         let anchor = CGRect(x: -1420, y: 130, width: 50, height: 50)
-        let result = PreviewGeometry.panelFrame(size: CGSize(width: 780, height: 290), anchor: anchor, edge: edge, screen: screen)
-        #expect(screen.contains(result))
+        let frame = PreviewGeometry.panelFrame(size: CGSize(width: 780, height: 290), anchor: anchor, edge: edge, screen: screen)
+        #expect(screen.contains(frame))
     }
 
     @Test("小屏幕限制面板尺寸")
     func oversizedPanel() {
         let screen = CGRect(x: 0, y: 0, width: 600, height: 400)
-        let result = PreviewGeometry.panelFrame(size: CGSize(width: 1000, height: 800), anchor: CGRect(x: 260, y: 0, width: 50, height: 50), edge: .bottom, screen: screen)
-        #expect(screen.contains(result))
-        #expect(result.width == 580 && result.height == 380)
+        let frame = PreviewGeometry.panelFrame(size: CGSize(width: 1000, height: 800), anchor: CGRect(x: 260, y: 0, width: 50, height: 50), edge: .bottom, screen: screen)
+        #expect(screen.contains(frame))
+        // 最大高度为 400 - 10(上边距) - 7.5(靠近 Dock 一侧留白) = 382.5。
+        #expect(frame.width == 580 && abs(frame.height - 382.5) < 0.001)
+        #expect(frame.minY == 7.5)
+    }
+
+    @Test("底部面板贴近 Dock 下移并保持在可见区域内")
+    func bottomPanelSitsCloserToDock() {
+        let screen = CGRect(x: 0, y: 60, width: 1440, height: 809)
+        let anchor = CGRect(x: 700, y: 2, width: 40, height: 56)
+        let frame = PreviewGeometry.panelFrame(size: CGSize(width: 496, height: 194), anchor: anchor, edge: .bottom, screen: screen)
+        #expect(frame.minY == screen.minY + PreviewGeometry.dockInset)
+        #expect(frame.midX == anchor.midX)
     }
 
     @Test("AX 坐标转换保留副屏负坐标")

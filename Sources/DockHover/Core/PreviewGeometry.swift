@@ -12,6 +12,8 @@ enum PreviewGeometry {
     static let headerHeight: CGFloat = 32
     static let pagerHeight: CGFloat = 28
     static let maxColumns = 6
+    /// 靠近 Dock 一侧的留白比其余边距少 2.5 点，使面板整体下移遮住系统浮窗提示。
+    static let dockInset: CGFloat = 7.5
 
     static func columns(screenWidth: CGFloat, cardWidth: CGFloat) -> Int {
         let available = screenWidth - 2 * (margin + inset)
@@ -43,16 +45,21 @@ enum PreviewGeometry {
 
     static func panelFrame(size: CGSize, anchor: CGRect, edge: DockEdge, screen: CGRect) -> CGRect {
         let gap: CGFloat = 8
-        let width = min(size.width, max(1, screen.width - margin * 2))
-        let height = min(size.height, max(1, screen.height - margin * 2))
-        let origin: CGPoint
+        let facingDock = edge == .bottom
+        let width = min(size.width, max(1, screen.width - (facingDock ? margin * 2 : margin + dockInset)))
+        let height = min(size.height, max(1, screen.height - (facingDock ? margin + dockInset : margin * 2)))
+        var origin: CGPoint
         switch edge {
         case .bottom: origin = CGPoint(x: anchor.midX - width / 2, y: anchor.maxY + gap)
         case .left: origin = CGPoint(x: anchor.maxX + gap, y: anchor.midY - height / 2)
         case .right: origin = CGPoint(x: anchor.minX - width - gap, y: anchor.midY - height / 2)
         }
-        return CGRect(x: min(max(origin.x, screen.minX + margin), screen.maxX - width - margin),
-                      y: min(max(origin.y, screen.minY + margin), screen.maxY - height - margin), width: width, height: height)
+        let minX = screen.minX + (edge == .left ? dockInset : margin)
+        let maxX = screen.maxX - width - (edge == .right ? dockInset : margin)
+        let minY = screen.minY + (edge == .bottom ? dockInset : margin)
+        return CGRect(x: min(max(origin.x, minX), maxX),
+                      y: min(max(origin.y, minY), screen.maxY - height - margin),
+                      width: width, height: height)
     }
 
     /// AX/Quartz 原点在主屏左上角，AppKit 原点在主屏左下角；副屏坐标可为负数。
