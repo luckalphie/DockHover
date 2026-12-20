@@ -28,6 +28,50 @@ plutil -replace CFBundleVersion -string "$DOCKHOVER_VERSION" "$DOCKHOVER_APP/Con
 "$DOCKHOVER_APP/Contents/MacOS/DockHover" --export-icon "$DOCKHOVER_STAGING/DockHover.iconset"
 iconutil -c icns "$DOCKHOVER_STAGING/DockHover.iconset" -o "$DOCKHOVER_APP/Contents/Resources/DockHover.icns"
 xcrun strip -S "$DOCKHOVER_APP/Contents/MacOS/DockHover"
+
+# 独立启动器辅助 App：随 DockHover.app 打包，作为 regular 应用在 Dock 显示自己的图标。
+DOCKHOVER_LAUNCHER_APP="$DOCKHOVER_APP/Contents/Library/Launcher/DockHover Launcher.app"
+mkdir -p "$DOCKHOVER_LAUNCHER_APP/Contents/MacOS" "$DOCKHOVER_LAUNCHER_APP/Contents/Resources"
+cp "$DOCKHOVER_BINARY_DIR/DockHoverLauncher" "$DOCKHOVER_LAUNCHER_APP/Contents/MacOS/DockHoverLauncher"
+cp -R "$DOCKHOVER_ROOT/Sources/DockHoverLauncher/Resources/." "$DOCKHOVER_LAUNCHER_APP/Contents/Resources/"
+cat > "$DOCKHOVER_LAUNCHER_APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>DockHoverLauncher</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.luckalphie.dockhover.launcher</string>
+    <key>CFBundleName</key>
+    <string>DockHoverLauncher</string>
+    <key>CFBundleDisplayName</key>
+    <string>DockHover Launcher</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>zh-Hans</string><string>en</string></array>
+    <key>CFBundleIconFile</key>
+    <string>DockHoverLauncher.icns</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$DOCKHOVER_VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>$DOCKHOVER_VERSION</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+"$DOCKHOVER_LAUNCHER_APP/Contents/MacOS/DockHoverLauncher" --check-localizations
+xcrun strip -S "$DOCKHOVER_LAUNCHER_APP/Contents/MacOS/DockHoverLauncher"
+codesign --force --sign - --identifier com.luckalphie.dockhover.launcher "$DOCKHOVER_LAUNCHER_APP"
+
 # 固定 designated requirement，避免每次升级因 ad hoc cdhash 变化而丢失系统授权。
 codesign --force --sign - --identifier com.luckalphie.dockhover --requirements "=designated => ${DOCKHOVER_DESIGNATED_REQUIREMENT}" "$DOCKHOVER_APP"
 codesign --verify --strict --deep "$DOCKHOVER_APP"

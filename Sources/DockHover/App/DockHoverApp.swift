@@ -1,4 +1,6 @@
 import AppKit
+import Combine
+import LauncherShared
 import SwiftUI
 
 @main
@@ -44,14 +46,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var switcher: SwitcherController!
     private var desktopIndicator: DesktopIndicatorController!
     private var clipboard: ClipboardController!
+    private var launcher: LauncherController!
+    private var launcherSink: AnyCancellable?
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var demoWindow: NSWindow?
     private var languageObserver: NSObjectProtocol?
+    private var launcherSettingsObserver: NSObjectProtocol?
+    private var openLauncherItem: NSMenuItem!
     private var pauseItem: NSMenuItem!
     private var switcherItem: NSMenuItem!
     private var indicatorItem: NSMenuItem!
     private var clipboardItem: NSMenuItem!
+    private var launcherItem: NSMenuItem!
     private var settingsItem: NSMenuItem!
     private var aboutItem: NSMenuItem!
     private var updatesItem: NSMenuItem!
@@ -89,8 +96,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         desktopIndicator.start()
         clipboard = ClipboardController(preferences: preferences)
         clipboard.start()
+        launcher = LauncherController()
+        launcherSettingsObserver = DistributedNotificationCenter.default().addObserver(
+            forName: .init(LauncherShared.openSettingsNotification), object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.showLauncherSettings() }
+        }
+        launcher.syncLanguage(DockHoverLanguage.preference)
+        if preferences.launcherEnabled { launcher.setEnabled(true) }
+        launcherSink = preferences.$launcherEnabled
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] enabled in
+                Task { @MainActor in self?.launcher?.setEnabled(enabled) }
+            }
         if !permissions.accessibility { settingsSelection.showPermissions() }
         if !permissions.accessibility || !UserDefaults.standard.bool(forKey: "hasOpenedSettings") { showSettings() }
+        if CommandLine.arguments.contains("--open-settings") { showLauncherSettings() }
     }
 
     /// 菜单栏应用没有可见主菜单，但 ⌘Q/⌘W/⌘, 这类键等价必须由 NSApp.mainMenu 分发。
@@ -137,6 +159,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         title.isEnabled = false
         menu.addItem(title)
         menu.addItem(.separator())
+
+        // 功能开关组。
         pauseItem = NSMenuItem(title: DockHoverLanguage.text("Enable Dock hover preview"), action: #selector(togglePaused), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(pauseItem)
@@ -149,9 +173,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clipboardItem = NSMenuItem(title: DockHoverLanguage.text("Enable clipboard history"), action: #selector(toggleClipboard), keyEquivalent: "")
         clipboardItem.target = self
         menu.addItem(clipboardItem)
+        launcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable launcher"), action: #selector(toggleLauncher), keyEquivalent: "")
+        launcherItem.target = self
+        menu.addItem(launcherItem)
+        menu.addItem(.separator())
+
+        // 操作组：位于功能开关下方；打开启动器仅在启用启动器功能时显示。
+        openLauncherItem = NSMenuItem(title: DockHoverLanguage.text("Open launcher"), action: #selector(openLauncher), keyEquivalent: "")
+        openLauncherItem.target = self
+        openLauncherItem.image = NSImage(systemSymbolName: "square.grid.3x3", accessibilityDescription: DockHoverLanguage.text("Open launcher"))
+        openLauncherItem.image?.isTemplate = true
+        openLauncherItem.isHidden = !preferences.launcherEnabled
+        menu.addItem(openLauncherItem)
         settingsItem = NSMenuItem(title: DockHoverLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
+        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: DockHoverLanguage.text("Settings…"))
+        settingsItem.image?.isTemplate = true
         menu.addItem(settingsItem)
+
+        // 信息与更新项紧跟操作组，不插入分隔线。
         updatesItem = NSMenuItem(title: DockHoverLanguage.text("Check for Updates…"), action: #selector(UpdateChecker.checkForUpdates(_:)), keyEquivalent: "")
         updatesItem.target = UpdateChecker.shared
         menu.addItem(updatesItem)
@@ -159,6 +199,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         aboutItem.target = self
         menu.addItem(aboutItem)
         menu.addItem(.separator())
+
+        // 退出。
         quitItem = NSMenuItem(title: DockHoverLanguage.text("Quit DockHover"), action: #selector(quitApplication), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -167,10 +209,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// 语言切换后立即刷新菜单栏与已打开窗口的文案，无需重启。
     private func refreshLocalizedChrome() {
+        openLauncherItem.title = DockHoverLanguage.text("Open launcher")
         pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
         switcherItem.title = DockHoverLanguage.text("Enable Cmd+Tab window switcher")
         indicatorItem.title = DockHoverLanguage.text("Enable desktop indicator")
         clipboardItem.title = DockHoverLanguage.text("Enable clipboard history")
+        launcherItem.title = DockHoverLanguage.text("Enable launcher")
         settingsItem.title = DockHoverLanguage.text("Settings…")
         aboutItem.title = DockHoverLanguage.text("About DockHover")
         updatesItem.title = DockHoverLanguage.text("Check for Updates…")
@@ -182,17 +226,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.toolTip = DockHoverLanguage.text("DockHover · hover to preview, click to switch")
         desktopIndicator?.refreshLocalization()
         clipboard?.refreshLocalization()
+        launcher?.syncLanguage(DockHoverLanguage.preference)
         settingsWindow?.title = DockHoverLanguage.text("DockHover Settings")
         demoWindow?.title = DockHoverLanguage.text("DockHover Sample · no screen capture")
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        openLauncherItem.isHidden = !preferences.launcherEnabled
         pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
         pauseItem.state = preferences.previewEnabled ? .on : .off
         switcherItem.state = preferences.switcherEnabled ? .on : .off
         indicatorItem.state = preferences.desktopIndicatorEnabled ? .on : .off
         clipboardItem.state = preferences.clipboardHistoryEnabled ? .on : .off
+        launcherItem.state = preferences.launcherEnabled ? .on : .off
         permissions.refresh()
+    }
+
+    @objc private func openLauncher() {
+        launcher?.openLauncher()
     }
 
     @objc private func togglePaused() {
@@ -215,6 +266,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         preferences.clipboardHistoryEnabled.toggle()
     }
 
+    @objc private func toggleLauncher() {
+        preferences.launcherEnabled.toggle()
+    }
+
     @objc func showSettings() {
         controller?.dismiss(suppress: true)
         permissions.refresh()
@@ -224,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.title = DockHoverLanguage.text("DockHover Settings")
             window.identifier = NSUserInterfaceItemIdentifier("DockHoverSettings")
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, selection: settingsSelection, clipboard: clipboard, showDemo: { [weak self] in self?.showDemo() }))
+            window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, selection: settingsSelection, clipboard: clipboard, launcher: launcher, showDemo: { [weak self] in self?.showDemo() }))
             window.center()
             settingsWindow = window
         }
@@ -235,6 +290,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showAbout() {
         settingsSelection.showAbout()
+        showSettings()
+    }
+
+    private func showLauncherSettings() {
+        settingsSelection.showLauncher()
         showSettings()
     }
 
@@ -265,6 +325,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let launcherSettingsObserver { DistributedNotificationCenter.default().removeObserver(launcherSettingsObserver) }
+        // 无论功能开关状态如何都清理可能残留的辅助进程，避免 DockHover 退出后孤立运行。
+        launcher?.terminate()
+        launcher?.stop()
         clipboard?.stop()
         desktopIndicator?.stop()
         switcher?.stop()
