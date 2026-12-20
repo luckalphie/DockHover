@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+![DockHover 窗口预览](docs/images/preview-hero-zh-CN.jpg)
+
 悬停预览，轻松切窗。把鼠标停在 macOS Dock 中正在运行的应用图标上，查看窗口缩略图，再点击切换到对应窗口。DockHover 使用原生 Swift、AppKit 和 SwiftUI 开发，优先面向 macOS 27 与 Apple Silicon。源码最低部署目标为 macOS 14，但尚未在所有 14+ 系统上完成验收。
 
 ## 功能

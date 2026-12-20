@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md)
 
+![DockHover window preview](docs/images/preview-hero-en.jpg)
+
 Hover over a running app in the macOS Dock to preview its windows, then click a thumbnail to switch to that exact window. DockHover is a native Swift, AppKit, and SwiftUI menu bar utility built for macOS 27 and Apple Silicon. The source deployment target is macOS 14, but compatibility across all 14+ releases has not yet been verified.
 
 ## Features
