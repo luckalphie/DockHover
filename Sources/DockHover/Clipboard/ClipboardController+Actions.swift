@@ -21,7 +21,7 @@ extension ClipboardController {
     }
 
     func copySelected() {
-        let visible = recentItems
+        let visible = visibleItems
         guard visible.indices.contains(selectedIndex) else { return }
         copy(visible[selectedIndex])
     }
@@ -35,7 +35,6 @@ extension ClipboardController {
             pinned = ClipboardHistoryLogic.pinning(pinned, item: item, limit: options.maxFavoriteItems)
         }
         persist()
-        if pinnedItems.isEmpty { hidePinnedFlyout() }
         resizePanelIfNeeded()
     }
 
@@ -44,7 +43,6 @@ extension ClipboardController {
         cancelTooltip()
         pinned = ClipboardHistoryLogic.unpinning(pinned, id: item.id)
         persist()
-        if pinnedItems.isEmpty { hidePinnedFlyout() }
         resizePanelIfNeeded()
     }
 
@@ -67,7 +65,6 @@ extension ClipboardController {
         }
         pinned = ClipboardHistoryLogic.removing(pinned, id: item.id)
         persist()
-        if pinnedItems.isEmpty { hidePinnedFlyout() }
         resizePanelIfNeeded()
     }
 
@@ -123,24 +120,30 @@ extension ClipboardController {
 
     // MARK: - Keyboard actions
 
-    /// ⌘F：收藏/取消收藏当前选中的剪贴板条目。
+    /// ⌘F：收藏/取消收藏当前选中的条目。收藏标签页下取消收藏。
     func toggleFavoriteForSelection() {
-        let visible = recentItems
+        let visible = visibleItems
         guard visible.indices.contains(selectedIndex) else { return }
-        togglePin(visible[selectedIndex])
+        let item = visible[selectedIndex]
+        if selectedTab == .favorites {
+            unpin(item)
+        } else {
+            togglePin(item)
+        }
     }
 
-    /// Delete / ⌘⌫：删除当前选中的剪贴板条目（可撤销）。
+    /// Delete / ⌘⌫：删除当前选中的条目（可撤销），按所在标签页处理。
     func deleteSelected() {
-        let visible = recentItems
+        let visible = visibleItems
         guard visible.indices.contains(selectedIndex) else { return }
-        remove(visible[selectedIndex])
-        let count = recentItems.count
+        let item = visible[selectedIndex]
+        if selectedTab == .favorites { removeFavorite(item) } else { remove(item) }
+        let count = visibleItems.count
         selectedIndex = count == 0 ? 0 : min(selectedIndex, count - 1)
     }
 
     func moveSelection(_ delta: Int) {
-        let count = recentItems.count
+        let count = visibleItems.count
         guard count > 0 else { selectedIndex = 0; return }
         selectedIndex = max(0, min(count - 1, selectedIndex + delta))
     }

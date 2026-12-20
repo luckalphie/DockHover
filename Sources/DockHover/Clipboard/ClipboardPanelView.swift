@@ -4,17 +4,17 @@ import SwiftUI
 struct ClipboardPanelView: View {
     @ObservedObject var controller: ClipboardController
     @FocusState private var searchFocused: Bool
-    @State private var favoriteTriggerHovered = false
 
     private static let topAnchorID = "clipboard-list-top"
-    private var favoriteItems: [ClipboardItem] { controller.pinnedItems }
-    private var recentItems: [ClipboardItem] { controller.recentItems }
+    private var isFavorites: Bool { controller.selectedTab == .favorites }
+    private var items: [ClipboardItem] { controller.visibleItems }
 
     var body: some View {
         VStack(spacing: 0) {
             searchBar
+            tabBar
             Divider().opacity(0.6)
-            if favoriteItems.isEmpty && recentItems.isEmpty {
+            if items.isEmpty {
                 emptyState
             } else {
                 itemList
@@ -23,8 +23,9 @@ struct ClipboardPanelView: View {
             footer
         }
         .frame(width: ClipboardLayout.panelWidth, height: controller.currentPanelHeight)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.14)))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.14)))
         .task {
             try? await Task.sleep(for: .milliseconds(60))
             searchFocused = true
@@ -56,110 +57,104 @@ struct ClipboardPanelView: View {
         .padding(.vertical, 6)
     }
 
-    private var itemList: some View {
-        VStack(spacing: 0) {
-            // 收藏入口固定在顶部，不随列表滚动。
-            if !favoriteItems.isEmpty {
-                favoriteTriggerRow
-                    .padding(.horizontal, 4)
-                    .padding(.top, 4)
-                    .padding(.bottom, 2)
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        Color.clear
-                            .frame(height: 0)
-                            .id(Self.topAnchorID)
-                        ForEach(Array(recentItems.enumerated()), id: \.element.id) { index, item in
-                            let favorite = controller.isPinned(item)
-                            ClipboardRow(item: item,
-                                         index: index + 1,
-                                         selected: index == controller.selectedIndex,
-                                         isFavorite: favorite,
-                                         favoriteIcon: favorite ? "star.fill" : "star",
-                                         favoriteHelp: DockHoverLanguage.text(favorite ? "Unfavorite" : "Favorite"),
-                                         availableWidth: ClipboardLayout.rowTextAvailableWidth(listWidth: ClipboardLayout.panelWidth),
-                                         onCopy: { controller.copy(item) },
-                                         onToggleFavorite: { controller.togglePin(item) },
-                                         onDelete: { controller.remove(item) },
-                                         onShowTooltip: { controller.scheduleTooltip($0) },
-                                         onCancelTooltip: { controller.cancelTooltip() })
-                                .id(item.id)
-                        }
-                    }
-                    .padding(4)
-                }
-                .onChange(of: controller.scrollResetToken) { _, _ in
-                    // 每次打开面板都把滚动条回到最顶部。
-                    proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                }
-                .onChange(of: controller.selectedIndex) { _, newValue in
-                    guard recentItems.indices.contains(newValue) else { return }
-                    if newValue == 0 {
-                        proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                    } else {
-                        withAnimation(.easeOut(duration: 0.12)) {
-                            proxy.scrollTo(recentItems[newValue].id, anchor: .center)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var favoriteTriggerRow: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "star.fill")
-                .font(.system(size: 10))
-                .foregroundStyle(Color.orange)
-            Text(DockHoverLanguage.text("Favorites"))
-                .font(.system(size: 12, weight: .medium))
-            Text("\(favoriteItems.count)")
-                .font(.system(size: 9).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Color.primary.opacity(0.08), in: Capsule())
-            Spacer(minLength: 4)
-            Text(DockHoverLanguage.text("Common snippets · hover to open"))
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.secondary)
+    /// 最近 / 收藏分段控件：共用一个列表，切换时重置选择。
+    private var tabBar: some View {
+        HStack(spacing: 0) {
+            tabButton(.recent, title: DockHoverLanguage.text("Recent"))
+            tabButton(.favorites, title: DockHoverLanguage.text("Favorites"))
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(favoriteTriggerHovered ? Color.orange.opacity(0.18) : Color.orange.opacity(0.10),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(alignment: .leading) {
-            Rectangle().fill(Color.orange).frame(width: 2)
+        .padding(.bottom, 6)
+    }
+
+    private func tabButton(_ tab: ClipboardTab, title: String) -> some View {
+        let active = controller.selectedTab == tab
+        return Button {
+            controller.selectedTab = tab
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11, weight: active ? .semibold : .regular))
+                if tab == .favorites {
+                    Text("\(controller.pinned.count)")
+                        .font(.system(size: 9).monospacedDigit())
+                        .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .background(active ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            favoriteTriggerHovered = hovering
-            controller.setPinnedTriggerHover(hovering)
+        .buttonStyle(.plain)
+        .foregroundStyle(active ? Color.accentColor : Color.secondary)
+        .accessibilityLabel(title)
+    }
+
+    private var itemList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    Color.clear
+                        .frame(height: 0)
+                        .id(Self.topAnchorID)
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        let favorite = controller.isPinned(item)
+                        ClipboardRow(item: item,
+                                     index: index + 1,
+                                     selected: index == controller.selectedIndex,
+                                     isFavorite: favorite,
+                                     favoriteIcon: isFavorites ? "star.slash" : (favorite ? "star.fill" : "star"),
+                                     favoriteHelp: DockHoverLanguage.text(isFavorites || favorite ? "Unfavorite" : "Favorite"),
+                                     availableWidth: ClipboardLayout.rowTextAvailableWidth(listWidth: ClipboardLayout.panelWidth),
+                                     onCopy: { controller.copy(item) },
+                                     onToggleFavorite: { isFavorites ? controller.unpin(item) : controller.togglePin(item) },
+                                     onDelete: { isFavorites ? controller.removeFavorite(item) : controller.remove(item) },
+                                     onShowTooltip: { controller.scheduleTooltip($0) },
+                                     onCancelTooltip: { controller.cancelTooltip() })
+                            .id(item.id)
+                    }
+                }
+                .padding(6)
+            }
+            .onChange(of: controller.scrollResetToken) { _, _ in
+                // 每次打开面板都把滚动条回到最顶部。
+                proxy.scrollTo(Self.topAnchorID, anchor: .top)
+            }
+            .onChange(of: controller.selectedIndex) { _, newValue in
+                guard items.indices.contains(newValue) else { return }
+                if newValue == 0 {
+                    proxy.scrollTo(Self.topAnchorID, anchor: .top)
+                } else {
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        proxy.scrollTo(items[newValue].id, anchor: .center)
+                    }
+                }
+            }
         }
-        .animation(.easeOut(duration: 0.08), value: favoriteTriggerHovered)
     }
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "list.clipboard")
+            Image(systemName: isFavorites ? "star" : "list.clipboard")
                 .font(.system(size: 24))
                 .foregroundStyle(.tertiary)
-            Text(DockHoverLanguage.text(controller.query.isEmpty ? "No clipboard items" : "No matching items"))
+            Text(DockHoverLanguage.text(emptyText))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var emptyText: String {
+        if isFavorites { return "No favorites" }
+        return controller.query.isEmpty ? "No clipboard items" : "No matching items"
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
-            Text(DockHoverLanguage.format("%d items", Int32(controller.items.count)))
+            Text(DockHoverLanguage.format("%d items", Int32(items.count)))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
             Spacer()
@@ -176,8 +171,8 @@ struct ClipboardPanelView: View {
             }
             .buttonStyle(.plain)
             .font(.system(size: 10))
-            .foregroundStyle(controller.items.isEmpty ? Color.secondary.opacity(0.5) : Color.secondary)
-            .disabled(controller.items.isEmpty)
+            .foregroundStyle(isFavorites || controller.items.isEmpty ? Color.secondary.opacity(0.5) : Color.secondary)
+            .disabled(isFavorites || controller.items.isEmpty)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)

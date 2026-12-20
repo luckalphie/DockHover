@@ -52,7 +52,6 @@ extension ClipboardController {
     func hidePanel() {
         lastHiddenAt = Date()
         removeKeyMonitor()
-        hidePinnedFlyout()
         cancelTooltip()
         panel?.orderOut(nil)
     }

@@ -7,6 +7,12 @@ final class ClipboardPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// 面板标签页：最近复制 / 收藏，共用一个列表视图。
+enum ClipboardTab: Int, Sendable {
+    case recent
+    case favorites
+}
+
 /// 剪贴板历史控制器：监听系统剪贴板、维护本地历史、提供状态栏图标。
 /// 面板、收藏浮层、提示窗、条目操作与持久化分别见对应的扩展文件。
 @MainActor
@@ -25,10 +31,17 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
     @Published var selectedIndex: Int = 0
+    /// 当前标签页；切换时重置选中与滚动位置。
+    @Published var selectedTab: ClipboardTab = .recent {
+        didSet {
+            guard oldValue != selectedTab else { return }
+            selectedIndex = 0
+            scrollResetToken += 1
+            resizePanelIfNeeded()
+        }
+    }
     /// 每次打开面板时自增，用于把列表滚动条重置到最顶部。
     @Published var scrollResetToken: Int = 0
-    /// 每次展开收藏二级列表时自增，用于把其滚动条重置到最顶部。
-    @Published var flyoutResetToken: Int = 0
     /// 删除条目后短时间内可撤销。
     @Published var undoAvailable = false
 
@@ -41,10 +54,6 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     var isEnabled = false
     var lastHiddenAt = Date.distantPast
     var keyMonitor: Any?
-    var flyoutPanel: NSPanel?
-    var pinnedTriggerHover = false
-    var flyoutHover = false
-    var flyoutHideTask: Task<Void, Never>?
     var tooltipPanel: NSPanel?
     var tooltipTask: Task<Void, Never>?
 
@@ -64,9 +73,14 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         ClipboardHistoryLogic.filtered(items, query: query)
     }
 
-    /// 面板高度随可见条目数自适应（上限 440）。
+    /// 当前标签页共用的可见列表。
+    var visibleItems: [ClipboardItem] {
+        selectedTab == .favorites ? pinnedItems : recentItems
+    }
+
+    /// 面板高度随当前标签页可见条目数自适应（上限 440）。
     var currentPanelHeight: CGFloat {
-        let rows = recentItems.count + (pinnedItems.isEmpty ? 0 : 1)
+        let rows = visibleItems.count
         let height = ClipboardLayout.panelChromeHeight + CGFloat(rows) * ClipboardLayout.panelRowHeight
         return min(max(height, ClipboardLayout.minPanelHeight), ClipboardLayout.maxPanelHeight)
     }

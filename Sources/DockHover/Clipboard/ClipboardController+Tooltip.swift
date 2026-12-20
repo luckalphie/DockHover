@@ -24,12 +24,7 @@ extension ClipboardController {
         let maxWidth: CGFloat = 360
         let gap: CGFloat = 6
         let mouse = NSEvent.mouseLocation
-        let listFrame: CGRect
-        if let flyout = flyoutPanel, flyout.isVisible {
-            listFrame = flyout.frame
-        } else {
-            listFrame = panel?.frame ?? .zero
-        }
+        let listFrame = panel?.frame ?? .zero
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(listFrame) })
             ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) })
             ?? NSScreen.main

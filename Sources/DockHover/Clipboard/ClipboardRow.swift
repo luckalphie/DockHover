@@ -30,9 +30,15 @@ struct ClipboardRow: View {
     }
 
     private var rowBackground: Color {
-        if selected { return Color.accentColor.opacity(0.22) }
-        if hovering { return Color.primary.opacity(0.06) }
-        return Color.clear
+        if selected { return Color.accentColor.opacity(0.18) }
+        if hovering { return Color.primary.opacity(0.08) }
+        return Color.primary.opacity(0.035)
+    }
+
+    private var cardBorder: Color {
+        if selected { return Color.accentColor.opacity(0.55) }
+        if hovering { return Color.primary.opacity(0.20) }
+        return Color.primary.opacity(0.09)
     }
 
     var body: some View {
@@ -57,9 +63,11 @@ struct ClipboardRow: View {
             .help(favoriteHelp)
             .accessibilityLabel(favoriteHelp)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(cardBorder, lineWidth: selected ? 1.5 : 1))
         .contentShape(Rectangle())
         .onTapGesture(perform: onCopy)
         .onHover { hovering in

@@ -5,18 +5,9 @@ enum ClipboardLayout {
     static let panelWidth: CGFloat = 320
     static let maxPanelHeight: CGFloat = 440
     static let minPanelHeight: CGFloat = 150
-    static let panelRowHeight: CGFloat = 22
-    static let panelChromeHeight: CGFloat = 76
-
-    static let flyoutWidth: CGFloat = 280
-    static let flyoutRowHeight: CGFloat = 24
-    static let flyoutChromeHeight: CGFloat = 86
-    static let maxFlyoutHeight: CGFloat = 380
-
-    /// 收藏二级列表高度：标题区 + 底部提示 + 行列表。
-    static func flyoutHeight(count: Int) -> CGFloat {
-        min(max(CGFloat(count), 1) * flyoutRowHeight + flyoutChromeHeight, maxFlyoutHeight)
-    }
+    /// 卡片行高度含上下留白与行间距，供面板高度自适应计算。
+    static let panelRowHeight: CGFloat = 36
+    static let panelChromeHeight: CGFloat = 92
 
     /// 列表行内可用于显示文本的宽度（扣除序号、收藏按钮、间距与内边距）。
     static func rowTextAvailableWidth(listWidth: CGFloat) -> CGFloat {
