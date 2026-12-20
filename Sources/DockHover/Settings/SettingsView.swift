@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, preview, switcher, indicator, permissions, about
+    case general, preview, switcher, indicator, clipboard, permissions, about
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .preview: return DockHoverLanguage.text("Window preview")
         case .switcher: return DockHoverLanguage.text("Window switcher")
         case .indicator: return DockHoverLanguage.text("Desktop indicator")
+        case .clipboard: return DockHoverLanguage.text("Clipboard history")
         case .permissions: return DockHoverLanguage.text("Permissions")
         case .about: return DockHoverLanguage.text("About")
         }
@@ -24,6 +25,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .preview: return DockHoverLanguage.text("Hover a Dock icon to preview its windows.")
         case .switcher: return DockHoverLanguage.text("Switch between all windows with Command+Tab.")
         case .indicator: return DockHoverLanguage.text("Show the current desktop number in the menu bar.")
+        case .clipboard: return DockHoverLanguage.text("Browse and search copied text from the menu bar.")
         case .permissions: return DockHoverLanguage.text("Manage system access and startup options.")
         case .about: return DockHoverLanguage.text("About this app and updates.")
         }
@@ -35,6 +37,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .preview: return "macwindow.on.rectangle"
         case .switcher: return "rectangle.on.rectangle"
         case .indicator: return "number"
+        case .clipboard: return "list.clipboard"
         case .permissions: return "hand.raised"
         case .about: return "info.circle"
         }
@@ -52,6 +55,7 @@ struct SettingsView: View {
     @ObservedObject var preferences: AppPreferences
     @ObservedObject var permissions: PermissionStore
     @ObservedObject var selection: SettingsSelection
+    @ObservedObject var clipboard: ClipboardController
     @State private var languageVersion = 0
     var showDemo: () -> Void
 
@@ -92,7 +96,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 20)
 
-            sidebarGroup(title: "Features", items: [.preview, .switcher, .indicator])
+            sidebarGroup(title: "Features", items: [.preview, .switcher, .indicator, .clipboard])
             sidebarGroup(title: "Other", items: [.general, .permissions, .about])
 
             Spacer(minLength: 12)
@@ -147,6 +151,7 @@ struct SettingsView: View {
         case .preview: return preferences.previewEnabled
         case .switcher: return preferences.switcherEnabled
         case .indicator: return preferences.desktopIndicatorEnabled
+        case .clipboard: return preferences.clipboardHistoryEnabled
         case .general, .permissions, .about: return nil
         }
     }
@@ -168,13 +173,13 @@ struct SettingsView: View {
     }
 
     private var statusColor: Color {
-        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled { return .secondary }
+        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled && !preferences.clipboardHistoryEnabled { return .secondary }
         if (preferences.previewEnabled || preferences.switcherEnabled) && !permissions.accessibility { return .orange }
         return .green
     }
 
     private var statusText: String {
-        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled {
+        if !preferences.previewEnabled && !preferences.switcherEnabled && !preferences.desktopIndicatorEnabled && !preferences.clipboardHistoryEnabled {
             return DockHoverLanguage.text("All features are off")
         }
         if (preferences.previewEnabled || preferences.switcherEnabled) && !permissions.accessibility {
@@ -203,6 +208,7 @@ struct SettingsView: View {
                 case .preview: PreviewSettingsView(preferences: preferences)
                 case .switcher: SwitcherSettingsView(preferences: preferences, permissions: permissions)
                 case .indicator: IndicatorSettingsView(preferences: preferences)
+                case .clipboard: ClipboardSettingsView(preferences: preferences, clipboard: clipboard, options: clipboard.options)
                 case .permissions: PermissionsSettingsView(preferences: preferences, permissions: permissions, showDemo: showDemo)
                 case .about: AboutSettingsView(showDemo: showDemo)
                 }

@@ -1,0 +1,161 @@
+import Testing
+import Foundation
+@testable import DockHover
+
+@Suite("剪贴板历史逻辑")
+struct ClipboardHistoryTests {
+    private func item(_ text: String, at date: TimeInterval, app: String? = nil) -> ClipboardItem {
+        ClipboardItem(text: text, sourceApp: app, createdAt: Date(timeIntervalSince1970: date))
+    }
+
+    @Test("归一化去掉首尾空白，空内容返回 nil，超长文本返回 nil 不记录")
+    func normalization() {
+        #expect(ClipboardHistoryLogic.normalized("  hello \n") == "hello")
+        #expect(ClipboardHistoryLogic.normalized("   \n\t ") == nil)
+        let long = String(repeating: "a", count: ClipboardHistoryLogic.maxTextLength + 10)
+        #expect(ClipboardHistoryLogic.normalized(long) == nil)
+        let exact = String(repeating: "a", count: ClipboardHistoryLogic.maxTextLength)
+        #expect(ClipboardHistoryLogic.normalized(exact)?.count == ClipboardHistoryLogic.maxTextLength)
+    }
+
+    @Test("可配置的单条最大长度：超过上限的文本不记录")
+    func configurableMaxLength() {
+        #expect(ClipboardHistoryLogic.normalized("abcdef", maxLength: 3) == nil)
+        #expect(ClipboardHistoryLogic.normalized("abcdef", maxLength: 6) == "abcdef")
+        #expect(ClipboardHistoryLogic.normalized("  abc  ", maxLength: 10) == "abc")
+        let items = ClipboardHistoryLogic.inserting([], text: "abcdefghij", sourceApp: nil,
+                                                    sourceBundleID: nil, maxTextLength: 4)
+        #expect(items.isEmpty)
+        let kept = ClipboardHistoryLogic.inserting([], text: "abcd", sourceApp: nil,
+                                                   sourceBundleID: nil, maxTextLength: 4)
+        #expect(kept.first?.text == "abcd")
+    }
+
+    @Test("记录文本时清除两端空白，并与去除空白后的内容去重")
+    func trimsWhitespaceOnRecord() {
+        var items = ClipboardHistoryLogic.inserting([], text: "  hello world \n\t ", sourceApp: nil,
+                                                    sourceBundleID: nil, date: Date(timeIntervalSince1970: 100))
+        #expect(items.count == 1)
+        #expect(items[0].text == "hello world")
+        items = ClipboardHistoryLogic.inserting(items, text: "hello world", sourceApp: nil,
+                                                sourceBundleID: nil, date: Date(timeIntervalSince1970: 200))
+        #expect(items.count == 1)
+        #expect(items[0].text == "hello world")
+    }
+
+    @Test("剪贴板列表：相同内容去重并移到最前")
+    func clipboardDedupeMovesToTop() {
+        var items = [item("first", at: 100), item("second", at: 200)]
+        items = ClipboardHistoryLogic.inserting(items, text: "second", sourceApp: "Safari", sourceBundleID: "com.apple.Safari", date: Date(timeIntervalSince1970: 300))
+        #expect(items.count == 2)
+        #expect(items[0].text == "second")
+        #expect(items[0].sourceApp == "Safari")
+        #expect(items[0].createdAt == Date(timeIntervalSince1970: 300))
+        #expect(items[1].text == "first")
+    }
+
+    @Test("空白内容不会插入")
+    func blankIgnored() {
+        let items = [item("keep", at: 100)]
+        #expect(ClipboardHistoryLogic.inserting(items, text: "  \n ", sourceApp: nil, sourceBundleID: nil) == items)
+    }
+
+    @Test("剪贴板列表超过 100 条时淘汰最旧条目")
+    func clipboardLimitTrimsOldest() {
+        // 数组按新到旧排列：index 0 最新，index 99 最旧。
+        var items = [ClipboardItem]()
+        for i in 0..<100 {
+            items.append(item("item-\(i)", at: TimeInterval(100 - i)))
+        }
+        let updated = ClipboardHistoryLogic.inserting(items, text: "new", sourceApp: nil, sourceBundleID: nil,
+                                                      date: Date(timeIntervalSince1970: 200))
+        #expect(updated.count == 100)
+        #expect(updated.first?.text == "new")
+        #expect(updated.contains { $0.text == "item-0" })
+        #expect(!updated.contains { $0.text == "item-99" }) // 最旧条目被淘汰
+    }
+
+    @Test("置顶列表独立去重：重复置顶同一内容不产生副本")
+    func pinnedDedupe() {
+        var pinned = [ClipboardItem]()
+        pinned = ClipboardHistoryLogic.pinning(pinned, item: item("same", at: 100))
+        pinned = ClipboardHistoryLogic.pinning(pinned, item: item("other", at: 200))
+        pinned = ClipboardHistoryLogic.pinning(pinned, item: item("same", at: 300))
+        #expect(pinned.count == 2)
+        #expect(pinned.map(\.text) == ["other", "same"])
+        #expect(ClipboardHistoryLogic.isPinned(pinned, text: "same"))
+        #expect(!ClipboardHistoryLogic.isPinned(pinned, text: "missing"))
+    }
+
+    @Test("收藏条数超过上限时淘汰最旧的收藏")
+    func favoriteLimit() {
+        var pinned = [ClipboardItem]()
+        for i in 0..<5 {
+            pinned = ClipboardHistoryLogic.pinning(pinned, item: item("f-\(i)", at: TimeInterval(i)), limit: 3)
+        }
+        #expect(pinned.map(\.text) == ["f-4", "f-3", "f-2"])
+    }
+
+    @Test("置顶不影响剪贴板列表，取消置顶也不影响剪贴板列表")
+    func pinDoesNotAffectClipboardList() {
+        var items = [item("a", at: 100), item("b", at: 200)]
+        var pinned = [ClipboardItem]()
+        pinned = ClipboardHistoryLogic.pinning(pinned, item: items[1])
+        #expect(items.map(\.text) == ["a", "b"]) // 置顶后仍留在剪贴板列表
+        #expect(pinned.map(\.text) == ["b"])
+        let pinnedID = pinned[0].id
+        pinned = ClipboardHistoryLogic.unpinning(pinned, id: pinnedID)
+        #expect(pinned.isEmpty)
+        #expect(items.map(\.text) == ["a", "b"]) // 取消置顶后剪贴板列表不变
+        // 置顶文本再次复制：只更新剪贴板列表（去重置顶），置顶列表不受影响
+        pinned = ClipboardHistoryLogic.pinning(pinned, item: items[1])
+        items = ClipboardHistoryLogic.inserting(items, text: "b", sourceApp: nil, sourceBundleID: nil,
+                                                date: Date(timeIntervalSince1970: 400))
+        #expect(items.map(\.text) == ["b", "a"])
+        #expect(pinned.map(\.text) == ["b"])
+    }
+
+    @Test("搜索匹配正文与来源应用，不区分大小写，保持原有顺序")
+    func filtering() {
+        let items = [
+            item("Hello World", at: 100, app: "Safari"),
+            item("swift code", at: 300, app: "Xcode"),
+            item("pinned hello", at: 50, app: "Notes"),
+        ]
+        #expect(ClipboardHistoryLogic.filtered(items, query: "HELLO").map(\.text) == ["Hello World", "pinned hello"])
+        #expect(ClipboardHistoryLogic.filtered(items, query: "xcode").map(\.text) == ["swift code"])
+        #expect(ClipboardHistoryLogic.filtered(items, query: "  ").count == 3)
+    }
+
+    @Test("点击条目后移到列表顶部并刷新时间")
+    func movingToTop() {
+        let first = item("first", at: 100)
+        let second = item("second", at: 200)
+        let third = item("third", at: 300)
+        let items = [third, second, first]
+        let moved = ClipboardHistoryLogic.movingToTop(items, id: first.id, date: Date(timeIntervalSince1970: 400))
+        #expect(moved.map(\.text) == ["first", "third", "second"])
+        #expect(moved[0].createdAt == Date(timeIntervalSince1970: 400))
+        #expect(moved[0].id == first.id)
+        #expect(ClipboardHistoryLogic.movingToTop(items, id: UUID()) == items)
+    }
+
+    @Test("删除条目只移除指定项")
+    func removingItem() {
+        let first = item("first", at: 100)
+        let second = item("second", at: 200)
+        let items = [second, first]
+        let removed = ClipboardHistoryLogic.removing(items, id: first.id)
+        #expect(removed.map(\.text) == ["second"])
+        #expect(ClipboardHistoryLogic.removing(items, id: UUID()) == items)
+    }
+
+    @Test("敏感内容类型被跳过，普通文本类型正常记录")
+    func privacyFilter() {
+        #expect(ClipboardPrivacy.shouldIgnore(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
+        #expect(ClipboardPrivacy.shouldIgnore(types: ["org.nspasteboard.TransientType"]))
+        #expect(ClipboardPrivacy.shouldIgnore(types: ["org.nspasteboard.AutoGeneratedType"]))
+        #expect(ClipboardPrivacy.shouldIgnore(types: ["com.agilebits.onepassword"]))
+        #expect(!ClipboardPrivacy.shouldIgnore(types: ["public.utf8-plain-text"]))
+    }
+}

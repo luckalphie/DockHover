@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controller: DockHoverController!
     private var switcher: SwitcherController!
     private var desktopIndicator: DesktopIndicatorController!
+    private var clipboard: ClipboardController!
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var demoWindow: NSWindow?
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pauseItem: NSMenuItem!
     private var switcherItem: NSMenuItem!
     private var indicatorItem: NSMenuItem!
+    private var clipboardItem: NSMenuItem!
     private var settingsItem: NSMenuItem!
     private var aboutItem: NSMenuItem!
     private var updatesItem: NSMenuItem!
@@ -85,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switcher.start()
         desktopIndicator = DesktopIndicatorController(preferences: preferences, catalog: controller.catalog)
         desktopIndicator.start()
+        clipboard = ClipboardController(preferences: preferences)
+        clipboard.start()
         if !permissions.accessibility { settingsSelection.showPermissions() }
         if !permissions.accessibility || !UserDefaults.standard.bool(forKey: "hasOpenedSettings") { showSettings() }
     }
@@ -142,6 +146,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         indicatorItem = NSMenuItem(title: DockHoverLanguage.text("Enable desktop indicator"), action: #selector(toggleDesktopIndicator), keyEquivalent: "")
         indicatorItem.target = self
         menu.addItem(indicatorItem)
+        clipboardItem = NSMenuItem(title: DockHoverLanguage.text("Enable clipboard history"), action: #selector(toggleClipboard), keyEquivalent: "")
+        clipboardItem.target = self
+        menu.addItem(clipboardItem)
         settingsItem = NSMenuItem(title: DockHoverLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -163,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
         switcherItem.title = DockHoverLanguage.text("Enable Cmd+Tab window switcher")
         indicatorItem.title = DockHoverLanguage.text("Enable desktop indicator")
+        clipboardItem.title = DockHoverLanguage.text("Enable clipboard history")
         settingsItem.title = DockHoverLanguage.text("Settings…")
         aboutItem.title = DockHoverLanguage.text("About DockHover")
         updatesItem.title = DockHoverLanguage.text("Check for Updates…")
@@ -173,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainCloseItem.title = DockHoverLanguage.text("Close Window")
         statusItem.button?.toolTip = DockHoverLanguage.text("DockHover · hover to preview, click to switch")
         desktopIndicator?.refreshLocalization()
+        clipboard?.refreshLocalization()
         settingsWindow?.title = DockHoverLanguage.text("DockHover Settings")
         demoWindow?.title = DockHoverLanguage.text("DockHover Sample · no screen capture")
     }
@@ -182,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem.state = preferences.previewEnabled ? .on : .off
         switcherItem.state = preferences.switcherEnabled ? .on : .off
         indicatorItem.state = preferences.desktopIndicatorEnabled ? .on : .off
+        clipboardItem.state = preferences.clipboardHistoryEnabled ? .on : .off
         permissions.refresh()
     }
 
@@ -201,6 +211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         preferences.desktopIndicatorEnabled.toggle()
     }
 
+    @objc private func toggleClipboard() {
+        preferences.clipboardHistoryEnabled.toggle()
+    }
+
     @objc func showSettings() {
         controller?.dismiss(suppress: true)
         permissions.refresh()
@@ -210,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.title = DockHoverLanguage.text("DockHover Settings")
             window.identifier = NSUserInterfaceItemIdentifier("DockHoverSettings")
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, selection: settingsSelection, showDemo: { [weak self] in self?.showDemo() }))
+            window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences, permissions: permissions, selection: settingsSelection, clipboard: clipboard, showDemo: { [weak self] in self?.showDemo() }))
             window.center()
             settingsWindow = window
         }
@@ -251,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        clipboard?.stop()
         desktopIndicator?.stop()
         switcher?.stop()
         controller?.stop()

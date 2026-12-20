@@ -25,6 +25,7 @@ final class AppPreferences: ObservableObject {
     @Published var previewEnabled: Bool { didSet { defaults.set(previewEnabled, forKey: "previewEnabled") } }
     @Published var switcherEnabled: Bool { didSet { defaults.set(switcherEnabled, forKey: "switcherEnabled") } }
     @Published var desktopIndicatorEnabled: Bool { didSet { defaults.set(desktopIndicatorEnabled, forKey: "desktopIndicatorEnabled") } }
+    @Published var clipboardHistoryEnabled: Bool { didSet { defaults.set(clipboardHistoryEnabled, forKey: "clipboardHistoryEnabled") } }
     @Published var switcherDisplayMode: SwitcherDisplayMode {
         didSet { defaults.set(switcherDisplayMode.rawValue, forKey: "switcherDisplayMode") }
     }
@@ -51,6 +52,7 @@ final class AppPreferences: ObservableObject {
         previewEnabled = defaults.object(forKey: "previewEnabled") as? Bool ?? true
         switcherEnabled = defaults.object(forKey: "switcherEnabled") as? Bool ?? false
         desktopIndicatorEnabled = defaults.object(forKey: "desktopIndicatorEnabled") as? Bool ?? false
+        clipboardHistoryEnabled = defaults.object(forKey: "clipboardHistoryEnabled") as? Bool ?? false
         switcherDisplayMode = SwitcherDisplayMode(rawValue: defaults.string(forKey: "switcherDisplayMode") ?? "") ?? .list
         switcherShowsThumbnails = defaults.object(forKey: "switcherShowsThumbnails") as? Bool ?? true
         switcherShowsOtherDisplays = defaults.object(forKey: "switcherShowsOtherDisplays") as? Bool ?? false

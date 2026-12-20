@@ -1,0 +1,222 @@
+import AppKit
+import Combine
+
+/// 剪贴板历史浮层：可成为 key window 以接收搜索输入。
+final class ClipboardPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// 剪贴板历史控制器：监听系统剪贴板、维护本地历史、提供状态栏图标。
+/// 面板、收藏浮层、提示窗、条目操作与持久化分别见对应的扩展文件。
+@MainActor
+final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
+    let preferences: AppPreferences
+    let options: ClipboardOptions
+
+    @Published var items: [ClipboardItem] = []
+    @Published var pinned: [ClipboardItem] = []
+    @Published var query: String = "" {
+        didSet {
+            if oldValue != query {
+                selectedIndex = 0
+                resizePanelIfNeeded()
+            }
+        }
+    }
+    @Published var selectedIndex: Int = 0
+    /// 每次打开面板时自增，用于把列表滚动条重置到最顶部。
+    @Published var scrollResetToken: Int = 0
+    /// 每次展开收藏二级列表时自增，用于把其滚动条重置到最顶部。
+    @Published var flyoutResetToken: Int = 0
+    /// 删除条目后短时间内可撤销。
+    @Published var undoAvailable = false
+
+    var statusItem: NSStatusItem?
+    var panel: ClipboardPanel?
+    var preferenceSink: AnyCancellable?
+    var optionSinks = Set<AnyCancellable>()
+    var timer: Timer?
+    var lastChangeCount = NSPasteboard.general.changeCount
+    var isEnabled = false
+    var lastHiddenAt = Date.distantPast
+    var keyMonitor: Any?
+    var flyoutPanel: NSPanel?
+    var pinnedTriggerHover = false
+    var flyoutHover = false
+    var flyoutHideTask: Task<Void, Never>?
+    var tooltipPanel: NSPanel?
+    var tooltipTask: Task<Void, Never>?
+
+    struct DeletedEntry {
+        let item: ClipboardItem
+        let index: Int
+        let isFavorite: Bool
+    }
+    var lastDeleted: DeletedEntry?
+    var undoTask: Task<Void, Never>?
+
+    var pinnedItems: [ClipboardItem] {
+        ClipboardHistoryLogic.filtered(pinned, query: query)
+    }
+
+    var recentItems: [ClipboardItem] {
+        ClipboardHistoryLogic.filtered(items, query: query)
+    }
+
+    /// 面板高度随可见条目数自适应（上限 440）。
+    var currentPanelHeight: CGFloat {
+        let rows = recentItems.count + (pinnedItems.isEmpty ? 0 : 1)
+        let height = ClipboardLayout.panelChromeHeight + CGFloat(rows) * ClipboardLayout.panelRowHeight
+        return min(max(height, ClipboardLayout.minPanelHeight), ClipboardLayout.maxPanelHeight)
+    }
+
+    func isPinned(_ item: ClipboardItem) -> Bool {
+        ClipboardHistoryLogic.isPinned(pinned, text: item.text)
+    }
+
+    init(preferences: AppPreferences, options: ClipboardOptions? = nil) {
+        self.preferences = preferences
+        let resolvedOptions = options ?? ClipboardOptions()
+        self.options = resolvedOptions
+        super.init()
+        let stored = Self.loadPersisted()
+        items = ClipboardHistoryLogic.trimmed(stored.items, limit: resolvedOptions.maxHistoryItems)
+        pinned = Array(stored.pinned.prefix(resolvedOptions.maxFavoriteItems))
+        observeOptions()
+    }
+
+    func start() {
+        preferenceSink = preferences.$clipboardHistoryEnabled
+            .removeDuplicates()
+            .sink { [weak self] enabled in
+                Task { @MainActor in self?.setEnabled(enabled) }
+            }
+    }
+
+    func stop() {
+        setEnabled(false)
+        preferenceSink?.cancel()
+        preferenceSink = nil
+    }
+
+    func refreshLocalization() {
+        guard isEnabled else { return }
+        refreshStatusItem()
+        panel?.title = DockHoverLanguage.text("Clipboard history")
+    }
+
+    // MARK: - Options
+
+    private func observeOptions() {
+        options.$maxHistoryItems
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] limit in
+                Task { @MainActor in self?.applyHistoryLimit(limit) }
+            }
+            .store(in: &optionSinks)
+        options.$maxFavoriteItems
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] limit in
+                Task { @MainActor in self?.applyFavoriteLimit(limit) }
+            }
+            .store(in: &optionSinks)
+    }
+
+    private func applyHistoryLimit(_ limit: Int) {
+        guard items.count > limit else { return }
+        items = ClipboardHistoryLogic.trimmed(items, limit: limit)
+        persist()
+        resizePanelIfNeeded()
+    }
+
+    private func applyFavoriteLimit(_ limit: Int) {
+        guard pinned.count > limit else { return }
+        pinned = Array(pinned.prefix(limit))
+        persist()
+        resizePanelIfNeeded()
+    }
+
+    // MARK: - Enable / disable
+
+    private func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
+        isEnabled = enabled
+        if enabled {
+            installStatusItem()
+            startMonitoring()
+            lastChangeCount = NSPasteboard.general.changeCount
+            refreshStatusItem()
+        } else {
+            hidePanel()
+            stopMonitoring()
+            removeStatusItem()
+        }
+    }
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(togglePanel)
+        }
+        statusItem = item
+        refreshStatusItem()
+    }
+
+    private func removeStatusItem() {
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+        }
+        statusItem = nil
+    }
+
+    private func refreshStatusItem() {
+        guard let button = statusItem?.button else { return }
+        let description = DockHoverLanguage.text("Clipboard history")
+        button.image = NSImage(systemSymbolName: "list.clipboard", accessibilityDescription: description)
+        button.image?.isTemplate = true
+        if button.toolTip != description { button.toolTip = description }
+        button.setAccessibilityLabel(description)
+    }
+
+    // MARK: - Monitoring
+
+    private func startMonitoring() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pollPasteboard() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopMonitoring() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func pollPasteboard() {
+        let pasteboard = NSPasteboard.general
+        let changeCount = pasteboard.changeCount
+        guard changeCount != lastChangeCount else { return }
+        lastChangeCount = changeCount
+        let types = (pasteboard.types ?? []).map(\.rawValue)
+        guard !ClipboardPrivacy.shouldIgnore(types: types) else { return }
+        guard let text = pasteboard.string(forType: .string) else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        guard front?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        // 忽略指定应用：来自这些应用的复制不记录。
+        if let bundleID = front?.bundleIdentifier, options.ignoredBundleIDs.contains(bundleID) { return }
+        // 记录时清除两端的空白字符（含换行）；超过单条最大长度的文本不记录。
+        guard let trimmed = ClipboardHistoryLogic.normalized(text, maxLength: options.maxItemLength) else { return }
+        items = ClipboardHistoryLogic.inserting(items, text: trimmed, sourceApp: front?.localizedName,
+                                                sourceBundleID: front?.bundleIdentifier,
+                                                limit: options.maxHistoryItems,
+                                                maxTextLength: options.maxItemLength)
+        persist()
+        resizePanelIfNeeded()
+    }
+}
