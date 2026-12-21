@@ -1,6 +1,25 @@
+# SwiftPM / Xcode 构建产物
 .build/
 .swiftpm/
-dist/
-.DS_Store
+DerivedData/
 *.xcuserstate
 xcuserdata/
+*.xcresult/
+
+# 本地打包输出
+dist/
+
+# macOS 系统文件
+.DS_Store
+
+# 编辑器与 IDE 配置
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 本地环境变量
+.env
+.env.*
+!.env.example
