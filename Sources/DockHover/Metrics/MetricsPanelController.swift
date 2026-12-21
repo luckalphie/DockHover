@@ -54,6 +54,8 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
     private var panel: MetricsPanel?
     private var timer: Timer?
     private var lastMemoryRefresh: TimeInterval = 0
+    /// 最近一次隐藏时刻：点击面板时先触发 resign-key 隐藏，避免紧接着又被 toggle 重新打开。
+    private var lastHiddenAt = Date.distantPast
 
     /// 状态栏按钮的窗口；用于把面板定位在菜单栏项下方。
     var anchorProvider: (() -> NSWindow?)?
@@ -61,7 +63,11 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
     var disableMetrics: (() -> Void)?
 
     func toggle() {
-        if panel?.isVisible == true { hide() } else { show() }
+        if panel?.isVisible == true {
+            hide()
+        } else if Date().timeIntervalSince(lastHiddenAt) > 0.25 {
+            show()
+        }
     }
 
     func show() {
@@ -76,6 +82,7 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
     }
 
     func hide() {
+        lastHiddenAt = Date()
         timer?.invalidate()
         timer = nil
         networkSampler.reset()
