@@ -13,7 +13,9 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 - Windows 11 style horizontal cards, with up to six windows per page based on the available screen width.
 - Each card shows the app icon, window title, and an aspect-fit thumbnail. Hovering reveals minimize, restore, and close controls.
 - Includes windows from the current desktop, other desktops, and other displays. Displays are numbered from left to right. Windows on another display use a muted card labeled "Display N"; windows on another desktop of the same display are labeled "Desktop N".
-- Windows of the same app stay in creation order; focusing a window does not reshuffle the cards.
+- Windows of the same app default to creation order and stay in place when focus changes; drag cards to reorder them, and the order is saved per app.
+- Chrome / Chrome Canary / Beta / Dev window titles are shown as “Profile - Page”. Display only: window matching still uses the original title.
+- After a close request, DockHover waits for the window to disappear before removing its card. The closing card shows a spinner; if the window remains (for example, an unsaved-changes prompt), the card stays and a short message appears.
 - Independent window capture preserves the aspect ratio of landscape, portrait, and ultra-wide windows.
 - Configure hover delay, thumbnail width, excluded apps, and launch at login.
 - Choose English, Simplified Chinese or the system language in **Settings → General**.
@@ -34,13 +36,13 @@ Hover over a running app in the macOS Dock to preview its windows, then click a 
 
 ![Window preview](docs/images/preview-hero-en.jpg)
 
-Hover a running Dock icon to see every window as a titled, aspect-fit thumbnail. Click a thumbnail to focus that exact window, or use the controls revealed on hover to close, minimize, or restore it without quitting the app. Cards follow a Windows 11 style horizontal layout with up to six windows per page. The preview includes windows from the current desktop, other desktops, and other displays, with non-current locations shown on muted, labeled cards. The interface opens without permissions; with Accessibility access alone, window titles can still be used to switch.
+Hover a running Dock icon to see every window as a titled, aspect-fit thumbnail. Click a thumbnail to focus that exact window, or use the controls revealed on hover to close, minimize, or restore it without quitting the app. Cards follow a Windows 11 style horizontal layout with up to six windows per page. The preview includes windows from the current desktop, other desktops, and other displays, with non-current locations shown on muted, labeled cards. Drag cards to set a per-app window order that is restored on the next preview; new windows are appended. Chrome-family window titles show the profile name before the page title, dropping the trailing product name for a single profile; this is display only and window matching still uses the original title. After a close request, DockHover waits for the window to disappear before removing its card: closing cards show a spinner, and a card stays with a short message if the window remains (for example, an unsaved-changes prompt). The interface opens without permissions; with Accessibility access alone, window titles can still be used to switch.
 
 ### Command+Tab switcher
 
 ![Command+Tab switcher](docs/images/switcher-en.jpg)
 
-Hold Command and press Tab to cycle eligible windows in recent-use order; add Shift to reverse, release Command to switch, or press Escape to cancel. The switcher defaults to a compact text list, while thumbnail mode loads only the visible page. The first Tab fixes the pointer's display and the ordering for that session; closed windows drop out and new windows join the next session. Other displays and other desktops are opt-in. The list scroll bar appears only while scrolling and sits close to the panel's right edge. See [secure input limitations](#secure-input-and-switcher-limitations) for cases where the system switcher may take over.
+Hold Command and press Tab to cycle eligible windows in recent-use order; add Shift to reverse, release Command to switch, or press Escape to cancel. The switcher defaults to a compact text list, while thumbnail mode loads only the visible page. The first Tab fixes the pointer's display and the ordering for that session; closed windows drop out and new windows join the next session. Other displays and other desktops are opt-in. The list scroll bar appears only while scrolling and sits close to the panel's right edge. Chrome window titles use the same profile-first format in the switcher. See [secure input limitations](#secure-input-and-switcher-limitations) for cases where the system switcher may take over.
 
 ### Launcher
 

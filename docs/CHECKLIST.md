@@ -17,6 +17,7 @@
 - Verify the clipboard panel's maximum height is half the screen height and stays within the visible area.
 - Verify system monitor CPU percentage, memory percentage and rate math, value formatting, display toggle filtering, and the two-line menu bar rendering.
 - Verify system monitor ranking: app bundle path grouping (Chrome / WeChat helper processes join the main app), memory byte formatting, and network speed delta calculation.
+- Verify Chrome title formatting (multiple profiles, single-profile suffix, last separator, non-Chrome unchanged) and per-app persistence of dragged window order.
 
 Record the results of each run before delivery.
 
@@ -33,6 +34,11 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] Duplicate-title thumbnails map one-to-one to click targets; ambiguous matches show a placeholder.
 - [ ] Closing an unsaved document shows the owning app's confirmation and does not lose content.
 - [ ] Minimized, restored, and closed windows do not leave stale cards visible.
+- [ ] After a close request the card shows a spinner and only that card is removed once the window disappears; if the window remains (for example an unsaved-changes prompt), the card stays with a short message.
+- [ ] Dragging a window card reorders windows and the order is restored on the next preview; new windows append at the end and dragging does not accidentally activate a window.
+- [ ] Chrome-family titles show “Profile - Page” in both preview and switcher, a single profile has no product suffix, and non-Chrome titles are unchanged.
+- [ ] The switcher text list has no extra blank space below the last row when there are only a few windows.
+- [ ] Clicking the system monitor icon once opens its panel; clicking again closes it without immediately reopening.
 - [ ] Moving from an icon into the panel does not dismiss it; leaving, Escape, and outside clicks do.
 - [ ] Bottom, left, and right Dock positions work with magnification and autohide enabled.
 - [ ] Paging works with more windows than fit on one page, without capturing every window at once.
