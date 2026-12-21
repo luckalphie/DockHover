@@ -40,6 +40,8 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
             resizePanelIfNeeded()
         }
     }
+    /// 当前屏幕允许的最大面板高度；每次打开时按所在屏幕重新计算。
+    @Published private(set) var maximumPanelHeight: CGFloat = ClipboardLayout.fallbackMaxPanelHeight
     /// 每次打开面板时自增，用于把列表滚动条重置到最顶部。
     @Published var scrollResetToken: Int = 0
     /// 删除条目后短时间内可撤销。
@@ -78,11 +80,24 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         selectedTab == .favorites ? pinnedItems : recentItems
     }
 
-    /// 面板高度随当前标签页可见条目数自适应（上限 440）。
+    /// 面板高度随当前标签页可见条目数自适应；上限由当前屏幕高度决定。
     var currentPanelHeight: CGFloat {
         let rows = visibleItems.count
         let height = ClipboardLayout.panelChromeHeight + CGFloat(rows) * ClipboardLayout.panelRowHeight
-        return min(max(height, ClipboardLayout.minPanelHeight), ClipboardLayout.maxPanelHeight)
+        return min(max(height, ClipboardLayout.minPanelHeight), maximumPanelHeight)
+    }
+
+    /// 每次打开剪贴板面板都回到最近（历史）标签，并清空搜索与选中位置。
+    func prepareForPresentation() {
+        selectedTab = .recent
+        query = ""
+        selectedIndex = 0
+        scrollResetToken += 1
+    }
+
+    func updateMaximumPanelHeight(for screen: NSScreen?) {
+        maximumPanelHeight = ClipboardLayout.maximumPanelHeight(screenHeight: screen?.frame.height ?? 0,
+                                                                 visibleHeight: screen?.visibleFrame.height ?? 0)
     }
 
     func isPinned(_ item: ClipboardItem) -> Bool {

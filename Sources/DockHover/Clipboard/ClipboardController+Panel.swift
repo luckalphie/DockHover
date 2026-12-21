@@ -39,11 +39,11 @@ extension ClipboardController {
     }
 
     func showPanel() {
+        let screen = panelScreen()
+        updateMaximumPanelHeight(for: screen)
+        prepareForPresentation()
         let panel = ensurePanel()
-        query = ""
-        selectedIndex = 0
-        scrollResetToken += 1
-        positionPanel(panel)
+        positionPanel(panel, on: screen)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
@@ -81,10 +81,13 @@ extension ClipboardController {
         return panel
     }
 
-    private func positionPanel(_ panel: NSPanel) {
-        let size = NSSize(width: ClipboardLayout.panelWidth, height: currentPanelHeight)
+    private func panelScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first
+        return NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    private func positionPanel(_ panel: NSPanel, on screen: NSScreen?) {
+        let size = NSSize(width: ClipboardLayout.panelWidth, height: currentPanelHeight)
         var origin = CGPoint.zero
         if let button = statusItem?.button, let window = button.window {
             let frame = window.frame
@@ -93,8 +96,9 @@ extension ClipboardController {
             origin = CGPoint(x: screen.frame.midX - size.width / 2, y: screen.frame.midY - size.height / 2)
         }
         if let screen {
-            origin.x = max(screen.visibleFrame.minX + 8, min(origin.x, screen.visibleFrame.maxX - size.width - 8))
-            origin.y = max(screen.visibleFrame.minY + 8, min(origin.y, screen.visibleFrame.maxY - size.height - 8))
+            let margin = ClipboardLayout.screenMargin
+            origin.x = max(screen.visibleFrame.minX + margin, min(origin.x, screen.visibleFrame.maxX - size.width - margin))
+            origin.y = max(screen.visibleFrame.minY + margin, min(origin.y, screen.visibleFrame.maxY - size.height - margin))
         }
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
     }

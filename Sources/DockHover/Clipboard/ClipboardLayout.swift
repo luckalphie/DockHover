@@ -3,11 +3,22 @@ import CoreGraphics
 /// 剪贴板面板与浮层的布局常量。
 enum ClipboardLayout {
     static let panelWidth: CGFloat = 320
-    static let maxPanelHeight: CGFloat = 440
+    /// 取不到屏幕信息时的兜底上限；正常显示时按当前屏幕高度计算。
+    static let fallbackMaxPanelHeight: CGFloat = 440
     static let minPanelHeight: CGFloat = 150
+    /// 面板与屏幕可见区域边缘保留的间距。
+    static let screenMargin: CGFloat = 8
     /// 卡片行高度含上下留白与行间距，供面板高度自适应计算。
     static let panelRowHeight: CGFloat = 36
     static let panelChromeHeight: CGFloat = 92
+
+    /// 面板最大高度为屏幕高度的一半，同时保证不超出屏幕可见区域（上下各留 screenMargin）。
+    static func maximumPanelHeight(screenHeight: CGFloat, visibleHeight: CGFloat) -> CGFloat {
+        guard screenHeight > 0, visibleHeight > 0 else { return fallbackMaxPanelHeight }
+        let halfScreen = screenHeight / 2
+        let usableHeight = max(minPanelHeight, visibleHeight - screenMargin * 2)
+        return max(minPanelHeight, min(halfScreen, usableHeight))
+    }
 
     /// 列表行内可用于显示文本的宽度（扣除序号、收藏按钮、间距与内边距）。
     static func rowTextAvailableWidth(listWidth: CGFloat) -> CGFloat {
