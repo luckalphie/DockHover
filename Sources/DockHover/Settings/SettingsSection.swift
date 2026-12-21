@@ -2,7 +2,7 @@ import Combine
 
 /// 设置页导航标识；标题、图标、分组与启用状态统一由 `SettingsTab` 描述表维护。
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, preview, switcher, indicator, clipboard, launcher, metrics, permissions, about
+    case preview, switcher, launcher, indicator, metrics, clipboard, general, permissions, about
 
     var id: String { rawValue }
 }

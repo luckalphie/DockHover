@@ -175,18 +175,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Cmd+Tab window switcher"), action: #selector(toggleSwitcher), keyEquivalent: "")
         switcherItem.target = self
         menu.addItem(switcherItem)
-        indicatorItem = NSMenuItem(title: DockHoverLanguage.text("Enable desktop indicator"), action: #selector(toggleDesktopIndicator), keyEquivalent: "")
-        indicatorItem.target = self
-        menu.addItem(indicatorItem)
-        clipboardItem = NSMenuItem(title: DockHoverLanguage.text("Enable clipboard history"), action: #selector(toggleClipboard), keyEquivalent: "")
-        clipboardItem.target = self
-        menu.addItem(clipboardItem)
         launcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable launcher"), action: #selector(toggleLauncher), keyEquivalent: "")
         launcherItem.target = self
         menu.addItem(launcherItem)
+        indicatorItem = NSMenuItem(title: DockHoverLanguage.text("Enable desktop indicator"), action: #selector(toggleDesktopIndicator), keyEquivalent: "")
+        indicatorItem.target = self
+        menu.addItem(indicatorItem)
         metricsItem = NSMenuItem(title: DockHoverLanguage.text("Enable system monitor"), action: #selector(toggleMetrics), keyEquivalent: "")
         metricsItem.target = self
         menu.addItem(metricsItem)
+        clipboardItem = NSMenuItem(title: DockHoverLanguage.text("Enable clipboard history"), action: #selector(toggleClipboard), keyEquivalent: "")
+        clipboardItem.target = self
+        menu.addItem(clipboardItem)
         menu.addItem(.separator())
 
         // 操作组：位于功能开关下方；打开启动器仅在启用启动器功能时显示。
