@@ -17,7 +17,7 @@ struct SettingsView: View {
                     isEnabled: \.switcherEnabled),
         SettingsTab(section: .indicator, group: .features,
                     titleKey: "Desktop indicator",
-                    subtitleKey: "Show the current desktop number in the menu bar.",
+                    subtitleKey: "Show the current desktop number in the menu bar and the corner of each display.",
                     symbol: "number",
                     isEnabled: \.desktopIndicatorEnabled),
         SettingsTab(section: .clipboard, group: .features,

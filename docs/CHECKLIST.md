@@ -13,6 +13,7 @@
 
 - Verify thumbnail quality, LRU and byte limits, overlapping sleep and lock, display scope and superseded actions.
 - Check localization keys and format arguments. Packaging must fail when the bundle is missing.
+- Verify the corner badge preference, black background at 70% transparency with an opaque white number, black outline and very subtle rounded border, pre-rendered image cache, desktop-background window level, 18pt right margin and Dock-level alignment, independent per-display badges, and positioning on secondary displays with negative coordinates.
 
 Record the results of each run before delivery.
 
@@ -42,7 +43,8 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] **Check for Updates…** reads `appcast.xml` and installs a new version after signature verification.
 - [ ] The menu bar icon is distinct from WindowSwitcher.
 - [ ] The settings sidebar shows preview, switcher, indicator, general, permissions, and about panes; window preview, window switcher, and desktop indicator toggle independently and persist after relaunch.
-- [ ] With the desktop indicator enabled, a number appears in the menu bar showing the current desktop, updates when switching desktops, skips full-screen spaces, keeps the last desktop number while a full-screen app is active, and disappears when disabled.
+- [ ] With the desktop indicator enabled, the menu bar location is on by default and shows the current desktop, updates when switching desktops, skips full-screen spaces, keeps the last desktop number while a full-screen app is active, and disappears when the indicator or menu bar option is off.
+- [ ] With the bottom-right location enabled and the Dock set to stay visible, every display independently shows its own rounded number badge in the bottom-right corner on normal desktops, with an 18pt right margin and aligned with the bottom Dock, updates with that display's desktop changes, and stays visible while another display is active; the location is off by default, hides when its option, the indicator, a full-screen app, or no desktop is available, hides whenever the Dock is set to auto-hide, and never blocks pointer clicks. The black badge at 70% transparency with an opaque white number, black outline and very subtle rounded border remains legible on light and dark wallpapers; it sits behind normal windows and desktop icons, so they cover it instead of the badge covering them. Both locations can be enabled at once.
 - [ ] Clicking the indicator number lists each desktop with the icons of apps running on it; with multiple displays each display numbers its own desktops independently and the indicator follows the display under the pointer.
 - [ ] Clicking a desktop switches to it: desktops with a window activate that window to trigger the native sliding animation, empty desktops switch instantly; check the direct fallback if activation fails.
 - [ ] With clipboard history enabled, a separate menu bar icon appears; copying plain text is recorded and persists across relaunches (up to 100 items); the panel supports search, favorites (hover Favorites to open a secondary list beside the panel; right-click an item to favorite or delete it; favorites stay in the clipboard list and dedupe separately; hover a long item to see its full text; deletion can be undone within 5 seconds; ⌘F favorites and ⌘⌫ deletes the selected item; settings configure the maximum length per item and ignored apps), click-to-copy, and clearing history; passwords and concealed content are skipped.

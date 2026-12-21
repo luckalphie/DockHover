@@ -11,17 +11,27 @@ private final class DesktopSpaceTarget: NSObject {
     }
 }
 
-/// 菜单栏桌面指示器：一个状态栏项显示当前显示器桌面编号，点击后列出各桌面及运行应用图标。
-/// macOS 只允许一个状态栏项在各显示器菜单栏镜像/跟随显示，因此每个显示器独立计算编号，
-/// 图标显示鼠标所在显示器的桌面编号。
+/// 桌面指示器：菜单栏项显示鼠标所在显示器的桌面编号并列出各桌面；
+/// macOS 的状态栏项由系统统一镜像，无法按显示器拆分，因此菜单栏项全局只有一个。
+/// 右下角角标则按显示器分别创建，每个显示器显示自己的当前桌面编号。
 @MainActor
 final class DesktopIndicatorController: NSObject, NSMenuDelegate {
+    private struct CornerBadge {
+        let panel: OverlayPanel
+        let imageView: NSImageView
+    }
+
     private let preferences: AppPreferences
     private let catalog: WindowCatalog
+    private let badgeRenderer = DesktopBadgeRenderer()
     private var statusItem: NSStatusItem?
     private var menu: NSMenu?
     private var preferenceSink: AnyCancellable?
+    private var menuBarPreferenceSink: AnyCancellable?
+    private var cornerPreferenceSink: AnyCancellable?
+    private var cornerBadges: [String: CornerBadge] = [:]
     private var notificationTokens: [NSObjectProtocol] = []
+    private var dockPreferenceToken: NSObjectProtocol?
     private var timer: Timer?
     private var selectionTask: Task<Void, Never>?
     private var nextTopologyRead: TimeInterval = 0
@@ -44,17 +54,38 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             .sink { [weak self] enabled in
                 Task { @MainActor in self?.setEnabled(enabled) }
             }
+        menuBarPreferenceSink = preferences.$desktopIndicatorMenuBar
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isEnabled else { return }
+                    self.updateStatusItem(number: self.displayedNumber)
+                }
+            }
+        cornerPreferenceSink = preferences.$desktopIndicatorCornerBadge
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isEnabled else { return }
+                    self.updateCornerBadges()
+                }
+            }
     }
 
     func stop() {
         setEnabled(false)
         preferenceSink?.cancel()
         preferenceSink = nil
+        menuBarPreferenceSink?.cancel()
+        menuBarPreferenceSink = nil
+        cornerPreferenceSink?.cancel()
+        cornerPreferenceSink = nil
     }
 
     func refreshLocalization() {
-        guard isEnabled, let number = displayedNumber else { return }
-        updateStatusItem(number: number)
+        guard isEnabled else { return }
+        updateStatusItem(number: displayedNumber)
+        updateCornerBadges()
     }
 
     private func setEnabled(_ enabled: Bool) {
@@ -72,6 +103,8 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             stopTimer()
             removeObservers()
             removeStatusItem()
+            removeCornerPanels()
+            badgeRenderer.invalidate()
             snapshots = []
             lastNumbers = [:]
             displayedDisplayID = nil
@@ -104,16 +137,108 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
 
     private func updateStatusItem(number: Int?) {
         guard let statusItem, let button = statusItem.button else { return }
-        guard let number else {
+        guard preferences.desktopIndicatorMenuBar, let number else {
             statusItem.isVisible = false
             return
         }
         statusItem.isVisible = true
-        button.image = badgeImage(for: number)
+        button.image = badgeRenderer.menuBarImage(for: number)
         if !button.title.isEmpty { button.title = "" }
         let description = DockHoverLanguage.format("Desktop %d", Int32(number))
         if button.toolTip != description { button.toolTip = description }
         button.setAccessibilityLabel(description)
+    }
+
+    // MARK: - Corner badge
+
+    /// 某个显示器右下角的固定编号角标。它只是展示层：不抢焦点、不响应点击，也不加入窗口切换循环。
+    private func installCornerBadge(for displayID: String) -> CornerBadge {
+        if let existing = cornerBadges[displayID] { return existing }
+        let panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+        panel.title = DockHoverLanguage.text("Desktop indicator")
+        panel.identifier = NSUserInterfaceItemIdentifier("DockHoverDesktopCornerBadge.\(displayID)")
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        // 放在桌面背景层级，盖在所有普通窗口和桌面图标之下，而不是浮在它们上面。
+        panel.isFloatingPanel = false
+        panel.isReleasedWhenClosed = false
+        panel.level = DesktopIndicatorGeometry.cornerWindowLevel
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.ignoresMouseEvents = true
+        panel.isMovable = false
+        panel.acceptsMouseMovedEvents = false
+
+        let imageView = NSImageView(frame: .zero)
+        imageView.imageFrameStyle = .none
+        imageView.imageAlignment = .alignCenter
+        imageView.imageScaling = .scaleNone
+        imageView.isEditable = false
+        imageView.autoresizingMask = [.width, .height]
+        panel.contentView = imageView
+
+        let badge = CornerBadge(panel: panel, imageView: imageView)
+        cornerBadges[displayID] = badge
+        return badge
+    }
+
+    private func removeCornerPanels() {
+        for badge in cornerBadges.values { badge.panel.orderOut(nil) }
+        cornerBadges.removeAll()
+    }
+
+    /// 每个显示器各自维护一个角标，不再只显示鼠标所在显示器的那一个。
+    private func updateCornerBadges() {
+        let dockAutoHides = DesktopIndicatorVisibility.dockAutoHides
+        let screens = NSScreen.screens.compactMap { screen -> (displayID: String, screen: NSScreen)? in
+            guard let displayID = DisplaySpaces.displayID(for: screen) else { return nil }
+            return (displayID, screen)
+        }
+        let liveIDs = Set(screens.map(\.displayID))
+        let staleIDs = cornerBadges.keys.filter { !liveIDs.contains($0) }
+        for displayID in staleIDs {
+            cornerBadges.removeValue(forKey: displayID)?.panel.orderOut(nil)
+        }
+        guard isEnabled, preferences.desktopIndicatorCornerBadge else {
+            for badge in cornerBadges.values { badge.panel.orderOut(nil) }
+            return
+        }
+        for (displayID, screen) in screens {
+            let currentNumber = currentDesktopNumber(for: displayID)
+            guard DesktopIndicatorVisibility.showsCornerBadge(isDesktopSpace: currentNumber != nil,
+                                                              dockAutoHides: dockAutoHides),
+                  let number = currentNumber else {
+                cornerBadges[displayID]?.panel.orderOut(nil)
+                continue
+            }
+            let badge = installCornerBadge(for: displayID)
+            updateCornerBadge(badge, number: number, screen: screen)
+        }
+    }
+
+    private func updateCornerBadge(_ badge: CornerBadge, number: Int, screen: NSScreen) {
+        let image = badgeRenderer.cornerImage(for: number)
+        badge.imageView.image = image
+        let frame = DesktopIndicatorGeometry.cornerFrame(badgeSize: image.size, visibleFrame: screen.visibleFrame,
+                                                         screenFrame: screen.frame)
+        if badge.panel.frame != frame { badge.panel.setFrame(frame, display: true) }
+        badge.imageView.frame = NSRect(origin: .zero, size: frame.size)
+        badge.imageView.setAccessibilityLabel(DockHoverLanguage.format("Desktop %d", Int32(number)))
+        if !badge.panel.isVisible { badge.panel.orderFrontRegardless() }
+    }
+
+    private func resolvedDesktopNumber(for displayID: String) -> Int? {
+        guard let snapshot = snapshots.first(where: { $0.displayID == displayID }) else { return nil }
+        return DesktopNumbering.resolvedNumber(spaces: snapshot.spaces, currentSpaceID: snapshot.currentSpaceID,
+                                               lastKnown: lastNumbers[displayID])
+    }
+
+    /// 角标只跟随普通桌面；进入全屏 App 的 Space 时返回 nil，避免沿用上一个桌面编号。
+    private func currentDesktopNumber(for displayID: String) -> Int? {
+        guard let snapshot = snapshots.first(where: { $0.displayID == displayID }) else { return nil }
+        return DesktopNumbering.desktopNumber(spaces: snapshot.spaces, currentSpaceID: snapshot.currentSpaceID)
     }
 
     // MARK: - Observation
@@ -143,6 +268,12 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
                 }
             })
         }
+        // Dock 的「自动隐藏」等偏好变更会走分布式通知；刷新后角标可立即跟随显示或隐藏。
+        dockPreferenceToken = DistributedNotificationCenter.default().addObserver(
+            forName: .init("com.apple.dock.prefchanged"), object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
     }
 
     private func removeObservers() {
@@ -151,14 +282,21 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             NotificationCenter.default.removeObserver(token)
         }
         notificationTokens.removeAll()
+        if let dockPreferenceToken {
+            DistributedNotificationCenter.default().removeObserver(dockPreferenceToken)
+        }
+        dockPreferenceToken = nil
     }
 
     private func installAppearanceObserver() {
         guard appearanceObservation == nil else { return }
         appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             Task { @MainActor in
-                guard let self, let number = self.displayedNumber else { return }
-                self.updateStatusItem(number: number)
+                guard let self else { return }
+                self.badgeRenderer.invalidate()
+                self.prewarmBadgeImages()
+                self.updateStatusItem(number: self.displayedNumber)
+                self.updateCornerBadges()
             }
         }
     }
@@ -196,18 +334,26 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
                 lastNumbers[snapshot.displayID] = number
             }
         }
+        prewarmBadgeImages()
         updateDisplay()
+    }
+
+    /// 缓存的编号图像只跟数字和应用外观有关；桌面数量变化或外观变化后重新预热。
+    private func prewarmBadgeImages() {
+        let maxDesktopCount = max(snapshots.map { $0.spaces.filter(\.isDesktop).count }.max() ?? 0,
+                                  lastNumbers.values.max() ?? 0)
+        badgeRenderer.prewarm(maxDesktopCount: maxDesktopCount)
     }
 
     private func updateDisplay() {
         let displayID = activeDisplayID(in: snapshots)
-        let number = snapshots.first(where: { $0.displayID == displayID }).flatMap {
-            DesktopNumbering.resolvedNumber(spaces: $0.spaces, currentSpaceID: $0.currentSpaceID, lastKnown: lastNumbers[$0.displayID])
-        }
-        guard displayedDisplayID != displayID || displayedNumber != number || statusItem?.button?.image == nil else { return }
+        let number = displayID.flatMap { resolvedDesktopNumber(for: $0) }
+        let menuBarNeedsImage = preferences.desktopIndicatorMenuBar && statusItem?.button?.image == nil
+        let displayChanged = displayedDisplayID != displayID || displayedNumber != number || menuBarNeedsImage
         displayedDisplayID = displayID
         displayedNumber = number
-        updateStatusItem(number: number)
+        if displayChanged { updateStatusItem(number: number) }
+        updateCornerBadges()
     }
 
     private func activeDisplayID(in snapshots: [DisplaySpaceSnapshot]) -> String? {

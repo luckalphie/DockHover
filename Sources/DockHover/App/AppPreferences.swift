@@ -25,6 +25,8 @@ final class AppPreferences: ObservableObject {
     @Published var previewEnabled: Bool { didSet { defaults.set(previewEnabled, forKey: "previewEnabled") } }
     @Published var switcherEnabled: Bool { didSet { defaults.set(switcherEnabled, forKey: "switcherEnabled") } }
     @Published var desktopIndicatorEnabled: Bool { didSet { defaults.set(desktopIndicatorEnabled, forKey: "desktopIndicatorEnabled") } }
+    @Published var desktopIndicatorMenuBar: Bool { didSet { defaults.set(desktopIndicatorMenuBar, forKey: "desktopIndicatorMenuBar") } }
+    @Published var desktopIndicatorCornerBadge: Bool { didSet { defaults.set(desktopIndicatorCornerBadge, forKey: "desktopIndicatorCornerBadge") } }
     @Published var clipboardHistoryEnabled: Bool { didSet { defaults.set(clipboardHistoryEnabled, forKey: "clipboardHistoryEnabled") } }
     @Published var launcherEnabled: Bool { didSet { defaults.set(launcherEnabled, forKey: "launcherEnabled") } }
     @Published var switcherDisplayMode: SwitcherDisplayMode {
@@ -53,6 +55,8 @@ final class AppPreferences: ObservableObject {
         previewEnabled = defaults.object(forKey: "previewEnabled") as? Bool ?? true
         switcherEnabled = defaults.object(forKey: "switcherEnabled") as? Bool ?? false
         desktopIndicatorEnabled = defaults.object(forKey: "desktopIndicatorEnabled") as? Bool ?? false
+        desktopIndicatorMenuBar = defaults.object(forKey: "desktopIndicatorMenuBar") as? Bool ?? true
+        desktopIndicatorCornerBadge = defaults.object(forKey: "desktopIndicatorCornerBadge") as? Bool ?? false
         clipboardHistoryEnabled = defaults.object(forKey: "clipboardHistoryEnabled") as? Bool ?? false
         launcherEnabled = defaults.object(forKey: "launcherEnabled") as? Bool ?? false
         switcherDisplayMode = SwitcherDisplayMode(rawValue: defaults.string(forKey: "switcherDisplayMode") ?? "") ?? .list
