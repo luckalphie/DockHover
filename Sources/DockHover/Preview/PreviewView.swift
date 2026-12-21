@@ -62,32 +62,37 @@ private struct WindowCard: View {
     private var locationLabel: String { window.locationLabel ?? DockHoverLanguage.text("Other location") }
 
     var body: some View {
-        Button { model.focusWindow?(window) } label: {
-            VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    if let icon = model.applicationIcon {
-                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 17, height: 17)
+        // 操作按钮与聚焦按钮平级放置：嵌套在 Button 内的 Button 点击会被外层吞掉，
+        // 导致关闭 / 最小化按钮无效（点下去反而聚焦窗口）。
+        ZStack(alignment: .topTrailing) {
+            Button {
+                model.focusWindow?(window)
+            } label: {
+                VStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        if let icon = model.applicationIcon {
+                            Image(nsImage: icon).resizable().scaledToFit().frame(width: 17, height: 17)
+                        }
+                        Text(title).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                            .foregroundStyle(isOtherLocation ? Color.secondary : Color.primary)
+                        Spacer(minLength: 0)
                     }
-                    Text(title).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
-                        .foregroundStyle(isOtherLocation ? Color.secondary : Color.primary)
-                    Spacer(minLength: 0)
+                    .padding(.leading, 3)
+                    .padding(.trailing, hovering ? 54 : 4)
+                    .frame(height: PreviewGeometry.headerHeight)
+                    previewImage
                 }
-                .padding(.leading, 3)
-                .padding(.trailing, hovering ? 54 : 4)
-                .frame(height: PreviewGeometry.headerHeight)
-                previewImage
+                .padding([.horizontal, .bottom], PreviewGeometry.inset)
+                .frame(width: model.width(for: window))
+                .background(isOtherLocation ? Color.accentColor.opacity(hovering ? 0.16 : 0.09) : Color.primary.opacity(hovering ? 0.11 : 0.025),
+                            in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOtherLocation ? Color.accentColor.opacity(0.28) : .clear))
+                .contentShape(Rectangle())
             }
-            .padding([.horizontal, .bottom], PreviewGeometry.inset)
-            .frame(width: model.width(for: window))
-            .background(isOtherLocation ? Color.accentColor.opacity(hovering ? 0.16 : 0.09) : Color.primary.opacity(hovering ? 0.11 : 0.025),
-                        in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOtherLocation ? Color.accentColor.opacity(0.28) : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", title) + (isOtherLocation ? DockHoverLanguage.format(" at %@", locationLabel) : ""))
-        .help(isOtherLocation ? "\(title) · \(locationLabel)" : title)
-        .overlay(alignment: .topTrailing) {
+            .buttonStyle(.plain)
+            .accessibilityLabel(DockHoverLanguage.format("Switch to %@", title) + (isOtherLocation ? DockHoverLanguage.format(" at %@", locationLabel) : ""))
+            .help(isOtherLocation ? "\(title) · \(locationLabel)" : title)
+
             if hovering {
                 HStack(spacing: 1) {
                     if window.canMinimize || window.isMinimized {
@@ -102,7 +107,9 @@ private struct WindowCard: View {
                         }
                     }
                 }
-                .padding(.trailing, 4).frame(height: PreviewGeometry.headerHeight)
+                .padding(.trailing, 4 + PreviewGeometry.inset)
+                .padding(.top, PreviewGeometry.inset)
+                .frame(height: PreviewGeometry.headerHeight)
             }
         }
         .onHover { hovering = $0 }
