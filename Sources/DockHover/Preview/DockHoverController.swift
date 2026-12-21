@@ -49,6 +49,7 @@ final class DockHoverController {
         model.minimizeWindow = { [weak self] window in self?.perform(.minimize, window: window) }
         model.openSettings = { [weak self] in self?.dismiss(suppress: true); self?.openSettings?() }
         model.changePage = { [weak self] delta in self?.changePage(by: delta) }
+        model.orderChanged = { [weak self] in self?.windowOrderChanged() }
     }
 
     func start() {
@@ -204,6 +205,13 @@ final class DockHoverController {
         startRefreshing(target.application)
     }
 
+    /// 拖拽排序后面板宽度不变，但页面内容可能变化，重新定位并刷新可见页。
+    private func windowOrderChanged() {
+        guard target != nil else { return }
+        positionPanel()
+        loadVisiblePage()
+    }
+
     private func changePage(by delta: Int) {
         guard target != nil, !model.isOperating, (0..<model.pageCount).contains(model.page + delta) else { return }
         model.page += delta
@@ -278,6 +286,7 @@ final class DockHoverController {
         model.requiresScreenPermission = !permissions.screenCapture
         model.captureSourceListUnavailable = unavailable
         model.windows = grouped
+        model.applySavedOrder()
         model.page = min(model.page, model.pageCount - 1)
         model.message = nil
         let live = Set(grouped.map(\.id))

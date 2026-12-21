@@ -22,6 +22,28 @@ final class PreviewModel: ObservableObject {
     var minimizeWindow: ((AccessibleWindow) -> Void)?
     var openSettings: (() -> Void)?
     var changePage: ((Int) -> Void)?
+    var orderChanged: (() -> Void)?
+    /// 拖拽排序进行中：用于避免松手时误触发卡片的聚焦点击。
+    @Published var isReordering = false
+    /// 拖动结束的时刻；之后短时间内抑制卡片点击，避免松手误激活窗口。
+    private(set) var lastReorderEndedAt: TimeInterval = 0
+
+    func markReorderEnded(at time: TimeInterval) { lastReorderEndedAt = time }
+    /// 拖拽刚结束（0.4 秒内）时吞掉卡片点击。
+    func shouldSuppressFocus(now: TimeInterval) -> Bool {
+        isReordering || now - lastReorderEndedAt < 0.4
+    }
+
+    /// 拖拽排序持久化：按应用 bundle id 保存窗口号顺序。
+    private var savedOrders: [String: [CGWindowID]] = [:]
+
+    init() {
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("previewWindowOrder.") {
+            let bundleID = String(key.dropFirst("previewWindowOrder.".count))
+            savedOrders[bundleID] = PreviewWindowOrdering.decode(defaults.value(forKey: key))
+        }
+    }
 
     var pageCount: Int { max(1, Int(ceil(Double(windows.count) / Double(max(1, pageSize))))) }
     var visibleWindows: [AccessibleWindow] {
@@ -46,6 +68,27 @@ final class PreviewModel: ObservableObject {
                       height: height + (pageCount > 1 ? PreviewGeometry.pagerHeight : 0))
     }
 
+    /// 刷新后按保存的顺序排列窗口；新窗口排在末尾。
+    func applySavedOrder() {
+        guard let bundleID = applicationBundleID, let saved = savedOrders[bundleID], !saved.isEmpty else { return }
+        let ordered = PreviewWindowOrdering.ordered(windows, by: saved)
+        if ordered.map(\.windowNumber) != windows.map(\.windowNumber) { windows = ordered }
+    }
+
+    /// 拖拽排序：把 dragged 窗口移动到 windows 数组的目标下标。
+    func moveWindow(dragged: CGWindowID, toIndex: Int) {
+        guard let source = windows.firstIndex(where: { $0.windowNumber == dragged }),
+              toIndex >= 0, toIndex < windows.count, source != toIndex else { return }
+        let updated = PreviewWindowOrdering.moving(windows, number: dragged, toIndex: toIndex)
+        guard updated.map(\.windowNumber) != windows.map(\.windowNumber) else { return }
+        windows = updated
+        guard let bundleID = applicationBundleID else { return }
+        let order = updated.compactMap(\.windowNumber)
+        savedOrders[bundleID] = order
+        UserDefaults.standard.set(PreviewWindowOrdering.encode(order), forKey: PreviewWindowOrdering.key(for: bundleID))
+        orderChanged?()
+    }
+
     func thumbnail(for window: AccessibleWindow) -> Thumbnail {
         if requiresScreenPermission { return Thumbnail(image: nil, state: .permissionRequired) }
         let saved = thumbnails[window.id]
@@ -68,5 +111,7 @@ final class PreviewModel: ObservableObject {
         isOperating = false
         requiresScreenPermission = false
         captureSourceListUnavailable = false
+        isReordering = false
+        lastReorderEndedAt = 0
     }
 }
