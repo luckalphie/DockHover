@@ -144,6 +144,8 @@ final class DockHoverController {
 
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
+        // 轻量错误提示到时自动消失，无需等待下一次刷新。
+        if model.message != nil, now >= messageExpiresAt { model.message = nil }
         let switcherActive = isSwitcherActive?() ?? false
         let cacheEnabled = !suspended && preferences.previewEnabled && preferences.cacheForegroundPreviews &&
             permissions.accessibility && permissions.screenCapture
@@ -351,6 +353,48 @@ final class DockHoverController {
     }
 
     private enum Action { case focus, close, minimize }
+
+    /// 关闭窗口后轮询确认窗口是否真的消失：消失了就从预览列表移除该卡片，
+    /// 保留其余卡片；若窗口仍在（如弹出了未保存提示）则保留卡片并报告错误。
+    private func closeAndConfirm(window: AccessibleWindow, application: NSRunningApplication,
+                                 session actionSession: UUID) async throws {
+        // 进入关闭中状态：卡片立即显示 loading，直到确认窗口消失。
+        model.closingWindowIDs.insert(window.id)
+        defer { model.closingWindowIDs.remove(window.id) }
+        // close 动作本身经常因窗口正在消失而报错（AX element 失效），
+        // 这里吞掉错误，继续以窗口是否真的消失为准。
+        try? await catalog.close(window, application: application)
+        // 给窗口关闭留出生效时间；最多约 1.5 秒。
+        for _ in 0..<15 {
+            try await Task.sleep(for: .milliseconds(100))
+            guard session == actionSession, !Task.isCancelled else { return }
+            if await catalog.isWindowPresent(window, application: application) == false {
+                removeClosedCard(window)
+                return
+            }
+        }
+        // 超时窗口仍在：报告失败，保留卡片。
+        model.isOperating = false
+        model.message = WindowActionError.failed.errorDescription ?? ""
+        messageExpiresAt = ProcessInfo.processInfo.systemUptime + 4
+        logger.error("close confirmation timeout pid=\(application.processIdentifier, privacy: .public)")
+    }
+
+    /// 从预览列表移除已关闭的窗口卡片，并重新计算面板尺寸。
+    private func removeClosedCard(_ window: AccessibleWindow) {
+        guard model.windows.contains(where: { $0.id == window.id }) else { return }
+        model.windows.removeAll { $0.id == window.id }
+        model.thumbnails.removeValue(forKey: window.id)
+        model.page = min(model.page, model.pageCount - 1)
+        model.isOperating = false
+        if model.windows.isEmpty {
+            dismiss(suppress: true)
+        } else {
+            positionPanel()
+            loadVisiblePage()
+        }
+    }
+
     private func perform(_ action: Action, window: AccessibleWindow) {
         guard !model.isOperating, let application = target?.application else { return }
         model.isOperating = true
@@ -360,7 +404,9 @@ final class DockHoverController {
             do {
                 switch action {
                 case .focus: try await catalog.focus(window, application: application, intent: intent)
-                case .close: try await catalog.close(window, application: application)
+                case .close:
+                    try await closeAndConfirm(window: window, application: application, session: actionSession)
+                    return
                 case .minimize: try await catalog.toggleMinimized(window, application: application, intent: intent)
                 }
                 guard session == actionSession else { return }

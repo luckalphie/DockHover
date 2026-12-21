@@ -6,34 +6,38 @@ struct PreviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let message = model.message {
-                Button { model.openSettings?() } label: {
-                    Label(message, systemImage: "exclamationmark.circle")
-                        .font(.system(size: 12)).multilineTextAlignment(.center).padding(12)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                HStack(spacing: PreviewGeometry.spacing) {
-                    ForEach(model.visibleWindows) { window in
-                        WindowCard(window: window, thumbnail: model.thumbnail(for: window), model: model)
-                    }
-                }
-                if model.pageCount > 1 {
-                    HStack(spacing: 10) {
-                        Button { model.changePage?(-1) } label: {
-                            Image(systemName: "chevron.left").frame(width: 30, height: 26).contentShape(Rectangle())
-                        }
-                        .disabled(model.page == 0).accessibilityLabel(DockHoverLanguage.text("Previous page"))
-                        Text("\(model.page + 1) / \(model.pageCount)").monospacedDigit()
-                        Button { model.changePage?(1) } label: {
-                            Image(systemName: "chevron.right").frame(width: 30, height: 26).contentShape(Rectangle())
-                        }
-                        .disabled(model.page + 1 == model.pageCount).accessibilityLabel(DockHoverLanguage.text("Next page"))
-                    }
-                    .font(.system(size: 11, weight: .medium)).frame(height: PreviewGeometry.pagerHeight)
+            HStack(spacing: PreviewGeometry.spacing) {
+                ForEach(model.visibleWindows) { window in
+                    WindowCard(window: window, thumbnail: model.thumbnail(for: window), model: model)
                 }
             }
+            if model.pageCount > 1 {
+                HStack(spacing: 10) {
+                    Button { model.changePage?(-1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 30, height: 26).contentShape(Rectangle())
+                    }
+                    .disabled(model.page == 0).accessibilityLabel(DockHoverLanguage.text("Previous page"))
+                    Text("\(model.page + 1) / \(model.pageCount)").monospacedDigit()
+                    Button { model.changePage?(1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 30, height: 26).contentShape(Rectangle())
+                    }
+                    .disabled(model.page + 1 == model.pageCount).accessibilityLabel(DockHoverLanguage.text("Next page"))
+                }
+                .font(.system(size: 11, weight: .medium)).frame(height: PreviewGeometry.pagerHeight)
+            }
         }
+        .overlay(alignment: .bottom) {
+            // 操作失败时只显示轻量提示条，不遮挡整张卡片列表；几秒后自动消失。
+            if let message = model.message {
+                Label(message, systemImage: "exclamationmark.circle")
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: model.message)
         .buttonStyle(.plain)
         .padding(PreviewGeometry.inset)
         .frame(width: model.panelSize.width, height: model.panelSize.height)
@@ -153,6 +157,17 @@ private struct WindowCard: View {
                     .padding(6)
             }
         }
+        .overlay {
+            if model.closingWindowIDs.contains(window.id) {
+                ZStack {
+                    Color.black.opacity(0.35)
+                    ProgressView().controlSize(.large).tint(.white)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: model.closingWindowIDs.contains(window.id))
     }
 }
 

@@ -15,6 +15,8 @@ final class PreviewModel: ObservableObject {
     @Published var requiresScreenPermission = false
     @Published var captureSourceListUnavailable = false
     @Published var isOperating = false
+    /// 正在关闭中的窗口 id：卡片显示关闭中状态，直到确认窗口消失。
+    @Published var closingWindowIDs: Set<UUID> = []
     var focusWindow: ((AccessibleWindow) -> Void)?
     var closeWindow: ((AccessibleWindow) -> Void)?
     var minimizeWindow: ((AccessibleWindow) -> Void)?
@@ -56,6 +58,7 @@ final class PreviewModel: ObservableObject {
 
     func reset() {
         windows = []
+        closingWindowIDs = []
         thumbnails = [:]
         page = 0
         message = nil

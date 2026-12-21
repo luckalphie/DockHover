@@ -224,10 +224,43 @@ extension WindowCatalog {
         }
     }
 
+    /// 窗口是否仍然存在，用于关闭动作后的结果确认。
+    /// 优先用窗口号查 WindowServer（窗口关闭后会立即消失），无窗口号时退回 AX 元素。
+    func isWindowPresent(_ window: AccessibleWindow, application: NSRunningApplication) -> Bool {
+        guard !application.isTerminated else { return false }
+        if let number = window.windowNumber {
+            var raw = UnsafeRawPointer(bitPattern: UInt(number))
+            let array = CFArrayCreate(nil, &raw, 1, nil)
+            let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]]
+            return descriptions?.contains {
+                ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier
+            } ?? false
+        }
+        guard let element = window.element else { return false }
+        let app = AXUIElementCreateApplication(application.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        return AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains { CFEqual($0, element) }
+    }
+
+    /// 关闭窗口。窗口正在消失（element 已失效）时视为已关闭，不抛错，
+    /// 由调用方通过 `isWindowPresent` 确认最终状态并移除卡片。
     func close(_ window: AccessibleWindow, application: NSRunningApplication) throws {
-        try validate(window, application: application)
-        guard let element = window.element, let button = AccessibilityService.value(element, kAXCloseButtonAttribute as CFString), CFGetTypeID(button) == AXUIElementGetTypeID() else { throw WindowActionError.unsupported }
-        guard AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success else { throw WindowActionError.failed }
+        guard AXIsProcessTrusted() else { throw WindowActionError.failed }
+        guard !application.isTerminated else { return }
+        guard let element = window.element,
+              let button = AccessibilityService.value(element, kAXCloseButtonAttribute as CFString),
+              CFGetTypeID(button) == AXUIElementGetTypeID() else {
+            // 没有可用的关闭按钮（element 已失效 / 补窗无 element）：
+            // 若窗口已不在 WindowServer 中，视为已关闭。
+            if !isWindowPresent(window, application: application) { return }
+            throw WindowActionError.unsupported
+        }
+        let result = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+        // 按压返回失败但窗口可能已经关闭（例如应用立即释放了 element），不在此处判定，
+        // 交由调用方确认。只有明确失败且窗口仍在时才抛错。
+        if result != .success, isWindowPresent(window, application: application) {
+            throw WindowActionError.failed
+        }
         // 正常关闭可能触发原应用的未保存提示，让该提示进入前台；不强制结束进程。
         _ = application.activate(from: .current, options: [])
     }
