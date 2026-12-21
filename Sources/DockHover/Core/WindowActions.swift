@@ -101,7 +101,9 @@ extension WindowCatalog {
         let initialSpace = currentSpace(for: window)
         let start = ProcessInfo.processInfo.systemUptime
         try submitFocus(window, application: application)
-        for attempt in 0..<8 {
+        // 系统切换桌面的动画通常需要三四百毫秒；等 800ms 再走直接切换的回退，
+        // 避免动画尚未完成就被 activateSpace 打断（那样会变成瞬间切换）。
+        for attempt in 0..<12 {
             try await Task.sleep(for: .milliseconds(80))
             guard navigation.isCurrent(intent), !application.isTerminated, AXIsProcessTrusted() else { throw CancellationError() }
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -113,7 +115,7 @@ extension WindowCatalog {
             }
             guard NavigationIntent.mayRetry(source: source, target: pid, front: front, initialSpace: initialSpace,
                                             targetSpace: window.locationSpaceID, currentSpace: space) else { throw CancellationError() }
-            if attempt == 4 {
+            if attempt == 9 {
                 guard navigation.isCurrent(intent), !hasNewInput(since: start),
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == front else { throw CancellationError() }
                 if let target = window.locationSpaceID, target != space, let display = window.locationDisplayID {
