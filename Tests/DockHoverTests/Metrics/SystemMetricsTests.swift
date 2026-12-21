@@ -50,8 +50,8 @@ struct SystemMetricsTests {
         snapshot.downloadBytesPerSecond = 11.3 * 1024
 
         let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: MetricsDisplayOptions())
-        #expect(blocks.map(\.bottom) == ["CPU", "MEM", "SEN", "↓ 11.3 K/s"])
-        #expect(blocks.map(\.top) == ["24%", "75%", "44°C", "↑ 15.4 K/s"])
+        #expect(blocks.map(\.bottom) == ["CPU", "MEM", "SEN", "↓ " + MetricsFormat.bytesPerSecondPadded(11.3 * 1024)])
+        #expect(blocks.map(\.top) == ["24%", "75%", "44°C", "↑ " + MetricsFormat.bytesPerSecondPadded(15.4 * 1024)])
 
         var options = MetricsDisplayOptions()
         options.showCPU = false
@@ -61,7 +61,7 @@ struct SystemMetricsTests {
         #expect(filtered.count == 2)
         #expect(filtered[0].top == "6.0/8 GB")
         #expect(filtered[0].bottom == "MEM")
-        #expect(filtered[1].bottom == "↓ 11.3 K/s")
+        #expect(filtered[1].bottom == "↓ " + MetricsFormat.bytesPerSecondPadded(11.3 * 1024))
 
         options.showMemory = false
         options.showNetwork = false
@@ -143,6 +143,13 @@ struct SystemMetricsTests {
         let wide = MetricsStatusDrawing.image(for: blocks(up: 999.9 * 1024, down: 1023.9 * 1024))
         #expect(narrow?.size.width == wide?.size.width)
         #expect(narrow?.size.height == wide?.size.height)
+    }
+
+    @Test("网速块数字按固定 6 字符宽度补齐，块宽不随位数变化")
+    func networkPaddedFormatting() {
+        #expect(MetricsFormat.bytesPerSecondPadded(9.0 * 1024).count == 10)
+        #expect(MetricsFormat.bytesPerSecondPadded(1023.9 * 1024).count == 10)
+        #expect(MetricsFormat.bytesPerSecondPadded(9.0 * 1024).hasPrefix(" "))
     }
 
     @Test("内存行占比背景宽度按占比缩放，最高占 70% 行宽")

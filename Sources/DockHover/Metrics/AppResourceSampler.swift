@@ -20,9 +20,14 @@ struct AppNetworkUsage: Identifiable {
     var totalBytesPerSecond: Double { uploadBytesPerSecond + downloadBytesPerSecond }
 }
 
-/// 网速排行的合并规则：保留最多 20 个 App；本轮没有网速的 App 不删除，沉到列表后面。
+/// 系统监控排行列表的 App 数量上限（内存、网速共用）。
+enum AppRankingLimits {
+    static let maxApps = 25
+}
+
+/// 网速排行的合并规则：保留最多 25 个 App；本轮没有网速的 App 不删除，沉到列表后面。
 enum AppNetworkRanking {
-    static let maxApps = 20
+    static let maxApps = AppRankingLimits.maxApps
 
     static func merged(previous: [AppNetworkUsage], current: [AppNetworkUsage],
                        limit: Int = maxApps) -> [AppNetworkUsage] {
@@ -92,7 +97,7 @@ final class AppResourceSampler {
     // MARK: - Memory
 
     /// 内存占用排行：对每个进程取 `ri_phys_footprint`，按负责进程归到所属 App 后求和。
-    func sampleMemory(limit: Int = 20) -> [AppMemoryUsage] {
+    func sampleMemory(limit: Int = AppRankingLimits.maxApps) -> [AppMemoryUsage] {
         var totals: [String: UInt64] = [:]
         for pid in Self.allProcessIDs() {
             guard let footprint = Self.physicalFootprint(pid: pid), footprint > 0 else { continue }
@@ -112,7 +117,7 @@ final class AppResourceSampler {
     // MARK: - Network
 
     /// 把进程级网速归到 App：同一 App 的全部进程相加（发送和接收分别累计）。
-    func networkUsage(from rates: [pid_t: (upload: Double, download: Double)], limit: Int = 20) -> [AppNetworkUsage] {
+    func networkUsage(from rates: [pid_t: (upload: Double, download: Double)], limit: Int = AppRankingLimits.maxApps) -> [AppNetworkUsage] {
         var totals: [String: (upload: Double, download: Double)] = [:]
         for (pid, rate) in rates {
             guard rate.upload > 0 || rate.download > 0, let bundlePath = Self.appBundlePath(for: pid) else { continue }

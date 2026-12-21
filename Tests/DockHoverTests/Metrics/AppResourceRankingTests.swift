@@ -43,7 +43,7 @@ struct AppResourceRankingTests {
         #expect(snapshot[7890] == PerAppNetworkSampler.Counters(received: 10, sent: 20))
     }
 
-    @Test("网速排行保留前 20 个 App，没有网速的留在后面不删除")
+    @Test("网速排行保留前 25 个 App，没有网速的留在后面不删除")
     func networkRankingKeepsTopApps() {
         func app(_ id: String, up: Double = 0, down: Double = 0) -> AppNetworkUsage {
             AppNetworkUsage(id: id, name: id, icon: nil,
@@ -55,10 +55,10 @@ struct AppResourceRankingTests {
         #expect(merged.map(\.id) == ["b", "d", "a", "c"])
         #expect(merged.first(where: { $0.id == "a" })?.totalBytesPerSecond == 0)
 
-        let many = (0..<20).map { app("old\($0)", up: Double(20 - $0), down: 0) }
+        let many = (0..<25).map { app("old\($0)", up: Double(25 - $0), down: 0) }
         let withNew = AppNetworkRanking.merged(previous: many, current: [app("new", up: 100, down: 0)])
-        #expect(withNew.count == 20)
+        #expect(withNew.count == 25)
         #expect(withNew.first?.id == "new")
-        #expect(withNew.contains { $0.id == "old19" } == false)
+        #expect(withNew.contains { $0.id == "old24" } == false)
     }
 }

@@ -73,6 +73,21 @@ enum MetricsFormat {
         return String(format: "%.1f %@", amount, units[index])
     }
 
+    /// 菜单栏网速块专用：数字按固定 6 字符右对齐（等宽数字字体），位数变化时文本宽度不变。
+    static func bytesPerSecondPadded(_ value: Double) -> String {
+        let units = ["B/s", "K/s", "M/s", "G/s"]
+        var amount = max(0, value)
+        var index = 0
+        while amount >= 1024, index < units.count - 1 {
+            amount /= 1024
+            index += 1
+        }
+        if index == 0 {
+            return String(format: "%6.0f %@", amount, units[index])
+        }
+        return String(format: "%6.1f %@", amount, units[index])
+    }
+
     static func memoryValue(used: UInt64, total: UInt64, display: MetricsMemoryDisplay) -> String {
         switch display {
         case .percent:
@@ -132,8 +147,8 @@ enum MetricsStatusContent {
             blocks.append(MetricsStatusBlock(top: snapshot.sensorCelsius.map(MetricsFormat.celsius) ?? "—", bottom: "SEN"))
         }
         if options.showNetwork {
-            let up = snapshot.uploadBytesPerSecond.map(MetricsFormat.bytesPerSecond) ?? "—"
-            let down = snapshot.downloadBytesPerSecond.map(MetricsFormat.bytesPerSecond) ?? "—"
+            let up = snapshot.uploadBytesPerSecond.map(MetricsFormat.bytesPerSecondPadded) ?? "—"
+            let down = snapshot.downloadBytesPerSecond.map(MetricsFormat.bytesPerSecondPadded) ?? "—"
             blocks.append(MetricsStatusBlock(top: "↑ \(up)", bottom: "↓ \(down)", isNetwork: true))
         }
         return blocks

@@ -16,7 +16,8 @@ final class MetricsPanel: NSPanel {
 
 enum MetricsPanelLayout {
     static let width: CGFloat = 360
-    static let height: CGFloat = 420
+    /// 系统监控排行面板高度；比原来增加约 1/4，可显示更多排行行。
+    static let height: CGFloat = 525
     /// 内存占比条最多占整行宽度的比例，给右侧数值留白。
     static let memoryBarMaximumFraction: CGFloat = 0.7
 
@@ -171,4 +172,5 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         guard let rates = networkSampler.poll() else { return }
         applyNetworkRates(rates)
     }
+
 }
