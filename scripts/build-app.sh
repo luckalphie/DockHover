@@ -76,9 +76,26 @@ codesign --force --sign - --identifier com.luckalphie.dockhover.launcher "$DOCKH
 codesign --force --sign - --identifier com.luckalphie.dockhover --requirements "=designated => ${DOCKHOVER_DESIGNATED_REQUIREMENT}" "$DOCKHOVER_APP"
 codesign --verify --strict --deep "$DOCKHOVER_APP"
 mkdir -p "$DOCKHOVER_ROOT/dist"
-# 保留旧包便于恢复；不删除运行中的应用，也不更改用户的 /Applications。
+# 保留旧包便于恢复；不更改用户的 /Applications。
 if [ -e "$DOCKHOVER_ROOT/dist/DockHover.app" ]; then
     mv "$DOCKHOVER_ROOT/dist/DockHover.app" "$DOCKHOVER_STAGING/DockHover.previous.app"
 fi
 mv "$DOCKHOVER_APP" "$DOCKHOVER_ROOT/dist/DockHover.app"
 printf 'Created %s\n' "$DOCKHOVER_ROOT/dist/DockHover.app"
+
+# 打包完成后重启正在运行的 DockHover，让新构建立即生效。
+# 先发常规退出事件，让 AppDelegate 清理 Launcher 辅助进程；超时再兜底结束主程序。
+if pgrep -x DockHover >/dev/null 2>&1; then
+    osascript -e 'tell application id "com.luckalphie.dockhover" to quit' >/dev/null 2>&1 || true
+    DOCKHOVER_WAIT=0
+    while pgrep -x DockHover >/dev/null 2>&1 && [ "$DOCKHOVER_WAIT" -lt 40 ]; do
+        sleep 0.25
+        DOCKHOVER_WAIT=$((DOCKHOVER_WAIT + 1))
+    done
+    if pgrep -x DockHover >/dev/null 2>&1; then
+        pkill -x DockHover 2>/dev/null || true
+        sleep 0.3
+    fi
+fi
+open "$DOCKHOVER_ROOT/dist/DockHover.app"
+printf 'Restarted %s\n' "$DOCKHOVER_ROOT/dist/DockHover.app"
