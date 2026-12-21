@@ -33,6 +33,7 @@ struct SwitcherView: View {
                             .id(index)
                         }
                     }
+                    .background(ScrollerStyleConfigurator())
                 }
                 .onChange(of: model.selectedIndex) { _, newValue in
                     withAnimation(.easeOut(duration: 0.12)) {
@@ -44,7 +45,11 @@ struct SwitcherView: View {
                 }
             }
         }
-        .padding(14)
+        // 右侧留给系统滚动条的位置更窄，让滚动条贴近面板右边框。
+        .padding(.leading, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 14)
+        .padding(.trailing, 4)
     }
 
     // MARK: - 缩略图预览（可选）
@@ -75,6 +80,40 @@ struct SwitcherView: View {
             }
         }
         .padding(model.inset)
+    }
+}
+
+/// 把 SwiftUI 的 ScrollView 底层 NSScrollView 设为 overlay 滚动条并开启自动隐藏：
+/// 只在滚动时显示，滚动结束或内容未超出时隐藏，而不是常驻一条滚动条。
+private struct ScrollerStyleConfigurator: NSViewRepresentable {
+    final class ProbeView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+            // SwiftUI 在视图刚挂入窗口后还会重新应用一次 scrollerStyle，稍后补一次即可。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.apply() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.apply() }
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            apply()
+        }
+
+        func apply() {
+            guard let scrollView = enclosingScrollView else { return }
+            if scrollView.scrollerStyle != .overlay { scrollView.scrollerStyle = .overlay }
+            if !scrollView.autohidesScrollers { scrollView.autohidesScrollers = true }
+            if !scrollView.hasVerticalScroller { scrollView.hasVerticalScroller = true }
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { ProbeView(frame: .zero) }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async { [weak view] in
+            (view as? ProbeView)?.apply()
+        }
     }
 }
 
