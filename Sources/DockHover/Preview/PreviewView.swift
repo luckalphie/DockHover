@@ -140,9 +140,7 @@ private struct WindowCard: View {
                 }
                 .padding([.horizontal, .bottom], PreviewGeometry.inset)
                 .frame(width: model.width(for: window))
-                .background(isOtherLocation ? Color.accentColor.opacity(hovering ? 0.16 : 0.09) : Color.primary.opacity(hovering ? 0.11 : 0.025),
-                            in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOtherLocation ? Color.accentColor.opacity(0.28) : .clear))
+                .background(Color.primary.opacity(hovering ? 0.11 : 0.025), in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
