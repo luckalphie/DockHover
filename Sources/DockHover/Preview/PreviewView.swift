@@ -54,7 +54,10 @@ private struct WindowCard: View {
     @ObservedObject var model: PreviewModel
     @State private var hovering = false
 
-    private var title: String { window.title.isEmpty ? model.applicationName : window.title }
+    private var title: String {
+        let raw = window.title.isEmpty ? model.applicationName : window.title
+        return ChromeWindowTitle.display(raw, bundleID: model.applicationBundleID)
+    }
     private var isOtherLocation: Bool { !window.isOnCurrentDesktop }
     private var locationLabel: String { window.locationLabel ?? DockHoverLanguage.text("Other location") }
 

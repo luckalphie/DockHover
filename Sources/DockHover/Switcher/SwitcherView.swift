@@ -125,13 +125,15 @@ private struct SwitcherListRow: View {
     let action: () -> Void
     @State private var isHovered = false
 
+    private var displayTitle: String { ChromeWindowTitle.display(item.title, bundleID: item.application.bundleIdentifier) }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.appName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Text(item.title).font(.system(size: 13)).lineLimit(1)
+                    Text(displayTitle).font(.system(size: 13)).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 if selected { Text("⌘⇥").font(.caption2).foregroundStyle(.secondary) }
@@ -144,7 +146,7 @@ private struct SwitcherListRow: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.08), value: isHovered)
-        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", item.title))
+        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", displayTitle))
     }
 
     private var rowBackground: Color {
@@ -166,12 +168,14 @@ private struct SwitcherCard: View {
     let action: () -> Void
     @State private var isHovered = false
 
+    private var displayTitle: String { ChromeWindowTitle.display(item.title, bundleID: item.application.bundleIdentifier) }
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 17, height: 17)
-                    Text(item.title)
+                    Text(displayTitle)
                         .font(.system(size: 12, weight: selected ? .semibold : .regular))
                         .lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
@@ -189,7 +193,7 @@ private struct SwitcherCard: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.08), value: isHovered)
-        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", item.title))
+        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", displayTitle))
     }
 
     private var cardBackground: Color {

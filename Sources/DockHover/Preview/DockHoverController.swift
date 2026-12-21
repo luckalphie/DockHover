@@ -193,6 +193,7 @@ final class DockHoverController {
         self.target = target
         foregroundCache.suspendObservation()
         model.applicationName = target.application.localizedName ?? DockHoverLanguage.text("Application")
+        model.applicationBundleID = target.application.bundleIdentifier
         model.applicationIcon = target.application.icon
         let availableWidth = target.screenFrame.width - 2 * (PreviewGeometry.margin + PreviewGeometry.inset)
         model.cardWidth = min(preferences.cardWidth, max(120, availableWidth))

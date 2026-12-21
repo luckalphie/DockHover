@@ -4,6 +4,7 @@ import Combine
 @MainActor
 final class PreviewModel: ObservableObject {
     @Published var applicationName = ""
+    @Published var applicationBundleID: String?
     @Published var applicationIcon: NSImage?
     @Published var windows: [AccessibleWindow] = []
     @Published var thumbnails: [UUID: Thumbnail] = [:]
@@ -60,6 +61,7 @@ final class PreviewModel: ObservableObject {
         message = nil
         applicationIcon = nil
         applicationName = ""
+        applicationBundleID = nil
         isOperating = false
         requiresScreenPermission = false
         captureSourceListUnavailable = false
