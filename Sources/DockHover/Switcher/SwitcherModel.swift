@@ -23,7 +23,8 @@ final class SwitcherModel: ObservableObject {
 
     // 文字列表布局（原 WindowSwitcher 风格）
     let listWidth: CGFloat = 460
-    let rowHeight: CGFloat = 50
+    /// 列表行实际高度（图标 + 双行文字 + 内边距，约 41pt）加 4pt 间距。
+    let rowHeight: CGFloat = 45
     let listHeaderHeight: CGFloat = 54
 
     /// 缩略图模式当前页实际列数（不超过候选数，避免单卡时面板过宽）。
