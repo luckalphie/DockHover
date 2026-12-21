@@ -30,6 +30,11 @@ struct SettingsView: View {
                     subtitleKey: "Full-screen app grid with search, folders and drag-and-drop arrangement.",
                     symbol: "square.grid.3x3",
                     isEnabled: \.launcherEnabled),
+        SettingsTab(section: .metrics, group: .features,
+                    titleKey: "System monitor",
+                    subtitleKey: "Show CPU, memory, temperature and network metrics in the menu bar.",
+                    symbol: "chart.bar.xaxis",
+                    isEnabled: \.metricsEnabled),
         SettingsTab(section: .general, group: .other,
                     titleKey: "General",
                     subtitleKey: "Appearance and language.",
@@ -205,6 +210,7 @@ struct SettingsView: View {
                 case .indicator: IndicatorSettingsView(preferences: context.preferences)
                 case .clipboard: ClipboardSettingsView(preferences: context.preferences, clipboard: context.clipboard, options: context.clipboard.options)
                 case .launcher: LauncherSettingsView(preferences: context.preferences, launcher: context.launcher)
+                case .metrics: MetricsSettingsView(preferences: context.preferences)
                 case .permissions: PermissionsSettingsView(preferences: context.preferences, permissions: context.permissions, showDemo: context.showDemo)
                 case .about: AboutSettingsView(showDemo: context.showDemo)
                 }

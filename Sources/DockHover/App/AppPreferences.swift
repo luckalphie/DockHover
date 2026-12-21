@@ -29,6 +29,14 @@ final class AppPreferences: ObservableObject {
     @Published var desktopIndicatorCornerBadge: Bool { didSet { defaults.set(desktopIndicatorCornerBadge, forKey: "desktopIndicatorCornerBadge") } }
     @Published var clipboardHistoryEnabled: Bool { didSet { defaults.set(clipboardHistoryEnabled, forKey: "clipboardHistoryEnabled") } }
     @Published var launcherEnabled: Bool { didSet { defaults.set(launcherEnabled, forKey: "launcherEnabled") } }
+    @Published var metricsEnabled: Bool { didSet { defaults.set(metricsEnabled, forKey: "metricsEnabled") } }
+    @Published var metricsShowCPU: Bool { didSet { defaults.set(metricsShowCPU, forKey: "metricsShowCPU") } }
+    @Published var metricsShowMemory: Bool { didSet { defaults.set(metricsShowMemory, forKey: "metricsShowMemory") } }
+    @Published var metricsShowSensor: Bool { didSet { defaults.set(metricsShowSensor, forKey: "metricsShowSensor") } }
+    @Published var metricsShowNetwork: Bool { didSet { defaults.set(metricsShowNetwork, forKey: "metricsShowNetwork") } }
+    @Published var metricsMemoryDisplay: MetricsMemoryDisplay {
+        didSet { defaults.set(metricsMemoryDisplay.rawValue, forKey: "metricsMemoryDisplay") }
+    }
     @Published var switcherDisplayMode: SwitcherDisplayMode {
         didSet { defaults.set(switcherDisplayMode.rawValue, forKey: "switcherDisplayMode") }
     }
@@ -59,6 +67,12 @@ final class AppPreferences: ObservableObject {
         desktopIndicatorCornerBadge = defaults.object(forKey: "desktopIndicatorCornerBadge") as? Bool ?? false
         clipboardHistoryEnabled = defaults.object(forKey: "clipboardHistoryEnabled") as? Bool ?? false
         launcherEnabled = defaults.object(forKey: "launcherEnabled") as? Bool ?? false
+        metricsEnabled = defaults.object(forKey: "metricsEnabled") as? Bool ?? false
+        metricsShowCPU = defaults.object(forKey: "metricsShowCPU") as? Bool ?? true
+        metricsShowMemory = defaults.object(forKey: "metricsShowMemory") as? Bool ?? true
+        metricsShowSensor = defaults.object(forKey: "metricsShowSensor") as? Bool ?? true
+        metricsShowNetwork = defaults.object(forKey: "metricsShowNetwork") as? Bool ?? true
+        metricsMemoryDisplay = MetricsMemoryDisplay(rawValue: defaults.string(forKey: "metricsMemoryDisplay") ?? "") ?? .percent
         switcherDisplayMode = SwitcherDisplayMode(rawValue: defaults.string(forKey: "switcherDisplayMode") ?? "") ?? .list
         switcherShowsThumbnails = defaults.object(forKey: "switcherShowsThumbnails") as? Bool ?? true
         switcherShowsOtherDisplays = defaults.object(forKey: "switcherShowsOtherDisplays") as? Bool ?? false

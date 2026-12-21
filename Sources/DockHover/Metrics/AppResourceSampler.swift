@@ -1,0 +1,187 @@
+import AppKit
+import Darwin
+
+/// 某个 App（含其全部进程）的内存占用汇总。
+struct AppMemoryUsage: Identifiable {
+    let id: String
+    let name: String
+    let icon: NSImage?
+    let bytes: UInt64
+}
+
+/// 某个 App（含其全部进程）的实时网速汇总。
+struct AppNetworkUsage: Identifiable {
+    let id: String
+    let name: String
+    let icon: NSImage?
+    let uploadBytesPerSecond: Double
+    let downloadBytesPerSecond: Double
+
+    var totalBytesPerSecond: Double { uploadBytesPerSecond + downloadBytesPerSecond }
+}
+
+/// 网速排行的合并规则：保留最多 20 个 App；本轮没有网速的 App 不删除，沉到列表后面。
+enum AppNetworkRanking {
+    static let maxApps = 20
+
+    static func merged(previous: [AppNetworkUsage], current: [AppNetworkUsage],
+                       limit: Int = maxApps) -> [AppNetworkUsage] {
+        let previousOrder = Dictionary(uniqueKeysWithValues: previous.enumerated().map { ($0.element.id, $0.offset) })
+        var byID: [String: AppNetworkUsage] = [:]
+        for row in current { byID[row.id] = row }
+        for row in previous where byID[row.id] == nil {
+            byID[row.id] = AppNetworkUsage(id: row.id, name: row.name, icon: row.icon,
+                                           uploadBytesPerSecond: 0, downloadBytesPerSecond: 0)
+        }
+        return byID.values.sorted { lhs, rhs in
+            if lhs.totalBytesPerSecond != rhs.totalBytesPerSecond {
+                return lhs.totalBytesPerSecond > rhs.totalBytesPerSecond
+            }
+            let leftOrder = previousOrder[lhs.id] ?? Int.max
+            let rightOrder = previousOrder[rhs.id] ?? Int.max
+            if leftOrder != rightOrder { return leftOrder < rightOrder }
+            return lhs.name < rhs.name
+        }.prefix(limit).map { $0 }
+    }
+}
+
+/// 从可执行文件路径推导所属 App 的稳定标识与显示名。
+enum AppResourcePath {
+    /// 取路径中最外层的 .app 包（也兼容 .app.bundle 这样的临时签名副本），
+    /// 让 Chrome / Electron 等 App 的 Helper 进程与主进程归到同一个 App。
+    static func appBundlePath(forExecutablePath path: String) -> String? {
+        guard path.hasPrefix("/") else { return nil }
+        let components = path.split(separator: "/", omittingEmptySubsequences: true)
+        var parts: [String] = []
+        for component in components {
+            parts.append(String(component))
+            if component.lowercased().contains(".app") {
+                return "/" + parts.joined(separator: "/")
+            }
+        }
+        return nil
+    }
+
+    static func appDisplayName(forBundlePath path: String) -> String {
+        let last = (path as NSString).lastPathComponent
+        if let range = last.range(of: ".app", options: .caseInsensitive) {
+            let name = String(last[..<range.lowerBound])
+            if !name.isEmpty { return name }
+        }
+        return last
+    }
+}
+
+/// 进程级资源采样：按「负责进程」（responsible process）把一个 App 的所有进程归组。
+@MainActor
+final class AppResourceSampler {
+    private struct Identity {
+        let name: String
+        let icon: NSImage?
+    }
+
+    private var identities: [String: Identity] = [:]
+
+    private typealias ResponsibilityFunction = @convention(c) (pid_t, UnsafeMutablePointer<pid_t>) -> Int32
+    private static let responsibilityFunction: ResponsibilityFunction? = {
+        guard let handle = dlopen(nil, RTLD_NOW),
+              let symbol = dlsym(handle, "responsibility_get_pid_responsible_for_pid") else { return nil }
+        return unsafeBitCast(symbol, to: ResponsibilityFunction.self)
+    }()
+
+    // MARK: - Memory
+
+    /// 内存占用排行：对每个进程取 `ri_phys_footprint`，按负责进程归到所属 App 后求和。
+    func sampleMemory(limit: Int = 20) -> [AppMemoryUsage] {
+        var totals: [String: UInt64] = [:]
+        for pid in Self.allProcessIDs() {
+            guard let footprint = Self.physicalFootprint(pid: pid), footprint > 0 else { continue }
+            guard let bundlePath = Self.appBundlePath(for: pid) else { continue }
+            totals[bundlePath, default: 0] += footprint
+        }
+        // 先排序截断，再为前 limit 个 App 建图标 / 名称，避免为全部进程组创建 NSImage。
+        let top = totals.sorted { lhs, rhs in
+            lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+        }.prefix(limit)
+        return top.map { entry in
+            let identity = identity(for: entry.key)
+            return AppMemoryUsage(id: entry.key, name: identity.name, icon: identity.icon, bytes: entry.value)
+        }
+    }
+
+    // MARK: - Network
+
+    /// 把进程级网速归到 App：同一 App 的全部进程相加（发送和接收分别累计）。
+    func networkUsage(from rates: [pid_t: (upload: Double, download: Double)], limit: Int = 20) -> [AppNetworkUsage] {
+        var totals: [String: (upload: Double, download: Double)] = [:]
+        for (pid, rate) in rates {
+            guard rate.upload > 0 || rate.download > 0, let bundlePath = Self.appBundlePath(for: pid) else { continue }
+            let current = totals[bundlePath] ?? (0, 0)
+            totals[bundlePath] = (current.upload + rate.upload, current.download + rate.download)
+        }
+        let top = totals.sorted { lhs, rhs in
+            let left = lhs.value.upload + lhs.value.download
+            let right = rhs.value.upload + rhs.value.download
+            if left != right { return left > right }
+            return lhs.key < rhs.key
+        }.prefix(limit)
+        return top.map { entry in
+            let identity = identity(for: entry.key)
+            return AppNetworkUsage(id: entry.key, name: identity.name, icon: identity.icon,
+                                   uploadBytesPerSecond: entry.value.upload,
+                                   downloadBytesPerSecond: entry.value.download)
+        }
+    }
+
+    // MARK: - Identity
+
+    private func identity(for bundlePath: String) -> Identity {
+        if let cached = identities[bundlePath] { return cached }
+        let name = AppResourcePath.appDisplayName(forBundlePath: bundlePath)
+        let icon = NSWorkspace.shared.icon(forFile: bundlePath)
+        let identity = Identity(name: name, icon: icon)
+        identities[bundlePath] = identity
+        return identity
+    }
+
+    // MARK: - Process helpers
+
+    private static func appBundlePath(for pid: pid_t) -> String? {
+        let responsible = responsiblePID(for: pid)
+        guard let path = executablePath(pid: responsible) else { return nil }
+        return AppResourcePath.appBundlePath(forExecutablePath: path)
+    }
+
+    private static func responsiblePID(for pid: pid_t) -> pid_t {
+        var responsible: pid_t = 0
+        if let function = responsibilityFunction, function(pid, &responsible) == 0, responsible > 0 {
+            return responsible
+        }
+        return pid
+    }
+
+    private static func allProcessIDs() -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: 8192)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard count > 0 else { return [] }
+        return Array(pids.prefix(Int(count))).filter { $0 > 0 }
+    }
+
+    private static func physicalFootprint(pid: pid_t) -> UInt64? {
+        var info = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+            }
+        }
+        guard result == 0 else { return nil }
+        return info.ri_phys_footprint
+    }
+
+    private static func executablePath(pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return String(cString: buffer)
+    }
+}

@@ -1,0 +1,187 @@
+import AppKit
+import Combine
+
+/// 菜单栏系统监控：每秒采样 CPU / 内存 / 温度 / 网络，在独立状态栏项用双行布局展示。
+/// 点击状态栏项弹出「内存 / 网速」排行面板。
+@MainActor
+final class SystemMetricsController: NSObject {
+    private let preferences: AppPreferences
+    private let sampler = SystemMetricsSampler()
+    private var statusItem: NSStatusItem?
+    private var metricsPanel: MetricsPanelController?
+    private var timer: Timer?
+    private var snapshot = MetricsSnapshot()
+    private var isEnabled = false
+    private var enabledSink: AnyCancellable?
+    private var optionSinks = Set<AnyCancellable>()
+    private var sleepObservers: [NSObjectProtocol] = []
+    private var isSleeping = false
+    var openSettings: (() -> Void)?
+
+    init(preferences: AppPreferences) {
+        self.preferences = preferences
+    }
+
+    func start() {
+        enabledSink = preferences.$metricsEnabled
+            .removeDuplicates()
+            .sink { [weak self] enabled in
+                Task { @MainActor in self?.setEnabled(enabled) }
+            }
+        let optionSink = Publishers.CombineLatest4(
+            preferences.$metricsShowCPU,
+            preferences.$metricsShowMemory,
+            preferences.$metricsShowSensor,
+            preferences.$metricsShowNetwork
+        )
+        .combineLatest(preferences.$metricsMemoryDisplay)
+        .dropFirst()
+        .sink { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+        optionSinks.insert(optionSink)
+
+        let panel = MetricsPanelController()
+        panel.anchorProvider = { [weak self] in self?.statusItem?.button?.window }
+        panel.openSettings = { [weak self] in self?.openSettings?() }
+        panel.disableMetrics = { [weak self] in self?.preferences.metricsEnabled = false }
+        metricsPanel = panel
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        sleepObservers = [
+            workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.suspendSampling() }
+            },
+            workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.resumeSampling() }
+            },
+        ]
+    }
+
+    func stop() {
+        metricsPanel?.hide()
+        enabledSink?.cancel()
+        enabledSink = nil
+        optionSinks.removeAll()
+        for observer in sleepObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        sleepObservers.removeAll()
+        setEnabled(false)
+    }
+
+    func refreshLocalization() {
+        statusItem?.button?.toolTip = DockHoverLanguage.text("System monitor")
+    }
+
+    // MARK: - Enable / disable
+
+    private func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
+        isEnabled = enabled
+        if enabled {
+            installStatusItem()
+            sampler.reset()
+            refresh()
+            startTimer()
+        } else {
+            metricsPanel?.hide()
+            stopTimer()
+            removeStatusItem()
+            sampler.reset()
+            snapshot = MetricsSnapshot()
+        }
+    }
+
+    private func startTimer() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// 睡眠 / 锁屏期间暂停每秒采样，避免无意义的唤醒；唤醒后重建基线再恢复。
+    private func suspendSampling() {
+        isSleeping = true
+        stopTimer()
+    }
+
+    private func resumeSampling() {
+        guard isSleeping else { return }
+        isSleeping = false
+        sampler.reset()
+        if isEnabled {
+            refresh()
+            startTimer()
+        }
+    }
+
+    private func tick() {
+        guard isEnabled else { return }
+        guard displayOptions.hasAnyMetric else { return }
+        snapshot = sampler.sample(options: displayOptions)
+        refreshImage()
+    }
+
+    private func refresh() {
+        guard displayOptions.hasAnyMetric else {
+            refreshImage()
+            return
+        }
+        snapshot = sampler.sample(options: displayOptions)
+        refreshImage()
+    }
+
+    // MARK: - Status item
+
+    private func installStatusItem() {
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(toggleMetricsPanel)
+        }
+        statusItem = item
+    }
+
+    private func removeStatusItem() {
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+        }
+        statusItem = nil
+    }
+
+    private var displayOptions: MetricsDisplayOptions {
+        MetricsDisplayOptions(showCPU: preferences.metricsShowCPU,
+                              showMemory: preferences.metricsShowMemory,
+                              showSensor: preferences.metricsShowSensor,
+                              showNetwork: preferences.metricsShowNetwork,
+                              memoryDisplay: preferences.metricsMemoryDisplay)
+    }
+
+    private func refreshImage() {
+        guard let statusItem else { return }
+        guard isEnabled else { return }
+        let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: displayOptions)
+        guard let image = MetricsStatusDrawing.image(for: blocks), let button = statusItem.button else {
+            statusItem.isVisible = false
+            return
+        }
+        statusItem.isVisible = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.toolTip = DockHoverLanguage.text("System monitor")
+        button.setAccessibilityLabel(DockHoverLanguage.text("System monitor"))
+    }
+
+    // MARK: - Panel
+
+    @objc private func toggleMetricsPanel() {
+        metricsPanel?.toggle()
+    }
+}

@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var desktopIndicator: DesktopIndicatorController!
     private var clipboard: ClipboardController!
     private var launcher: LauncherController!
+    private var metrics: SystemMetricsController!
     private var launcherSink: AnyCancellable?
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
@@ -59,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var indicatorItem: NSMenuItem!
     private var clipboardItem: NSMenuItem!
     private var launcherItem: NSMenuItem!
+    private var metricsItem: NSMenuItem!
     private var settingsItem: NSMenuItem!
     private var aboutItem: NSMenuItem!
     private var updatesItem: NSMenuItem!
@@ -110,6 +112,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] enabled in
                 Task { @MainActor in self?.launcher?.setEnabled(enabled) }
             }
+        metrics = SystemMetricsController(preferences: preferences)
+        metrics.openSettings = { [weak self] in
+            self?.settingsSelection.show(.metrics)
+            self?.showSettings()
+        }
+        metrics.start()
         if !permissions.accessibility { settingsSelection.show(.permissions) }
         if !permissions.accessibility || !UserDefaults.standard.bool(forKey: "hasOpenedSettings") { showSettings() }
         if CommandLine.arguments.contains("--open-settings") { showLauncherSettings() }
@@ -176,6 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable launcher"), action: #selector(toggleLauncher), keyEquivalent: "")
         launcherItem.target = self
         menu.addItem(launcherItem)
+        metricsItem = NSMenuItem(title: DockHoverLanguage.text("Enable system monitor"), action: #selector(toggleMetrics), keyEquivalent: "")
+        metricsItem.target = self
+        menu.addItem(metricsItem)
         menu.addItem(.separator())
 
         // 操作组：位于功能开关下方；打开启动器仅在启用启动器功能时显示。
@@ -215,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         indicatorItem.title = DockHoverLanguage.text("Enable desktop indicator")
         clipboardItem.title = DockHoverLanguage.text("Enable clipboard history")
         launcherItem.title = DockHoverLanguage.text("Enable launcher")
+        metricsItem.title = DockHoverLanguage.text("Enable system monitor")
         settingsItem.title = DockHoverLanguage.text("Settings…")
         aboutItem.title = DockHoverLanguage.text("About DockHover")
         updatesItem.title = DockHoverLanguage.text("Check for Updates…")
@@ -225,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         mainCloseItem.title = DockHoverLanguage.text("Close Window")
         statusItem.button?.toolTip = DockHoverLanguage.text("DockHover · hover to preview, click to switch")
         desktopIndicator?.refreshLocalization()
+        metrics?.refreshLocalization()
         clipboard?.refreshLocalization()
         launcher?.syncLanguage(DockHoverLanguage.preference)
         settingsWindow?.title = DockHoverLanguage.text("DockHover Settings")
@@ -239,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         indicatorItem.state = preferences.desktopIndicatorEnabled ? .on : .off
         clipboardItem.state = preferences.clipboardHistoryEnabled ? .on : .off
         launcherItem.state = preferences.launcherEnabled ? .on : .off
+        metricsItem.state = preferences.metricsEnabled ? .on : .off
         permissions.refresh()
     }
 
@@ -269,6 +283,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleLauncher() {
         preferences.launcherEnabled.toggle()
+    }
+
+    @objc private func toggleMetrics() {
+        preferences.metricsEnabled.toggle()
     }
 
     @objc func showSettings() {
@@ -333,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcher?.stop()
         clipboard?.stop()
         desktopIndicator?.stop()
+        metrics?.stop()
         switcher?.stop()
         controller?.stop()
     }
