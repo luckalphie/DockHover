@@ -81,11 +81,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         configureMainMenu()
         configureMenu()
-        controller = DockHoverController(preferences: preferences, permissions: permissions)
+        let providers = AppProviderComposition.makeRegistry()
+        controller = DockHoverController(preferences: preferences, permissions: permissions, providers: providers)
         controller.openSettings = { [weak self] in self?.showSettings() }
         switcher = SwitcherController(preferences: preferences, permissions: permissions,
                                       catalog: controller.catalog, capture: controller.capture,
-                                      thumbnailStore: controller.foregroundCache.thumbnailStore)
+                                      thumbnailStore: controller.foregroundCache.thumbnailStore,
+                                      providers: providers)
         controller.isSwitcherActive = { [weak self] in self?.switcher?.isActive ?? false }
         switcher.onWillBeginSession = { [weak self] in self?.controller?.switcherWillBegin() }
         switcher.onFocusChanged = { [weak self] in self?.controller.foregroundChanged() }
@@ -324,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let window = NSWindow(contentRect: CGRect(origin: .zero, size: model.panelSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = DockHoverLanguage.text("DockHover Sample · no screen capture")
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: PreviewView(model: model))
+            window.contentView = NSHostingView(rootView: PreviewView(model: model, providers: DemoPreview.providers))
             window.center()
             demoWindow = window
         }

@@ -3,6 +3,8 @@ import SwiftUI
 
 @MainActor
 enum DemoPreview {
+    static let providers = AppProviderComposition.makeRegistry()
+
     static func model() -> PreviewModel {
         let model = PreviewModel()
         model.applicationName = DockHoverLanguage.text("Demo application · not real windows")
@@ -49,7 +51,7 @@ enum DemoPreview {
 
     static func export(to url: URL) throws {
         let model = model()
-        let host = NSHostingView(rootView: PreviewView(model: model))
+        let host = NSHostingView(rootView: PreviewView(model: model, providers: providers))
         host.frame = CGRect(origin: .zero, size: model.panelSize)
         host.appearance = NSAppearance(named: .darkAqua)
         host.layoutSubtreeIfNeeded()

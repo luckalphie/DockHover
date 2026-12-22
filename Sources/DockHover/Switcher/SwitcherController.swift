@@ -11,6 +11,7 @@ final class SwitcherController {
     private let catalog: WindowCatalog
     private let capture: WindowCapture
     private let thumbnailStore: ThumbnailStore
+    private let providers: AppProviderRegistry
     private let model = SwitcherModel()
     private let monitor = SwitcherHotkeyMonitor()
     private lazy var activator: WindowActivationCoordinator = WindowActivationCoordinator(catalog: catalog) { [weak self] key in
@@ -52,12 +53,14 @@ final class SwitcherController {
     var isActive: Bool { state.sessionActive || panel?.isVisible == true }
 
     init(preferences: AppPreferences, permissions: PermissionStore,
-         catalog: WindowCatalog, capture: WindowCapture, thumbnailStore: ThumbnailStore) {
+         catalog: WindowCatalog, capture: WindowCapture, thumbnailStore: ThumbnailStore,
+         providers: AppProviderRegistry) {
         self.preferences = preferences
         self.permissions = permissions
         self.catalog = catalog
         self.capture = capture
         self.thumbnailStore = thumbnailStore
+        self.providers = providers
         configurePanel()
     }
 
@@ -490,7 +493,7 @@ final class SwitcherController {
         panel.isReleasedWhenClosed = false
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let host = FirstMouseHostingView(rootView: SwitcherView(model: model, onSelect: { [weak self] index in
+        let host = FirstMouseHostingView(rootView: SwitcherView(model: model, providers: providers, onSelect: { [weak self] index in
             self?.selectFromMouse(index)
         }))
         host.sizingOptions = []

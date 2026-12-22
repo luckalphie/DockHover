@@ -10,7 +10,7 @@ final class DockHoverController {
     private let preferences: AppPreferences
     private let permissions: PermissionStore
     private let dock = DockObserver()
-    private let windowOwnerResolver = WindowOwnerResolver(resolvers: [WebHubWindowResolver()])
+    private let providers: AppProviderRegistry
     let catalog: WindowCatalog
     let capture = WindowCapture()
     let foregroundCache: ForegroundPreviewCache
@@ -39,7 +39,8 @@ final class DockHoverController {
     var openSettings: (() -> Void)?
     var isSwitcherActive: (() -> Bool)?
 
-    init(preferences: AppPreferences, permissions: PermissionStore) {
+    init(preferences: AppPreferences, permissions: PermissionStore, providers: AppProviderRegistry) {
+        self.providers = providers
         // Core 不直接操作 NSApp：跨桌面激活时「让本应用成为前台」的能力由预览层注入。
         let catalog = WindowCatalog(ownApplicationActivator: {
             NSApp.activate(ignoringOtherApps: true)
@@ -145,7 +146,7 @@ final class DockHoverController {
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.acceptsMouseMovedEvents = true
-        let host = FirstMouseHostingView(rootView: PreviewView(model: model))
+        let host = FirstMouseHostingView(rootView: PreviewView(model: model, providers: providers))
         host.sizingOptions = []
         panel.contentView = host
     }
@@ -214,7 +215,7 @@ final class DockHoverController {
         logger.notice("preview-begin pid=\(target.pid, privacy: .public) panelVisible=\(self.panel.isVisible, privacy: .public) suppressed=\(self.hover.suppressedUntilExit, privacy: .public) mouse=(\(mouse.x, privacy: .public),\(mouse.y, privacy: .public)) anchor=(\(target.anchor.minX, privacy: .public),\(target.anchor.minY, privacy: .public),\(target.anchor.width, privacy: .public),\(target.anchor.height, privacy: .public))")
         dismiss()
         self.target = target
-        let owner = windowOwnerResolver.owner(for: target.application)
+        let owner = providers.owner(for: target.application)
         windowOwner = owner
         foregroundCache.suspendObservation()
         model.applicationName = target.application.localizedName ?? DockHoverLanguage.text("Application")
@@ -247,7 +248,7 @@ final class DockHoverController {
         guard now >= messageExpiresAt else { return }
         nextRefresh = now + 6
         let currentSession = session
-        let owner = windowOwnerResolver.owner(for: application)
+        let owner = providers.owner(for: application)
         refreshTask = Task { [weak self] in
             guard let self else { return }
             await refreshWindows(for: owner, session: currentSession)

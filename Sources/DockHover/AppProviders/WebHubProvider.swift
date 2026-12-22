@@ -5,9 +5,14 @@ import AppKit
 /// WebHub 的每个站点 `.app`（bundle id `cn.webhub.runner.<id>`）只提供 Dock 身份，
 /// 真正的窗口由 `cn.webhub.launcher` 宿主进程创建，标题格式为 `站点名 - 网页标题`。
 /// 悬停站点图标时用宿主的进程和标题前缀，才能找到属于这个站点的窗口。
-struct WebHubWindowResolver: WindowOwnerResolving {
+struct WebHubProvider: WindowOwnerProviding {
     static let hostBundleID = "cn.webhub.launcher"
     static let runnerBundlePrefix = "cn.webhub.runner."
+
+    /// 把本提供者注册到注册表（由应用启动处调用）。
+    static func register(in registry: AppProviderRegistry) {
+        registry.register(WebHubProvider())
+    }
 
     func owner(for application: NSRunningApplication) -> WindowOwner? {
         guard let bundleID = application.bundleIdentifier,

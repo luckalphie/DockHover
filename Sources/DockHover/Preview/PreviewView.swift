@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PreviewView: View {
     @ObservedObject var model: PreviewModel
+    @ObservedObject var providers: AppProviderRegistry
     @State private var draggingNumber: CGWindowID?
     @State private var dragTranslation: CGSize = .zero
     @State private var dragTargetIndex: Int = 0
@@ -11,7 +12,7 @@ struct PreviewView: View {
         VStack(spacing: 0) {
             HStack(spacing: PreviewGeometry.spacing) {
                 ForEach(model.visibleWindows) { window in
-                    WindowCard(window: window, thumbnail: model.thumbnail(for: window), model: model)
+                    WindowCard(window: window, thumbnail: model.thumbnail(for: window), model: model, providers: providers)
                         .offset(x: draggingNumber == window.windowNumber ? dragTranslation.width : slotOffset(for: window, model: model))
                         .scaleEffect(draggingNumber == window.windowNumber ? 1.04 : 1)
                         .shadow(radius: draggingNumber == window.windowNumber ? 10 : 0)
@@ -107,11 +108,12 @@ private struct WindowCard: View {
     let window: AccessibleWindow
     let thumbnail: Thumbnail
     @ObservedObject var model: PreviewModel
+    let providers: AppProviderRegistry
     @State private var hovering = false
 
     private var title: String {
         let raw = window.title.isEmpty ? model.applicationName : window.title
-        return ChromeWindowTitle.display(raw, bundleID: model.applicationBundleID)
+        return providers.displayTitle(raw, bundleID: model.applicationBundleID)
     }
     private var isOtherLocation: Bool { !window.isOnCurrentDesktop }
     private var locationLabel: String { window.locationLabel ?? DockHoverLanguage.text("Other location") }

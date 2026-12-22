@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SwitcherView: View {
     @ObservedObject var model: SwitcherModel
+    @ObservedObject var providers: AppProviderRegistry
     let onSelect: (Int) -> Void
 
     var body: some View {
@@ -27,7 +28,7 @@ struct SwitcherView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(model.items.indices), id: \.self) { index in
-                            SwitcherListRow(item: model.items[index], selected: index == model.selectedIndex) {
+                            SwitcherListRow(item: model.items[index], providers: providers, selected: index == model.selectedIndex) {
                                 onSelect(index)
                             }
                             .id(index)
@@ -62,7 +63,7 @@ struct SwitcherView: View {
                 HStack(spacing: model.spacing) {
                     ForEach(Array(row.enumerated()), id: \.element.id) { offset, item in
                         let index = model.page * max(1, model.pageSize) + rowIndex * cols + offset
-                        SwitcherCard(item: item, thumbnail: model.thumbnail(for: item),
+                        SwitcherCard(item: item, thumbnail: model.thumbnail(for: item), providers: providers,
                                      selected: index == model.selectedIndex,
                                      cardWidth: model.cardWidth, cardHeight: model.cardHeight,
                                      imageHeight: model.imageHeight) {
@@ -121,11 +122,12 @@ private struct ScrollerStyleConfigurator: NSViewRepresentable {
 
 private struct SwitcherListRow: View {
     let item: SwitcherWindow
+    let providers: AppProviderRegistry
     let selected: Bool
     let action: () -> Void
     @State private var isHovered = false
 
-    private var displayTitle: String { ChromeWindowTitle.display(item.title, bundleID: item.application.bundleIdentifier) }
+    private var displayTitle: String { providers.displayTitle(item.title, bundleID: item.application.bundleIdentifier) }
 
     var body: some View {
         Button(action: action) {
@@ -161,6 +163,7 @@ private struct SwitcherListRow: View {
 private struct SwitcherCard: View {
     let item: SwitcherWindow
     let thumbnail: Thumbnail
+    let providers: AppProviderRegistry
     let selected: Bool
     let cardWidth: CGFloat
     let cardHeight: CGFloat
@@ -168,7 +171,7 @@ private struct SwitcherCard: View {
     let action: () -> Void
     @State private var isHovered = false
 
-    private var displayTitle: String { ChromeWindowTitle.display(item.title, bundleID: item.application.bundleIdentifier) }
+    private var displayTitle: String { providers.displayTitle(item.title, bundleID: item.application.bundleIdentifier) }
 
     var body: some View {
         Button(action: action) {
