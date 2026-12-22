@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ClipboardSettingsView: SettingsPane {
     @ObservedObject var preferences: AppPreferences
@@ -133,16 +131,8 @@ struct ClipboardSettingsView: SettingsPane {
     }
 
     private func chooseApps() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        if panel.runModal() == .OK {
-            for url in panel.urls {
-                options.addIgnoredApp(url)
-            }
+        for bundleID in AppPicker.chooseBundleIDs() {
+            options.addIgnoredApp(bundleID)
         }
     }
 }

@@ -53,6 +53,10 @@ final class ClipboardOptions: ObservableObject {
 
     func addIgnoredApp(_ url: URL) {
         guard let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
+        addIgnoredApp(bundleID)
+    }
+
+    func addIgnoredApp(_ bundleID: String) {
         guard !ignoredBundleIDs.contains(bundleID) else { return }
         ignoredBundleIDs.append(bundleID)
     }
@@ -62,9 +66,6 @@ final class ClipboardOptions: ObservableObject {
     }
 
     func displayName(forBundleID bundleID: String) -> String {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            return url.deletingPathExtension().lastPathComponent
-        }
-        return bundleID
+        AppPicker.displayName(forBundleID: bundleID)
     }
 }
