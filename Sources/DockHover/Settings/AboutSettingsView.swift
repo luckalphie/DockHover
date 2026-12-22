@@ -41,6 +41,9 @@ struct AboutSettingsView: SettingsPane {
                     Label(DockHoverLanguage.text("Clear in-memory thumbnails on lock or pause"), systemImage: "memorychip")
                     Label(DockHoverLanguage.text("Operate windows through system interfaces only"), systemImage: "macwindow")
                     Label(DockHoverLanguage.text("GitHub Releases is accessed only when you check for updates manually"), systemImage: "arrow.triangle.2.circlepath")
+                    Link(destination: URL(string: "https://github.com/luckalphie/DockHover")!) {
+                        Label(DockHoverLanguage.text("View project on GitHub"), systemImage: "link")
+                    }
                 }
                 .font(.system(size: 12)).foregroundStyle(.secondary)
 
