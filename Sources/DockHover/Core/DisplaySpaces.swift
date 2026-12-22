@@ -131,7 +131,7 @@ enum DisplaySpaces {
         return windows
     }
 
-    /// 切换到指定的普通桌面 Space。优先用 spaceID 反查 display UUID，与 yabai 的做法一致。
+    /// 切换到指定的普通桌面 Space。优先用 spaceID 反查 display UUID，取不到时退回传入的显示器 ID。
     @MainActor
     @discardableResult
     static func activateSpace(_ spaceID: UInt64, onDisplay fallbackDisplayID: String) -> Bool {

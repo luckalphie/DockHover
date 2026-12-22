@@ -413,17 +413,12 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
 
     private func navigate(to target: DesktopSpaceTarget, intent: UUID) async {
         guard let source = currentSpace(for: target), source != target.spaceID else { return }
-        let sourcePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let activePIDs = Set(DisplaySpaces.appPIDs(onSpace: source))
         let windows = DisplaySpaces.spaceWindows(onSpace: target.spaceID)
         let preferred = windows.first { !activePIDs.contains($0.pid) } ?? windows.first
         if let window = preferred, await catalog.revealSpace(spaceID: target.spaceID, window: window, intent: intent) {
-            for _ in 0..<10 {
-                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
-                guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
-                let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-                if front != nil && front != sourcePID && front != window.pid { return }
-            }
+            // `revealSpace` 已通过统一 focus 流程确认桌面切换成功；这里只做最终状态检查。
+            guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
         }
         guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
         DisplaySpaces.activateSpace(target.spaceID, onDisplay: target.displayID)

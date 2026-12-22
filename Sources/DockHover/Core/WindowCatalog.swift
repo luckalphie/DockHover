@@ -6,6 +6,14 @@ actor WindowCatalog {
     private(set) var verifiedWindows: [pid_t: [CGWindowID: AccessibleWindow]] = [:]
     nonisolated let navigation = NavigationIntent()
     let actionLogger = Logger(subsystem: "com.luckalphie.dockhover", category: "WindowAction")
+    /// App 层注入：让本应用成为前台（跨桌面激活时先失活再重新激活目标应用）。
+    /// Core 不直接引用 `NSApp`；未注入时返回 false，激活流程跳过等待。
+    let ownApplicationActivator: @MainActor @Sendable () -> Bool
+
+    init(ownApplicationActivator: (@MainActor @Sendable () -> Bool)? = nil) {
+        self.ownApplicationActivator = ownApplicationActivator ?? { false }
+    }
+
     nonisolated func groupedWindows(_ windows: [AccessibleWindow], for application: NSRunningApplication,
                         locations: [WindowDescriptor]) async -> [AccessibleWindow] {
         guard windows.count > 1, windows.contains(where: { $0.element != nil }), !Task.isCancelled else { return windows }

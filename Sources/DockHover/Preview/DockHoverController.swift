@@ -40,7 +40,11 @@ final class DockHoverController {
     var isSwitcherActive: (() -> Bool)?
 
     init(preferences: AppPreferences, permissions: PermissionStore) {
-        let catalog = WindowCatalog()
+        // Core 不直接操作 NSApp：跨桌面激活时「让本应用成为前台」的能力由预览层注入。
+        let catalog = WindowCatalog(ownApplicationActivator: {
+            NSApp.activate(ignoringOtherApps: true)
+            return true
+        })
         self.catalog = catalog
         self.foregroundCache = ForegroundPreviewCache(catalog: catalog)
         self.preferences = preferences

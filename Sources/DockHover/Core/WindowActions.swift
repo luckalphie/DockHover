@@ -1,51 +1,6 @@
 import AppKit
 import ApplicationServices
-import Darwin
 import os
-
-private typealias SetFrontProcessWindowFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
-private typealias PostEventRecordFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>) -> CGError
-private let setFrontProcessWindowFunction: SetFrontProcessWindowFunction? = {
-    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let symbol = dlsym(skyLight, "_SLPSSetFrontProcessWithOptions") else { return nil }
-    return unsafeBitCast(symbol, to: SetFrontProcessWindowFunction.self)
-}()
-private let postEventRecordFunction: PostEventRecordFunction? = {
-    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-          let symbol = dlsym(skyLight, "SLPSPostEventRecordTo") else { return nil }
-    return unsafeBitCast(symbol, to: PostEventRecordFunction.self)
-}()
-
-private func setFrontProcessWindow(_ processSerialNumber: UnsafeMutablePointer<ProcessSerialNumber>, _ windowID: CGWindowID, _ mode: UInt32) -> CGError? {
-    setFrontProcessWindowFunction?(processSerialNumber, windowID, mode)
-}
-
-/// 通过窗口内容外的合成 mouse down/up 让目标成为 key window，不点击窗口内部。
-private func makeKeyWindow(_ processSerialNumber: inout ProcessSerialNumber, windowID: CGWindowID) {
-    guard let postEventRecord = postEventRecordFunction else { return }
-    var windowID = windowID
-    var point = CGPoint(x: 300_000, y: 300_000)
-    // 缓冲区比记录声明的 0xF8 更大，兼容系统读取尾部字段。
-    var bytes = [UInt8](repeating: 0, count: 0x100)
-    bytes[0x04] = 0xF8
-    bytes[0x3A] = 0x10
-    bytes[0xC4] = 0x01
-    memcpy(&bytes[0x10], &point, MemoryLayout<CGPoint>.size)
-    memcpy(&bytes[0x20], &point, MemoryLayout<CGPoint>.size)
-    memcpy(&bytes[0x3C], &windowID, MemoryLayout<CGWindowID>.size)
-    bytes.withUnsafeMutableBufferPointer { buffer in
-        guard let baseAddress = buffer.baseAddress else { return }
-        baseAddress[0x08] = 0x01
-        _ = postEventRecord(&processSerialNumber, baseAddress)
-        baseAddress[0x08] = 0x02
-        baseAddress[0xC4] = 0x00
-        _ = postEventRecord(&processSerialNumber, baseAddress)
-    }
-}
-
-@_silgen_name("GetProcessForPID")
-@discardableResult
-private func dockHoverProcessSerialNumber(for pid: pid_t, _ processSerialNumber: UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
 
 enum WindowActionError: LocalizedError {
     case disappeared, unsupported, failed
@@ -58,31 +13,11 @@ enum WindowActionError: LocalizedError {
     }
 }
 
-final class NavigationIntent: Sendable {
-    private let latest = OSAllocatedUnfairLock(initialState: UUID())
-
-    @discardableResult
-    func begin() -> UUID {
-        latest.withLock { value in
-            value = UUID()
-            return value
-        }
-    }
-
-    func isCurrent(_ token: UUID) -> Bool {
-        !Task.isCancelled && latest.withLock { $0 == token }
-    }
-
-    static func mayRetry(source: pid_t?, target: pid_t, front: pid_t?, initialSpace: UInt64?,
-                         targetSpace: UInt64?, currentSpace: UInt64?) -> Bool {
-        guard let front, front == source || front == target else { return false }
-        guard let targetSpace else { return true }
-        return currentSpace != nil && (currentSpace == initialSpace || currentSpace == targetSpace)
-    }
-}
-
+/// 窗口动作（关闭、最小化、是否存在）与桌面指示器入口。
+/// 窗口激活（focus / 前置）在 `WindowCatalog+Focus.swift`；这里不涉及预览面板、悬停或切换器 UI。
 extension WindowCatalog {
-    private func validate(_ window: AccessibleWindow, application: NSRunningApplication) throws {
+    /// 校验窗口仍属于目标应用；无 AX 元素时只要求还有窗口号。
+    func validate(_ window: AccessibleWindow, application: NSRunningApplication) throws {
         guard AXIsProcessTrusted() else { throw WindowActionError.failed }
         guard !application.isTerminated else { throw WindowActionError.disappeared }
         guard let element = window.element else {
@@ -94,114 +29,24 @@ extension WindowCatalog {
         guard AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains(where: { CFEqual($0, element) }) else { throw WindowActionError.disappeared }
     }
 
-    func focus(_ window: AccessibleWindow, application: NSRunningApplication, intent: UUID) async throws {
-        guard navigation.isCurrent(intent) else { throw CancellationError() }
-        let source = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let pid = application.processIdentifier
-        let initialSpace = currentSpace(for: window)
-        let start = ProcessInfo.processInfo.systemUptime
-        try submitFocus(window, application: application)
-        // 系统切换桌面的动画通常需要三四百毫秒；等 800ms 再走直接切换的回退，
-        // 避免动画尚未完成就被 activateSpace 打断（那样会变成瞬间切换）。
-        for attempt in 0..<12 {
-            try await Task.sleep(for: .milliseconds(80))
-            guard navigation.isCurrent(intent), !application.isTerminated, AXIsProcessTrusted() else { throw CancellationError() }
-            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            let space = currentSpace(for: window)
-            if front == pid, window.locationSpaceID == nil || space == window.locationSpaceID,
-               confirmsFocus(window, pid: pid),
-               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
-                return
-            }
-            guard NavigationIntent.mayRetry(source: source, target: pid, front: front, initialSpace: initialSpace,
-                                            targetSpace: window.locationSpaceID, currentSpace: space) else { throw CancellationError() }
-            if attempt == 9 {
-                guard navigation.isCurrent(intent), !hasNewInput(since: start),
-                      NSWorkspace.shared.frontmostApplication?.processIdentifier == front else { throw CancellationError() }
-                if let target = window.locationSpaceID, target != space, let display = window.locationDisplayID {
-                    guard let number = window.windowNumber, DisplaySpaces.windowIDs(onSpace: target).contains(number),
-                          DisplaySpaces.snapshots().contains(where: { $0.displayID == display && $0.spaces.contains(where: { $0.id == target && $0.isDesktop }) }) else {
-                        throw CancellationError()
-                    }
-                    await MainActor.run {
-                        if self.navigation.isCurrent(intent) { DisplaySpaces.activateSpace(target, onDisplay: display) }
-                    }
-                    try await Task.sleep(for: .milliseconds(80))
-                }
-                guard navigation.isCurrent(intent), !hasNewInput(since: start) else { throw CancellationError() }
-                try submitFocus(window, application: application)
-            }
-        }
-        throw WindowActionError.failed
-    }
-
-    private func hasNewInput(since start: TimeInterval) -> Bool {
-        let elapsed = ProcessInfo.processInfo.systemUptime - start
-        return [CGEventType.leftMouseDown, .rightMouseDown, .keyDown].contains {
-            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < elapsed
-        }
-    }
-
-    private func confirmsFocus(_ window: AccessibleWindow, pid: pid_t) -> Bool {
-        let focused = WindowFocusObserver.readFocus(pid)?.key
-        if let focused, focused == window.switchKey { return true }
-        if case .windowNumber = focused { return false }
-        if case .accessibility(let element) = focused, let target = window.element {
-            return CFEqual(element, target)
-        }
-        guard let number = window.windowNumber else { return false }
-        return WindowFocusObserver.frontWindowNumber(pid) == number
-    }
-
-    private func currentSpace(for window: AccessibleWindow) -> UInt64? {
-        guard let id = window.locationDisplayID else { return nil }
-        return DisplaySpaces.snapshots().first { $0.displayID == id }?.currentSpaceID
-    }
-
-    private func submitFocus(_ window: AccessibleWindow, application: NSRunningApplication) throws {
-        try Task.checkCancellation()
-        guard AXIsProcessTrusted() else { throw WindowActionError.failed }
-        guard !application.isTerminated else { throw WindowActionError.disappeared }
-        if window.isOnCurrentDesktop { try validate(window, application: application) }
-        if let element = window.element, window.isMinimized {
-            guard AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else {
-                throw WindowActionError.failed
-            }
-        }
-        var submitted = false
-        if let number = window.windowNumber, !window.isOnCurrentDesktop || window.element == nil {
-            var raw = UnsafeRawPointer(bitPattern: UInt(number))
-            let numbers = CFArrayCreate(nil, &raw, 1, nil)
-            let descriptions = CGWindowListCreateDescriptionFromArray(numbers) as? [[CFString: Any]]
-            guard (descriptions?.first?[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier else {
-                throw WindowActionError.disappeared
-            }
-            var serial = ProcessSerialNumber()
-            if dockHoverProcessSerialNumber(for: application.processIdentifier, &serial) == noErr,
-               setFrontProcessWindow(&serial, number, 0x200) == .success {
-                makeKeyWindow(&serial, windowID: number)
-                submitted = true
-            }
-        }
-        if !application.isActive || (!window.isOnCurrentDesktop && window.element == nil) {
-            let activated = application.activate(options: window.isOnCurrentDesktop ? [] : [.activateAllWindows])
-            submitted = submitted || activated
-        }
-        if let element = window.element {
-            let raised = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
-            let main = AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
-            let focused = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-            submitted = submitted || raised == .success || main == .success || focused == .success
-        }
-        guard submitted else { throw WindowActionError.failed }
-    }
-
-    /// 通过激活目标桌面上的一个窗口，借助「把窗口带到前台」流程让系统带原生动画切换到该桌面。
-    /// 仅使用项目已在切换器跨桌面路径验证过的私有 API，返回是否成功提交激活。
-    func revealSpace(spaceID: UInt64, window: DisplaySpaces.SpaceWindow, intent: UUID) -> Bool {
+    /// 桌面指示器：激活目标桌面上的一个窗口，复用统一的 `focus` 激活流程。
+    func revealSpace(spaceID: UInt64, window: DisplaySpaces.SpaceWindow, intent: UUID) async -> Bool {
         guard navigation.isCurrent(intent), AXIsProcessTrusted(),
               let application = NSRunningApplication(processIdentifier: window.pid),
               !application.isTerminated else { return false }
+        let target = spaceWindowTarget(spaceID: spaceID, window: window)
+        do {
+            try await focus(target, application: application, intent: intent)
+            actionLogger.notice("reveal-space pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) space=\(spaceID, privacy: .public)")
+            return true
+        } catch {
+            actionLogger.notice("reveal-space failed pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) error=\(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// 把 Space 窗口描述转成 `focus` 需要的 `AccessibleWindow`（跨桌面窗口没有 AX element）。
+    private func spaceWindowTarget(spaceID: UInt64, window: DisplaySpaces.SpaceWindow) -> AccessibleWindow {
         let cached = verifiedWindows[window.pid]?[window.windowID]
         var target = AccessibleWindow(
             id: cached?.id ?? UUID(),
@@ -216,14 +61,7 @@ extension WindowCatalog {
         target.isOnCurrentDesktop = false
         target.locationSpaceID = spaceID
         target.ownerPID = window.pid
-        do {
-            try submitFocus(target, application: application)
-            actionLogger.notice("reveal-space pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) space=\(spaceID, privacy: .public)")
-            return true
-        } catch {
-            actionLogger.notice("reveal-space failed pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) error=\(String(describing: error), privacy: .public)")
-            return false
-        }
+        return target
     }
 
     /// 窗口是否仍然存在，用于关闭动作后的结果确认。
