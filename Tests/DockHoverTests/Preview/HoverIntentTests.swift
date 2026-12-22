@@ -64,11 +64,13 @@ struct HoverIntentTests {
         hover.suppressAllUntilExit(at: CGPoint(x: 100, y: 100))
         // 指针原地不动、或只轻微抖动，即便 Dock 命中换成了别的图标也不应就绪。
         hover.update(candidate: 2, insidePanel: false, now: 12)
-        hover.releaseSuppressionIfPointerMoved(to: CGPoint(x: 104, y: 103), now: 12.5)
+        let jittered = hover.updateSuppression(at: CGPoint(x: 104, y: 103), now: 12.5)
+        #expect(!jittered)
         #expect(hover.suppressedUntilExit)
         #expect(!hover.isReady(now: 12.5, delay: 0.4))
         // 指针真正移动后解除抑制，并重新计满延迟（不能沿用抑制期间累计的时间）。
-        hover.releaseSuppressionIfPointerMoved(to: CGPoint(x: 130, y: 100), now: 13)
+        let moved = hover.updateSuppression(at: CGPoint(x: 130, y: 100), now: 13)
+        #expect(moved)
         #expect(!hover.suppressedUntilExit)
         hover.update(candidate: 2, insidePanel: false, now: 13)
         #expect(!hover.isReady(now: 13.1, delay: 0.4))

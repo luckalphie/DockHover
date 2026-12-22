@@ -53,13 +53,16 @@ struct HoverIntent {
         enteredAt = now
     }
 
-    /// 指针离开抑制锚点超过 `threshold` 后解除整块抑制。
-    mutating func releaseSuppressionIfPointerMoved(to point: CGPoint, threshold: CGFloat = 12, now: TimeInterval) {
-        guard suppressedUntilExit, let origin = suppressOrigin else { return }
+    /// 更新整块抑制：指针离开锚点超过 `threshold` 时解除，并让后续悬停重新计满延迟。
+    /// 返回是否刚刚解除抑制。
+    @discardableResult
+    mutating func updateSuppression(at point: CGPoint, now: TimeInterval, threshold: CGFloat = 12) -> Bool {
+        guard suppressedUntilExit, let origin = suppressOrigin else { return false }
         let dx = point.x - origin.x
         let dy = point.y - origin.y
-        guard dx * dx + dy * dy >= threshold * threshold else { return }
+        guard dx * dx + dy * dy >= threshold * threshold else { return false }
         clearSuppressedUntilExit(now: now)
+        return true
     }
 
     mutating func reset() { self = HoverIntent() }
