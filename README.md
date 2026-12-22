@@ -6,10 +6,10 @@
 
 ![DockHover overview](docs/images/overview.jpg)
 
-DockHover is a macOS menu bar utility that turns the Dock into a window overview and adds a fast Command+Tab window switcher. Hover a Dock icon to preview and focus windows across desktops and displays; the optional launcher, desktop indicator, system monitor, and clipboard history are all reachable from the same menu bar. Window titles and images stay in memory and are never uploaded.
+DockHover is a macOS menu bar utility that turns the Dock into a window overview and adds a fast Cmd+tab window switcher. Hover a Dock icon to preview and focus windows across desktops and displays; the optional launcher, desktop indicator, system monitor, and clipboard history are all reachable from the same menu bar. Window titles and images stay in memory and are never uploaded.
 
 - [Window preview](#window-preview) — Preview and focus windows from every desktop and display.
-- [Command+Tab switcher](#commandtab-switcher) — Cycle recent windows in a list or thumbnail grid.
+- [Cmd+tab switcher](#cmdtab-switcher) — Cycle recent windows in a list or thumbnail grid.
 - [Launcher](#launcher) — Open a searchable full-screen app grid from the Dock.
 - [Desktop indicator](#desktop-indicator) — See and switch desktops from the menu bar or bottom-right badges.
 - [System monitor](#system-monitor) — Read CPU, memory, temperature, and network speed in the menu bar.
@@ -28,9 +28,9 @@ Hover a running app in the Dock to see every window as a titled, aspect-fit thum
 - **Readable browser titles**: Chrome / Chrome Canary / Beta / Dev titles appear as “Profile - Page”, dropping the product suffix for a single profile. Display only — window matching still uses the original title.
 - **Safe close and low permissions**: Closing waits for the window to disappear before removing its card (spinner while closing, message if a prompt keeps it open). The preview UI opens without permissions; with Accessibility access alone, window titles still switch windows.
 
-### Command+Tab switcher
+### Cmd+tab switcher
 
-![Command+Tab switcher](docs/images/switcher-en.jpg)
+![Cmd+tab switcher](docs/images/switcher-en.jpg)
 
 Hold Command and press Tab to cycle eligible windows in recent-use order; add Shift to reverse, release Command to switch, or press Escape to cancel. Enable it independently in Settings.
 

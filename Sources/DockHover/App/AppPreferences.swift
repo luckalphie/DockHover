@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import ServiceManagement
 
-/// Command+Tab 切换器的展示方式：默认紧凑文字列表，可切换为缩略图预览。
+/// Cmd+tab 切换器的展示方式：默认紧凑文字列表，可切换为缩略图预览。
 enum SwitcherDisplayMode: String {
     case list
     case preview

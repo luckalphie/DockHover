@@ -15,7 +15,7 @@ struct SwitcherSettingsView: SettingsPane {
                 if preferences.switcherEnabled && !permissions.accessibility {
                     HStack(spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Text(DockHoverLanguage.text("Command+Tab switching requires Accessibility permission."))
+                        Text(DockHoverLanguage.text("Cmd+tab switching requires Accessibility permission."))
                             .font(.system(size: 12))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
@@ -36,7 +36,7 @@ struct SwitcherSettingsView: SettingsPane {
                         .pickerStyle(.segmented)
                         Text(DockHoverLanguage.text(
                             preferences.switcherDisplayMode == .list
-                                ? "A compact text list of app names and window titles, paged with Command+Tab."
+                                ? "A compact text list of app names and window titles, paged with Cmd+tab."
                                 : "Show a window thumbnail for each candidate. Without Screen Recording permission it falls back to app icons and titles."
                         ))
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -62,7 +62,7 @@ struct SwitcherSettingsView: SettingsPane {
                         Toggle(DockHoverLanguage.text("Show windows on other desktops"),
                                isOn: $preferences.switcherShowsOtherDesktops)
                             .font(.system(size: 13))
-                        Text(DockHoverLanguage.text("By default, the switcher uses the current desktop on the display under the pointer when you first press Command+Tab."))
+                        Text(DockHoverLanguage.text("By default, the switcher uses the current desktop on the display under the pointer when you first press Cmd+tab."))
                             .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }

@@ -12,7 +12,7 @@ struct SettingsView: View {
                     isEnabled: \.previewEnabled),
         SettingsTab(section: .switcher, group: .features,
                     titleKey: "Window switcher",
-                    subtitleKey: "Switch between all windows with Command+Tab.",
+                    subtitleKey: "Switch between all windows with Cmd+tab.",
                     symbol: "rectangle.on.rectangle",
                     isEnabled: \.switcherEnabled),
         SettingsTab(section: .launcher, group: .features,

@@ -174,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem = NSMenuItem(title: DockHoverLanguage.text("Enable Dock hover preview"), action: #selector(togglePaused), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(pauseItem)
-        switcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Cmd+Tab window switcher"), action: #selector(toggleSwitcher), keyEquivalent: "")
+        switcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Cmd+tab window switcher"), action: #selector(toggleSwitcher), keyEquivalent: "")
         switcherItem.target = self
         menu.addItem(switcherItem)
         launcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable launcher"), action: #selector(toggleLauncher), keyEquivalent: "")
@@ -224,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshLocalizedChrome() {
         openLauncherItem.title = DockHoverLanguage.text("Open launcher")
         pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
-        switcherItem.title = DockHoverLanguage.text("Enable Cmd+Tab window switcher")
+        switcherItem.title = DockHoverLanguage.text("Enable Cmd+tab window switcher")
         indicatorItem.title = DockHoverLanguage.text("Enable desktop indicator")
         clipboardItem.title = DockHoverLanguage.text("Enable clipboard history")
         launcherItem.title = DockHoverLanguage.text("Enable launcher")

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 纯状态机：只描述 Command+Tab 会话的阶段与语义结果，不接触 CGEvent 或窗口。
+/// 纯状态机：只描述 Cmd+tab 会话的阶段与语义结果，不接触 CGEvent 或窗口。
 struct SwitcherState: Equatable {
     enum Event: Equatable {
         case commandDown

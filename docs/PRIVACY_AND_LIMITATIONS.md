@@ -2,7 +2,7 @@
 
 ## Permissions
 
-**Accessibility** lets DockHover identify Dock items, observe windows and perform actions. **Screen Recording** provides window images without audio. Keyboard events are not saved. Full-screen screen-sharing and remote-desktop sessions pass Command+Tab through to macOS, including while their full-screen status is unknown. Other full-screen apps remain eligible. See [secure input limitations](#secure-input-and-switcher-limitations).
+**Accessibility** lets DockHover identify Dock items, observe windows and perform actions. **Screen Recording** provides window images without audio. Keyboard events are not saved. Full-screen screen-sharing and remote-desktop sessions pass Cmd+tab through to macOS, including while their full-screen status is unknown. Other full-screen apps remain eligible. See [secure input limitations](#secure-input-and-switcher-limitations).
 
 ## Privacy and data handling
 
@@ -23,12 +23,12 @@ Closing a window may trigger the owning app's unsaved-changes dialog. DockHover 
 
 ## Secure input and switcher limitations
 
-When a secure text field (for example a login page password box) is focused, macOS enables Secure Event Input and filters `keyDown` events from global event taps. DockHover does not disable the system Command+Tab symbolic hotkey through a private API or register a Carbon takeover hotkey. As a result, during secure input:
+When a secure text field (for example a login page password box) is focused, macOS enables Secure Event Input and filters `keyDown` events from global event taps. DockHover does not disable the system Cmd+tab symbolic hotkey through a private API or register a Carbon takeover hotkey. As a result, during secure input:
 
-- Command+Tab may open the system switcher instead of DockHover.
+- Cmd+tab may open the system switcher instead of DockHover.
 - If a DockHover switcher session is already open, arrow keys and Escape fall back to best-effort polling of `CGEventSource.keyState`, which may still not work in some secure-input apps (such as some login windows).
 
-A complete takeover requires calling the private SkyLight API `CGSSetSymbolicHotKeyEnabled` to temporarily disable the system ⌘Tab symbolic hotkey, then registering a global hotkey with Carbon `RegisterEventHotKey`. DockHover deliberately avoids that private API, so the limitation is documented here rather than worked around.
+A complete takeover requires calling the private SkyLight API `CGSSetSymbolicHotKeyEnabled` to temporarily disable the system Cmd+tab symbolic hotkey, then registering a global hotkey with Carbon `RegisterEventHotKey`. DockHover deliberately avoids that private API, so the limitation is documented here rather than worked around.
 
 ## Stage Manager and window state
 

@@ -9,7 +9,7 @@
 - Window matching: duplicate titles, identical geometry, unique-title fallback, empty titles, and empty collections.
 - Hover timing: stable delay, fast icon changes, pointer transit, Escape suppression, and state reset.
 - Window switcher MRU history: activation ordering, transition protection, and rollback.
-- Command+Tab session state: plain Command hold, forward/backward cycling, Escape cancellation, and post-session reset.
+- Cmd+tab session state: plain Command hold, forward/backward cycling, Escape cancellation, and post-session reset.
 
 - Verify thumbnail quality, LRU and byte limits, overlapping sleep and lock, display scope and superseded actions.
 - Check localization keys and format arguments. Packaging must fail when the bundle is missing.
@@ -59,12 +59,12 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] With clipboard history enabled, a separate menu bar icon appears; copying plain text is recorded and persists across relaunches (up to 100 items); the panel supports search and Recent / Favorites tabs (the Favorites tab shows a count); right-click an item to favorite or delete (deletion can be undone within 5 seconds); favorites stay in the clipboard list and dedupe separately; hover a long item to see its full text; ⌘F favorites and ⌘⌫ deletes the selected item; settings configure the maximum length per item and ignored apps; click-to-copy and clearing history; passwords and concealed content are skipped. The panel grows up to half the screen height, and every reopen selects the Recent history tab.
 - [ ] With system monitor enabled, a separate status bar item shows CPU, memory, temperature and network upload/download in two lines and refreshes every second; disabling a metric hides that block and its separator; memory switches between percentage and used/total; network counts physical interfaces only and excludes VPN tunnels; turning the master switch off removes the status bar item, and settings persist across relaunches.
 - [ ] Clicking the system monitor menu bar item opens a dropdown panel with Memory and Network tabs; memory ranks apps by physical memory (multi-process apps sum every process, each row's background bar sized by share up to 70% of the row), network ranks apps by upload/download speed; the list keeps up to 25 apps and apps without speed stay at the bottom instead of being removed; the footer has a gear settings button and a power button, and Escape or clicking outside closes the panel.
-- [ ] With the switcher enabled and Accessibility granted, Command+Tab cycles eligible windows in MRU order, Shift reverses, releasing Command activates, and Escape cancels.
+- [ ] With the switcher enabled and Accessibility granted, Cmd+tab cycles eligible windows in MRU order, Shift reverses, releasing Command activates, and Escape cancels.
 - [ ] Holding Command alone, Command+Option+Tab, Command+Control+Tab, and Command+` are passed to the system untouched.
-- [ ] A quick Command+Tab switches without flashing the overlay; holding Command briefly shows the overlay once, with the selected window highlighted and paging on wide screens.
+- [ ] A quick Cmd+tab switches without flashing the overlay; holding Command briefly shows the overlay once, with the selected window highlighted and paging on wide screens.
 - [ ] Starting a switcher session dismisses any hover preview, and hover preview stays paused while the switcher is active.
-- [ ] With the switcher disabled or Accessibility revoked, the system Command+Tab switcher works normally.
-- [ ] During secure input (password fields), behavior matches the documented limitation: Command+Tab may open the system switcher, and arrow keys / Escape rely on best-effort key-state polling; check remote clients separately.
+- [ ] With the switcher disabled or Accessibility revoked, the system Cmd+tab switcher works normally.
+- [ ] During secure input (password fields), behavior matches the documented limitation: Cmd+tab may open the system switcher, and arrow keys / Escape rely on best-effort key-state polling; check remote clients separately.
 - [ ] The default switcher is a text list (app name + window title); choosing the thumbnail style shows a card grid and still works without Screen Recording.
 - [ ] The switcher lists only windows on the current desktop by default; enabling the other-displays / other-desktops switches widens the scope accordingly.
 - [ ] Switcher thumbnails match the selected windows; without Screen Recording authorization it falls back to app icons and titles.

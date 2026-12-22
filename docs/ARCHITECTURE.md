@@ -38,7 +38,7 @@ docs/
 | `AppProviders/` | Per-app adaptations and shared formatting rules (Google Chrome title rule, WebHub window ownership) | Generic mechanisms, UI, references from Core |
 | `Core/` | Non-UI capabilities: window discovery/catalog/capture, focus and activation, Space APIs, provider registry and protocols, geometry, thumbnail storage, AX helpers | SwiftUI views, Dock hover state, Switcher UI |
 | `Preview/` | Dock hover preview: hover state machine, panel controller, model, SwiftUI card view, settings | Switcher/indicator/metrics/clipboard |
-| `Switcher/` | Command+Tab window switcher: enumeration, state, hotkey monitor, thumbnails, focus observer, activation coordinator, views | Preview hover logic |
+| `Switcher/` | Cmd+tab window switcher: enumeration, state, hotkey monitor, thumbnails, focus observer, activation coordinator, views | Preview hover logic |
 | `Indicator/` | Optional desktop indicator: menu bar item and bottom-right numbered badges | Space switching logic (delegated to Core) |
 | `Launcher/` | Launcher UI/settings inside the main app; the Dock icon lives in `DockHoverLauncher` | Shared models (`LauncherShared`) |
 | `Metrics/` | Menu bar system monitor (CPU, memory, SMC temperature, network) and ranking panels | Window management |
@@ -83,7 +83,7 @@ click a focus card ─▶ endPreviewInteraction() (dismiss panel, suppress hover
     ─▶ WindowCatalog.focus ─▶ poll / reactivate / direct-Space fallback
 ```
 
-**Command+Tab switcher**
+**Cmd+tab switcher**
 
 ```text
 hotkey ─▶ SwitcherState ─▶ SwitcherController session
