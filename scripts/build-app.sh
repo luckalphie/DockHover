@@ -11,7 +11,7 @@ if ! printf '%s\n' "$DOCKHOVER_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; t
 fi
 . "$DOCKHOVER_ROOT/scripts/swift-env.sh"
 cd "$DOCKHOVER_ROOT"
-"$DOCKHOVER_SWIFT" build -c release --arch arm64 --disable-sandbox
+"$DOCKHOVER_SWIFT" build -c release --arch arm64 --disable-sandbox $DOCKHOVER_PLUGIN_FLAGS
 DOCKHOVER_BINARY_DIR="$("$DOCKHOVER_SWIFT" build -c release --arch arm64 --show-bin-path)"
 DOCKHOVER_STAGING="$(mktemp -d "$DOCKHOVER_ROOT/.build/package.XXXXXX")"
 DOCKHOVER_APP="$DOCKHOVER_STAGING/DockHover.app"
