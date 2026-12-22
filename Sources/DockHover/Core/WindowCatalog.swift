@@ -6,7 +6,6 @@ actor WindowCatalog {
     private(set) var verifiedWindows: [pid_t: [CGWindowID: AccessibleWindow]] = [:]
     nonisolated let navigation = NavigationIntent()
     let actionLogger = Logger(subsystem: "com.luckalphie.dockhover", category: "WindowAction")
-
     nonisolated func groupedWindows(_ windows: [AccessibleWindow], for application: NSRunningApplication,
                         locations: [WindowDescriptor]) async -> [AccessibleWindow] {
         guard windows.count > 1, windows.contains(where: { $0.element != nil }), !Task.isCancelled else { return windows }
@@ -125,8 +124,13 @@ actor WindowCatalog {
             let number = CGWindowID(location.id)
             guard !numbers.contains(number), location.locationSpaceID != nil, location.locationLabel != nil,
                   location.isSignificant, let window = verified[number], let element = window.element,
-                  let admitted = WindowAdmission.admit(element), admitted.windowNumber == number else { return nil }
-            var restored = recordWindow(element, admitted: admitted, pid: pid, previous: [window])
+                  // 跨 Space 的窗口 AX 可能读不到位置/尺寸，不能再用完整准入复验；
+                  // 只确认这个 AX 引用仍指向同一个窗口号即可（引用跨 Space 依然有效）。
+                  AccessibilityService.windowNumber(element) == number else { return nil }
+            var restored = recordWindow(element, admitted: WindowAdmission.AdmittedWindow(
+                title: window.title, frame: window.frame, windowNumber: number,
+                isMinimized: window.isMinimized, canClose: window.canClose, canMinimize: window.canMinimize),
+                pid: pid, previous: [window])
             restored.isOnCurrentDesktop = false
             restored.locationLabel = location.locationLabel
             restored.locationDisplayID = location.locationDisplayID
@@ -135,21 +139,37 @@ actor WindowCatalog {
         }
     }
 
-    /// 为跨桌面补窗恢复真实 AX element。缓存只覆盖此前被 AX 枚举过的窗口——
-    /// 若该窗口曾在当前桌面出现（或被预览确认过），element 仍在，激活即可走 AXRaise 路径，
-    /// 与预览行为一致；未命中则原样返回，由 focus 的 activate 兜底处理。
+    /// 为跨桌面补窗恢复真实 AX element：先查本地缓存（窗口曾在当前桌面出现过），
+    /// 未命中再用远程 token 扫描 AX 元素 id（不依赖当前 Space），找到窗口号匹配的 AXWindow 元素。
+    /// 都没有则原样返回，由 focus 的公开激活 + 桌面兜底处理。
     func restoreElement(for window: AccessibleWindow, pid: pid_t) -> AccessibleWindow {
-        guard window.element == nil, let number = window.windowNumber,
-              let cached = verifiedWindows[pid]?[number], let element = cached.element,
-              let admitted = WindowAdmission.admit(element), admitted.windowNumber == number else {
-            return window
+        restoreElements(for: [window], pid: pid)[0]
+    }
+
+    /// 批量版 `restoreElement`：同一进程缺元素的窗口共用一次远程 token 扫描。
+    func restoreElements(for windows: [AccessibleWindow], pid: pid_t) -> [AccessibleWindow] {
+        var result = windows
+        var missing: [(index: Int, number: CGWindowID)] = []
+        for (index, window) in windows.enumerated() where window.element == nil {
+            guard let number = window.windowNumber else { continue }
+            if let cached = verifiedWindows[pid]?[number], let element = cached.element,
+               AccessibilityService.windowNumber(element) == number {
+                // 跨 Space 的窗口读不到 kAXPosition/kAXSize，不能用 WindowAdmission 完整复验；
+                // 窗口号匹配即视为有效，并把缓存里的窗口属性带过来。
+                result[index] = window.withElement(element)
+            } else {
+                missing.append((index, number))
+            }
         }
-        var restored = recordWindow(element, admitted: admitted, pid: pid, previous: [window])
-        restored.isOnCurrentDesktop = window.isOnCurrentDesktop
-        restored.locationLabel = window.locationLabel
-        restored.locationDisplayID = window.locationDisplayID
-        restored.locationSpaceID = window.locationSpaceID
-        return restored
+        guard !missing.isEmpty else { return result }
+        let elements = AXRemoteElement.windowElements(pid: pid, windowIDs: Set(missing.map(\.number)))
+        for item in missing {
+            guard let element = elements[item.number] else { continue }
+            let restored = windows[item.index].withElement(element)
+            verifiedWindows[pid, default: [:]][item.number] = restored
+            result[item.index] = restored
+        }
+        return result
     }
 
     func forgetApplication(_ pid: pid_t) {

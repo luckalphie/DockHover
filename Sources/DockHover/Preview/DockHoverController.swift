@@ -301,7 +301,10 @@ final class DockHoverController {
             combined += WindowDiscovery.supplement(from: all, excluding: Set(combined.compactMap(\.windowNumber)),
                                                    allowedPIDs: [pid], previous: model.windows)
         }
-        let scoped = combined.filter(owner.includes)
+        var scoped = combined.filter(owner.includes)
+        // 跨桌面窗口来自截屏补窗时没有 AX element；从缓存或远程 token 扫描补回，
+        // 之后的激活才能断言目标窗口（带动画切桌的关键）。
+        scoped = await catalog.restoreElements(for: scoped, pid: pid)
         let grouped = await catalog.groupedWindows(WindowCatalog.orderedByCreation(scoped), for: application, locations: locations)
         guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
         model.requiresScreenPermission = !permissions.screenCapture

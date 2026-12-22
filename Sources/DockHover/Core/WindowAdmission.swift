@@ -106,3 +106,17 @@ enum WindowAdmission {
         ))
     }
 }
+
+extension AccessibleWindow {
+    /// 只替换 AX 元素的副本（其余字段保持不变）。
+    func withElement(_ element: AXUIElement?) -> AccessibleWindow {
+        var copy = AccessibleWindow(id: id, element: element, title: title, frame: frame, windowNumber: windowNumber,
+                                    isMinimized: isMinimized, canClose: canClose, canMinimize: canMinimize)
+        copy.isOnCurrentDesktop = isOnCurrentDesktop
+        copy.locationLabel = locationLabel
+        copy.locationDisplayID = locationDisplayID
+        copy.locationSpaceID = locationSpaceID
+        copy.ownerPID = ownerPID
+        return copy
+    }
+}

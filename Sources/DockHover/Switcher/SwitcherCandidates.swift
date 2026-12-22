@@ -17,12 +17,13 @@ struct SwitcherCandidates {
         let known = snapshot.rejected.union(snapshot.items.compactMap(\.window.windowNumber))
         let extra = SwitcherWindowEnumerator.supplement(from: descriptors, excluding: known,
                                                         excludedPIDs: [ownPID], excludedBundleIDs: excluded)
-        var combined = snapshot.items
-        for var item in extra {
+        var resolvedExtra = extra
+        for (pid, indices) in Dictionary(grouping: resolvedExtra.indices, by: { resolvedExtra[$0].pid }) {
             guard !Task.isCancelled else { return nil }
-            item.window = await catalog.restoreElement(for: item.window, pid: item.pid)
-            combined.append(item)
+            let restored = await catalog.restoreElements(for: indices.map { resolvedExtra[$0].window }, pid: pid)
+            for (index, window) in zip(indices, restored) { resolvedExtra[index].window = window }
         }
+        let combined = snapshot.items + resolvedExtra
         let locations = Dictionary(grouping: descriptors, by: \.ownerPID)
         var removed = Set<UUID>()
         for (pid, group) in Dictionary(grouping: combined, by: \.pid) where group.count > 1 {
