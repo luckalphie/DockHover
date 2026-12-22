@@ -6,13 +6,13 @@ struct SettingsView: View {
     /// 所有设置页的元数据唯一来源；新增功能时只需在此追加一条。
     static let tabs: [SettingsTab] = [
         SettingsTab(section: .preview, group: .features,
-                    titleKey: "Window preview",
+                    titleKey: "Window Preview",
                     subtitleKey: "Hover a Dock icon to preview its windows.",
                     symbol: "macwindow.on.rectangle",
                     isEnabled: \.previewEnabled),
         SettingsTab(section: .switcher, group: .features,
-                    titleKey: "Window switcher",
-                    subtitleKey: "Switch between all windows with Cmd+tab.",
+                    titleKey: "Window Switcher",
+                    subtitleKey: "Switch between all windows with Cmd+Tab.",
                     symbol: "rectangle.on.rectangle",
                     isEnabled: \.switcherEnabled),
         SettingsTab(section: .launcher, group: .features,
@@ -21,17 +21,17 @@ struct SettingsView: View {
                     symbol: "square.grid.3x3",
                     isEnabled: \.launcherEnabled),
         SettingsTab(section: .indicator, group: .features,
-                    titleKey: "Desktop indicator",
+                    titleKey: "Desktop Indicator",
                     subtitleKey: "Show the current desktop number in the menu bar and the corner of each display.",
                     symbol: "number",
                     isEnabled: \.desktopIndicatorEnabled),
         SettingsTab(section: .metrics, group: .features,
-                    titleKey: "System monitor",
+                    titleKey: "System Monitor",
                     subtitleKey: "Show CPU, memory, temperature and network metrics in the menu bar.",
                     symbol: "chart.bar.xaxis",
                     isEnabled: \.metricsEnabled),
         SettingsTab(section: .clipboard, group: .features,
-                    titleKey: "Clipboard history",
+                    titleKey: "Clipboard History",
                     subtitleKey: "Browse and search copied text from the menu bar.",
                     symbol: "list.clipboard",
                     isEnabled: \.clipboardHistoryEnabled),
@@ -78,7 +78,7 @@ struct SettingsView: View {
         let _ = languageVersion
         return HStack(spacing: 0) {
             sidebar
-                .frame(width: 196)
+                .frame(width: 232)
                 .frame(maxHeight: .infinity)
                 .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
             Divider()
@@ -139,6 +139,8 @@ struct SettingsView: View {
                 Text(tab.title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.82))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 4)
                 if let featureState {
                     Circle()
@@ -186,7 +188,7 @@ struct SettingsView: View {
             return DockHoverLanguage.text("Waiting for Accessibility permission")
         }
         if !preferences.previewEnabled {
-            return DockHoverLanguage.text("Window preview is off")
+            return DockHoverLanguage.text("Window Preview is off")
         }
         return DockHoverLanguage.text("Running in the menu bar")
     }
