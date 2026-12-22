@@ -9,6 +9,9 @@ actor WindowCatalog {
     /// App 层注入：让本应用成为前台（跨桌面激活时先失活再重新激活目标应用）。
     /// Core 不直接引用 `NSApp`；未注入时返回 false，激活流程跳过等待。
     let ownApplicationActivator: @MainActor @Sendable () -> Bool
+    /// 远程元素扫描未命中的短时缓存：避免同一窗口在每次刷新或聚焦时重复扫描。
+    private var remoteElementMisses: [pid_t: [CGWindowID: Date]] = [:]
+    private let remoteElementMissTTL: TimeInterval = 3
 
     init(ownApplicationActivator: (@MainActor @Sendable () -> Bool)? = nil) {
         self.ownApplicationActivator = ownApplicationActivator ?? { false }
@@ -150,12 +153,12 @@ actor WindowCatalog {
     /// 为跨桌面补窗恢复真实 AX element：先查本地缓存（窗口曾在当前桌面出现过），
     /// 未命中再用远程 token 扫描 AX 元素 id（不依赖当前 Space），找到窗口号匹配的 AXWindow 元素。
     /// 都没有则原样返回，由 focus 的公开激活 + 桌面兜底处理。
-    func restoreElement(for window: AccessibleWindow, pid: pid_t) -> AccessibleWindow {
-        restoreElements(for: [window], pid: pid)[0]
+    func restoreElement(for window: AccessibleWindow, pid: pid_t) async -> AccessibleWindow {
+        await restoreElements(for: [window], pid: pid)[0]
     }
 
     /// 批量版 `restoreElement`：同一进程缺元素的窗口共用一次远程 token 扫描。
-    func restoreElements(for windows: [AccessibleWindow], pid: pid_t) -> [AccessibleWindow] {
+    func restoreElements(for windows: [AccessibleWindow], pid: pid_t) async -> [AccessibleWindow] {
         var result = windows
         var missing: [(index: Int, number: CGWindowID)] = []
         for (index, window) in windows.enumerated() where window.element == nil {
@@ -170,7 +173,7 @@ actor WindowCatalog {
             }
         }
         guard !missing.isEmpty else { return result }
-        let elements = AXRemoteElement.windowElements(pid: pid, windowIDs: Set(missing.map(\.number)))
+        let elements = await recoverRemoteElements(pid: pid, windowIDs: Set(missing.map(\.number)))
         for item in missing {
             guard let element = elements[item.number] else { continue }
             let restored = windows[item.index].withElement(element)
@@ -180,8 +183,33 @@ actor WindowCatalog {
         return result
     }
 
+    /// 通过远程 token 扫描恢复缺失的 AX 元素；最近未命中的窗口在短时间内不再重复扫描。
+    func recoverRemoteElements(pid: pid_t, windowIDs: Set<CGWindowID>) async -> [CGWindowID: AXUIElement] {
+        guard !windowIDs.isEmpty else { return [:] }
+        let now = Date()
+        let previousMisses = remoteElementMisses[pid] ?? [:]
+        let activeMisses = previousMisses.filter { now.timeIntervalSince($0.value) < remoteElementMissTTL }
+        let eligible = windowIDs.filter { activeMisses[$0] == nil }
+        guard !eligible.isEmpty else {
+            remoteElementMisses[pid] = activeMisses.isEmpty ? nil : activeMisses
+            return [:]
+        }
+        let found = await AXRemoteElement.windowElements(pid: pid, windowIDs: eligible)
+        var misses = activeMisses
+        for id in eligible {
+            if found[id] != nil {
+                misses[id] = nil
+            } else {
+                misses[id] = now
+            }
+        }
+        remoteElementMisses[pid] = misses.isEmpty ? nil : misses
+        return found
+    }
+
     func forgetApplication(_ pid: pid_t) {
         verifiedWindows[pid] = nil
+        remoteElementMisses[pid] = nil
     }
 
     func confirmsCaptureWindow(_ window: AccessibleWindow, number: CGWindowID) -> Bool {

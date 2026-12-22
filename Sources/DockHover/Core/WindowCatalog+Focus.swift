@@ -22,7 +22,8 @@ extension WindowCatalog {
         // 预览卡片可能来自补窗（无 AX element），或元素在刷新间隙丢失：现场用远程 token 扫描补回，
         // 否则无法把目标窗口设为 main/key，系统也就不会按目标窗口切桌。
         if window.element == nil, let number = window.windowNumber {
-            window = window.withElement(AXRemoteElement.windowElements(pid: pid, windowIDs: [number])[number])
+            let recovered = await recoverRemoteElements(pid: pid, windowIDs: [number])
+            window = window.withElement(recovered[number])
         }
         actionLogger.notice("focus-start source=\(source ?? -1, privacy: .public) pid=\(pid, privacy: .public) isActive=\(application.isActive, privacy: .public) current=\(window.isOnCurrentDesktop, privacy: .public) hasElement=\(window.element != nil, privacy: .public) wid=\(window.windowNumber ?? 0, privacy: .public) space=\(window.locationSpaceID ?? 0, privacy: .public) initial=\(initialSpace ?? 0, privacy: .public) display=\(window.locationDisplayID ?? "", privacy: .public)")
 
