@@ -61,7 +61,9 @@ enum FocusDecision {
         }
         // 失活中间态（前台是本应用自己）不算被别的应用抢走；桌面已到位后前台短暂变化也继续等。
         let transientSelf = observation.reactivated && observation.frontmostPID == observation.ownPID
-        let canContinue = spaceMatches || transientSelf ||
+        // 读不到当前桌面时无法判断是否已切走，不按“被抢走”取消，继续观察。
+        let unknownSpace = observation.targetSpaceID != nil && observation.currentSpaceID == nil
+        let canContinue = spaceMatches || transientSelf || unknownSpace ||
             NavigationIntent.mayRetry(source: observation.sourcePID, target: observation.targetPID,
                                       front: observation.frontmostPID, initialSpace: observation.initialSpaceID,
                                       targetSpace: observation.targetSpaceID, currentSpace: observation.currentSpaceID)
@@ -70,7 +72,7 @@ enum FocusDecision {
         // 跨桌面且目标应用已在前台、桌面没跟着切：单靠前置不产生「应用切换」，系统不会切桌；
         // 需要失活再激活一次。只做一次，避免来回弹跳。
         if !observation.reactivated, frontIsTarget,
-           let target = observation.targetSpaceID, let current = observation.currentSpaceID, target != current,
+           let target = observation.targetSpaceID, observation.currentSpaceID != target,
            observation.attempt >= tuning.reactivateMinimumAttempt {
             return .reactivate
         }

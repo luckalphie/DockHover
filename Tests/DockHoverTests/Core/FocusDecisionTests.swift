@@ -74,6 +74,12 @@ struct FocusDecisionTests {
         #expect(FocusDecision.decide(switching) == .keepWaiting)
     }
 
+    @Test("当前桌面读取不到时不算被抢走，仍可走失活再激活")
+    func unknownCurrentSpace() {
+        let unknown = observation(attempt: 1, front: 200, space: nil, targetSpace: 4)
+        #expect(FocusDecision.decide(unknown) == .reactivate)
+    }
+
     @Test("桌面被切去了无关位置时放弃")
     func unrelatedSpaceCancels() {
         let jumped = observation(attempt: 3, front: 200, space: 9, targetSpace: 4, initialSpace: 5)

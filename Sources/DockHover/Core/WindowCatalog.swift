@@ -9,12 +9,16 @@ actor WindowCatalog {
     /// App 层注入：让本应用成为前台（跨桌面激活时先失活再重新激活目标应用）。
     /// Core 不直接引用 `NSApp`；未注入时返回 false，激活流程跳过等待。
     let ownApplicationActivator: @MainActor @Sendable () -> Bool
+    /// 激活流程的轮询/重试参数；由 App 层按需注入，测试可传更短的参数。
+    let focusTuning: FocusTuning
     /// 远程元素扫描未命中的短时缓存：避免同一窗口在每次刷新或聚焦时重复扫描。
     private var remoteElementMisses: [pid_t: [CGWindowID: Date]] = [:]
     private let remoteElementMissTTL: TimeInterval = 3
 
-    init(ownApplicationActivator: (@MainActor @Sendable () -> Bool)? = nil) {
+    init(ownApplicationActivator: (@MainActor @Sendable () -> Bool)? = nil,
+         focusTuning: FocusTuning = FocusTuning()) {
         self.ownApplicationActivator = ownApplicationActivator ?? { false }
+        self.focusTuning = focusTuning
     }
 
     nonisolated func groupedWindows(_ windows: [AccessibleWindow], for application: NSRunningApplication,
