@@ -1,10 +1,5 @@
 import Foundation
 
-/// 能提供窗口标题展示规则的能力协议。
-protocol WindowTitleProviding: Sendable {
-    func titleRules() -> [WindowTitleFormatter.Rule]
-}
-
 /// 窗口标题的展示格式化入口。
 ///
 /// 有些应用会在窗口标题里塞进产品名、资料名等字段，卡片上希望按应用自己的规则重新呈现。

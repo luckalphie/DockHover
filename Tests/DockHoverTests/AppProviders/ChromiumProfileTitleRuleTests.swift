@@ -48,8 +48,8 @@ struct ChromiumProfileTitleRuleTests {
     func chromeVariants() {
         #expect(display("首页 - Google Chrome Canary - Dev", bundleID: "com.google.Chrome.canary")
                 == "Dev - 首页")
-        #expect(registry.handlesTitle(bundleID: "com.google.Chrome.beta"))
-        #expect(!registry.handlesTitle(bundleID: "com.microsoft.edgemac"))
+        #expect(registry.displayTitle("首页 - Google Chrome Beta - Dev", bundleID: "com.google.Chrome.beta") == "Dev - 首页")
+        #expect(registry.displayTitle("首页 - Microsoft Edge", bundleID: "com.microsoft.edgemac") == "首页 - Microsoft Edge")
         #expect(GoogleChromeProvider.variants.first { $0.bundleID == "com.google.Chrome.dev" }?.productName == "Google Chrome Dev")
     }
 

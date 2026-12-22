@@ -5,7 +5,9 @@ import os
 /// 应用提供者注册表：汇总各 App 提供者注册的能力（标题展示规则、窗口归属解析等）。
 ///
 /// 提供者在自己的 `register(in:)` 里登记到这里；调用方只通过本表查询通用能力。
-/// 支持运行时注册/注销，并通过 `objectWillChange` 通知界面刷新。
+/// 支持运行时注册/注销，每次增删会重建编译好的规则快照并通过 `objectWillChange` 通知界面刷新。
+/// 视图通过 `titleFormatter` 取只读快照展示标题，避免每次渲染都重建规则；
+/// `owner(for:)` 由预览控制器用于按 Dock 图标聚合窗口，切换器按真实窗口枚举、只消费标题展示。
 final class AppProviderRegistry: ObservableObject, @unchecked Sendable {
     /// 注册凭证，用于之后注销。
     struct Registration: Hashable, Sendable {
@@ -14,75 +16,71 @@ final class AppProviderRegistry: ObservableObject, @unchecked Sendable {
 
     private struct Entry {
         let registration: Registration
-        let provider: Any
+        let provider: any AppProviding
     }
 
     private struct State: @unchecked Sendable {
-        var titleEntries: [Entry] = []
-        var ownerEntries: [Entry] = []
+        var entries: [Entry] = []
+        var titleFormatter = WindowTitleFormatter(rules: [])
+        var ownerResolver = WindowOwnerResolver()
         var nextID = 1
-        var version = 0
     }
 
     let objectWillChange = ObservableObjectPublisher()
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    /// 每次注册/注销递增，供界面或测试判断提供者集合是否变化。
-    var version: Int { state.withLock { $0.version } }
-
     /// 注册一个提供者；按它符合的能力协议自动归类。
-    /// 既不提供标题规则也不解析窗口归属的对象会被忽略并返回 nil。
+    /// 只遵循标记协议、未提供任何能力的对象会被忽略并返回 nil。
     @discardableResult
-    func register(_ provider: Any) -> Registration? {
-        let result: (registration: Registration, version: Int)? = state.withLock { state in
-            let providesTitle = provider is any WindowTitleProviding
-            let resolvesOwner = provider is any WindowOwnerProviding
-            guard providesTitle || resolvesOwner else { return nil }
+    func register<P: AppProviding>(_ provider: P) -> Registration? {
+        guard provider is any WindowTitleProviding || provider is any WindowOwnerProviding else { return nil }
+        let registration = state.withLock { state -> Registration in
             let registration = Registration(id: state.nextID)
             state.nextID += 1
-            let entry = Entry(registration: registration, provider: provider)
-            if providesTitle { state.titleEntries.append(entry) }
-            if resolvesOwner { state.ownerEntries.append(entry) }
-            state.version += 1
-            return (registration, state.version)
+            state.entries.append(Entry(registration: registration, provider: provider))
+            Self.rebuild(&state)
+            return registration
         }
-        guard let result else { return nil }
         notifyChange()
-        return result.registration
+        return registration
     }
 
     /// 注销之前注册的提供者；该提供者提供的所有能力一并移除。
     func unregister(_ registration: Registration) {
         let changed = state.withLock { state -> Bool in
-            let before = state.titleEntries.count + state.ownerEntries.count
-            state.titleEntries.removeAll { $0.registration == registration }
-            state.ownerEntries.removeAll { $0.registration == registration }
-            let removed = before - (state.titleEntries.count + state.ownerEntries.count)
-            if removed > 0 { state.version += 1 }
-            return removed > 0
+            let before = state.entries.count
+            state.entries.removeAll { $0.registration == registration }
+            guard state.entries.count != before else { return false }
+            Self.rebuild(&state)
+            return true
         }
         if changed { notifyChange() }
     }
 
-    /// 当前所有标题规则（按注册顺序）。
-    var titleRules: [WindowTitleFormatter.Rule] {
-        let providers = state.withLock { $0.titleEntries.compactMap { $0.provider as? any WindowTitleProviding } }
-        return providers.flatMap { $0.titleRules() }
-    }
-
-    func handlesTitle(bundleID: String?) -> Bool {
-        WindowTitleFormatter(rules: titleRules).handles(bundleID: bundleID)
+    /// 当前编译好的标题格式化快照；注册表变更时重建。
+    var titleFormatter: WindowTitleFormatter {
+        state.withLock { $0.titleFormatter }
     }
 
     /// 把原始窗口标题转成展示标题；没有提供者命中时原样返回。
     func displayTitle(_ rawTitle: String, bundleID: String?) -> String {
-        WindowTitleFormatter(rules: titleRules).displayTitle(rawTitle, bundleID: bundleID)
+        titleFormatter.displayTitle(rawTitle, bundleID: bundleID)
     }
 
     /// 解析 Dock 图标应用的真实窗口归属；没有提供者命中时归应用本身。
     func owner(for application: NSRunningApplication) -> WindowOwner {
-        let resolvers = state.withLock { $0.ownerEntries.compactMap { $0.provider as? any WindowOwnerProviding } }
-        return WindowOwnerResolver(resolvers: resolvers).owner(for: application)
+        state.withLock { $0.ownerResolver }.owner(for: application)
+    }
+
+    /// 增删提供者后重建标题规则与归属解析器快照（在锁内调用）。
+    private nonisolated static func rebuild(_ state: inout State) {
+        let rules = state.entries
+            .compactMap { $0.provider as? any WindowTitleProviding }
+            .flatMap { $0.titleRules() }
+        state.titleFormatter = WindowTitleFormatter(rules: rules)
+        state.ownerResolver = WindowOwnerResolver(
+            resolvers: state.entries.compactMap { $0.provider as? any WindowOwnerProviding }
+        )
     }
 
     private func notifyChange() {

@@ -26,23 +26,18 @@ struct AppProviderRegistryTests {
         }
     }
 
-    private struct UnrelatedProvider {}
+    private struct UnrelatedProvider: AppProviding {}
 
     @Test("注册标题提供者后生效，注销后恢复原样")
     func titleRegistration() {
         let registry = AppProviderRegistry()
-        let before = registry.version
         let registration = registry.register(FakeTitleProvider(prefix: "fake:"))
         #expect(registration != nil)
-        #expect(registry.version == before + 1)
         #expect(registry.displayTitle("标题", bundleID: "com.example.fake") == "fake:标题")
-        #expect(registry.handlesTitle(bundleID: "com.example.fake"))
         #expect(registry.displayTitle("标题", bundleID: "com.example.other") == "标题")
 
         registry.unregister(registration!)
         #expect(registry.displayTitle("标题", bundleID: "com.example.fake") == "标题")
-        #expect(!registry.handlesTitle(bundleID: "com.example.fake"))
-        #expect(registry.version == before + 2)
     }
 
     @Test("注册归属提供者后按责任链解析，未命中仍归应用自身")
@@ -74,13 +69,10 @@ struct AppProviderRegistryTests {
         #expect(registry.owner(for: .current).includes(makeWindow("both:window")))
     }
 
-    @Test("不符合任何能力协议的对象不会被注册")
+    @Test("只遵循标记协议、未提供任何能力的对象不会被注册")
     func ignoresUnrelatedProvider() {
         let registry = AppProviderRegistry()
-        let before = registry.version
         #expect(registry.register(UnrelatedProvider()) == nil)
-        #expect(registry.version == before)
-        #expect(registry.titleRules.isEmpty)
     }
 
     @Test("内置提供者通过各自入口注册")
