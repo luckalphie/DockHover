@@ -270,6 +270,7 @@ final class SwitcherController {
         let reverse = flags.contains(.maskShift)
         switch state.handle(.tabDown(reverse: reverse)) {
         case .beginSession:
+            candidates.refreshForSession(preferences: preferences, capture: capture)
             sessionScreen = currentScreen()
             orderedItems = candidates.ordered(displayID: sessionScreen?.dockDisplayID,
                                               otherDisplays: preferences.switcherShowsOtherDisplays,

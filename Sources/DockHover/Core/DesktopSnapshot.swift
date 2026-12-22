@@ -62,6 +62,13 @@ struct DesktopSnapshot {
         return DesktopSnapshot(memberships: memberships)
     }
 
+    /// 当前桌面签名：只在签名变化时补窗口，避免每次 Cmd+tab 都做同步工作。
+    func currentSignature() -> Set<String> {
+        Set(memberships.values.flatMap { locations in
+            locations.filter(\.isCurrentDesktop).map { "\($0.displayID):\($0.spaceID)" }
+        })
+    }
+
     func target(for id: CGWindowID, displayID: String?, includeOtherDesktops: Bool = true) -> WindowLocationTarget? {
         guard let members = memberships[id] else { return nil }
         let locations = includeOtherDesktops ? members : members.filter(\.isCurrentDesktop)
@@ -79,6 +86,33 @@ struct DesktopSnapshot {
             label = DockHoverLanguage.text("Full Screen")
         }
         return WindowLocationTarget(label: label, displayID: best.displayID, spaceID: best.spaceID)
+    }
+
+    /// 只刷新每个显示器的当前 Space 标记，不重新枚举窗口。
+    /// 用于 Cmd+tab 会话开始时纠正缓存的桌面范围：切桌面后立刻按键也能拿到正确列表。
+    func refreshedCurrentSpaces() -> DesktopSnapshot {
+        refreshedCurrentSpaces(displays: DisplaySpaces.snapshots(), orderedIDs: DisplaySpaces.orderedDisplayIDs())
+    }
+
+    func refreshedCurrentSpaces(displays: [DisplaySpaceSnapshot],
+                                orderedIDs: [String]) -> DesktopSnapshot {
+        guard !displays.isEmpty else { return self }
+        let byDisplay = Dictionary(displays.map { ($0.displayID, $0) }, uniquingKeysWith: { first, _ in first })
+        let ranked = orderedIDs.compactMap { byDisplay[$0] } + displays.filter { !orderedIDs.contains($0.displayID) }
+        let numbers = Dictionary(uniqueKeysWithValues: ranked.enumerated().map { ($0.element.displayID, $0.offset + 1) })
+        var refreshed = [CGWindowID: [SpaceMembership]]()
+        for (windowID, locations) in memberships {
+            refreshed[windowID] = locations.map { member in
+                guard let display = byDisplay[member.displayID] else { return member }
+                return SpaceMembership(displayID: member.displayID,
+                                       displayNumber: numbers[member.displayID] ?? member.displayNumber,
+                                       spaceID: member.spaceID,
+                                       desktopNumber: DesktopNumbering.desktopNumber(spaces: display.spaces,
+                                                                                     currentSpaceID: member.spaceID),
+                                       isCurrentDesktop: display.currentSpaceID == member.spaceID)
+            }
+        }
+        return DesktopSnapshot(memberships: refreshed)
     }
 
     /// 切换器窗口范围：当前显示器当前桌面，可由 showsOtherDisplays / showsOtherDesktops 放开；

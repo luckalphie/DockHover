@@ -42,6 +42,30 @@ struct SessionRegressionTests {
         #expect(desktops.desktopFilter(for: "A", showsOtherDisplays: false, showsOtherDesktops: true)?.allowed == [1, 2, 3, 99])
     }
 
+    @Test("切桌面后立即开始会话时使用刷新后的当前桌面")
+    func desktopSwitchUsesFreshSnapshot() {
+        let before = DisplaySpaces.parse([
+            ["Display Identifier": "a", "Current Space": ["id64": 1], "Spaces": [
+                ["id64": 1, "type": 0], ["id64": 3, "type": 0]
+            ]]
+        ])
+        let desktops = DesktopSnapshot.make(displays: before, orderedIDs: ["A"]) { id in
+            id == 1 ? [1] : [3]
+        }
+        #expect(desktops.desktopFilter(for: "A", showsOtherDisplays: false, showsOtherDesktops: false)?.allowed == [1])
+
+        let after = DisplaySpaces.parse([
+            ["Display Identifier": "a", "Current Space": ["id64": 3], "Spaces": [
+                ["id64": 1, "type": 0], ["id64": 3, "type": 0]
+            ]]
+        ])
+        let refreshed = desktops.refreshedCurrentSpaces(displays: after, orderedIDs: ["A"])
+        #expect(desktops.currentSignature() != refreshed.currentSignature())
+        #expect(refreshed.desktopFilter(for: "A", showsOtherDisplays: false, showsOtherDesktops: false)?.allowed == [3])
+        #expect(refreshed.target(for: 1, displayID: "A")?.label?.isEmpty == false)
+        #expect(refreshed.target(for: 3, displayID: "A")?.label == nil)
+    }
+
     @Test("刷新期间保持顺序和选中项，过滤关闭窗口，不加入新窗口")
     func freezeSession() {
         let next = WindowHistory.survivingSelection([3, 1, 2], selected: 1, live: [1, 2, 4])

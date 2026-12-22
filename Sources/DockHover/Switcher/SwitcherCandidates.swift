@@ -36,6 +36,24 @@ struct SwitcherCandidates {
         return (desktops, combined.filter { !removed.contains($0.window.id) && !$0.application.isTerminated })
     }
 
+    /// 会话开始时同步跟上桌面变化：先刷新 Space 标记，再只在桌面真的变了时补一次窗口描述。
+    /// 不跑 AX 枚举、不抓缩略图，开销始终低于一次完整缓存刷新。
+    @MainActor
+    mutating func refreshForSession(preferences: AppPreferences, capture: WindowCapture) {
+        let fresh = DesktopSnapshot.read()
+        let changed = fresh.currentSignature() != desktops.currentSignature()
+        desktops = changed ? fresh : desktops.refreshedCurrentSpaces()
+        guard changed else { return }
+        let excluded = WindowFilter.excludedBundleIDs(from: preferences.excludedApplications)
+        let descriptors = capture.allSpaceWindowDescriptors(targetDisplayID: nil, snapshot: fresh)
+        let known = Set(items.values.compactMap(\.window.windowNumber))
+        let added = SwitcherWindowEnumerator.supplement(from: descriptors, excluding: known,
+                                                        excludedPIDs: [ProcessInfo.processInfo.processIdentifier],
+                                                        excludedBundleIDs: excluded)
+        for item in added where !item.application.isTerminated { items[item.key] = item }
+        history.reconcile(Array(items.keys))
+    }
+
     mutating func update(_ windows: [SwitcherWindow], desktops: DesktopSnapshot) {
         self.desktops = desktops
         items = Dictionary(windows.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
