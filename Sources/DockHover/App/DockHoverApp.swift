@@ -171,30 +171,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // 功能开关组。
-        pauseItem = NSMenuItem(title: DockHoverLanguage.text("Enable Dock hover preview"), action: #selector(togglePaused), keyEquivalent: "")
+        pauseItem = NSMenuItem(title: DockHoverLanguage.text("Enable Window Preview (Hover)"), action: #selector(togglePaused), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(pauseItem)
-        switcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Cmd+tab window switcher"), action: #selector(toggleSwitcher), keyEquivalent: "")
+        switcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Window Switcher (Cmd+Tab)"), action: #selector(toggleSwitcher), keyEquivalent: "")
         switcherItem.target = self
         menu.addItem(switcherItem)
-        launcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable launcher"), action: #selector(toggleLauncher), keyEquivalent: "")
+        launcherItem = NSMenuItem(title: DockHoverLanguage.text("Enable Launcher"), action: #selector(toggleLauncher), keyEquivalent: "")
         launcherItem.target = self
         menu.addItem(launcherItem)
-        indicatorItem = NSMenuItem(title: DockHoverLanguage.text("Enable desktop indicator"), action: #selector(toggleDesktopIndicator), keyEquivalent: "")
+        indicatorItem = NSMenuItem(title: DockHoverLanguage.text("Enable Desktop Indicator"), action: #selector(toggleDesktopIndicator), keyEquivalent: "")
         indicatorItem.target = self
         menu.addItem(indicatorItem)
-        metricsItem = NSMenuItem(title: DockHoverLanguage.text("Enable system monitor"), action: #selector(toggleMetrics), keyEquivalent: "")
+        metricsItem = NSMenuItem(title: DockHoverLanguage.text("Enable System Monitor"), action: #selector(toggleMetrics), keyEquivalent: "")
         metricsItem.target = self
         menu.addItem(metricsItem)
-        clipboardItem = NSMenuItem(title: DockHoverLanguage.text("Enable clipboard history"), action: #selector(toggleClipboard), keyEquivalent: "")
+        clipboardItem = NSMenuItem(title: DockHoverLanguage.text("Enable Clipboard History"), action: #selector(toggleClipboard), keyEquivalent: "")
         clipboardItem.target = self
         menu.addItem(clipboardItem)
         menu.addItem(.separator())
 
         // 操作组：位于功能开关下方；打开启动器仅在启用启动器功能时显示。
-        openLauncherItem = NSMenuItem(title: DockHoverLanguage.text("Open launcher"), action: #selector(openLauncher), keyEquivalent: "")
+        openLauncherItem = NSMenuItem(title: DockHoverLanguage.text("Open Launcher"), action: #selector(openLauncher), keyEquivalent: "")
         openLauncherItem.target = self
-        openLauncherItem.image = NSImage(systemSymbolName: "square.grid.3x3", accessibilityDescription: DockHoverLanguage.text("Open launcher"))
+        openLauncherItem.image = NSImage(systemSymbolName: "square.grid.3x3", accessibilityDescription: DockHoverLanguage.text("Open Launcher"))
         openLauncherItem.image?.isTemplate = true
         openLauncherItem.isHidden = !preferences.launcherEnabled
         menu.addItem(openLauncherItem)
@@ -222,13 +222,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// 语言切换后立即刷新菜单栏与已打开窗口的文案，无需重启。
     private func refreshLocalizedChrome() {
-        openLauncherItem.title = DockHoverLanguage.text("Open launcher")
-        pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
-        switcherItem.title = DockHoverLanguage.text("Enable Cmd+tab window switcher")
-        indicatorItem.title = DockHoverLanguage.text("Enable desktop indicator")
-        clipboardItem.title = DockHoverLanguage.text("Enable clipboard history")
-        launcherItem.title = DockHoverLanguage.text("Enable launcher")
-        metricsItem.title = DockHoverLanguage.text("Enable system monitor")
+        openLauncherItem.title = DockHoverLanguage.text("Open Launcher")
+        pauseItem.title = DockHoverLanguage.text("Enable Window Preview (Hover)")
+        switcherItem.title = DockHoverLanguage.text("Enable Window Switcher (Cmd+Tab)")
+        indicatorItem.title = DockHoverLanguage.text("Enable Desktop Indicator")
+        clipboardItem.title = DockHoverLanguage.text("Enable Clipboard History")
+        launcherItem.title = DockHoverLanguage.text("Enable Launcher")
+        metricsItem.title = DockHoverLanguage.text("Enable System Monitor")
         settingsItem.title = DockHoverLanguage.text("Settings…")
         aboutItem.title = DockHoverLanguage.text("About DockHover")
         updatesItem.title = DockHoverLanguage.text("Check for Updates…")
@@ -248,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         openLauncherItem.isHidden = !preferences.launcherEnabled
-        pauseItem.title = DockHoverLanguage.text("Enable Dock hover preview")
+        pauseItem.title = DockHoverLanguage.text("Enable Window Preview (Hover)")
         pauseItem.state = preferences.previewEnabled ? .on : .off
         switcherItem.state = preferences.switcherEnabled ? .on : .off
         indicatorItem.state = preferences.desktopIndicatorEnabled ? .on : .off

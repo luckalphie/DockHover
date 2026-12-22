@@ -2,7 +2,7 @@
 
 ## 权限
 
-**辅助功能**用于识别 Dock 图标、观察和操作窗口。**屏幕录制**用于获取窗口画面，不捕获音频。DockHover 不保存键盘输入。屏幕共享与远程桌面会话在全屏或全屏状态尚未确认时，Cmd+tab 交由系统处理。普通全屏应用可使用切换器。另见[安全输入限制](#安全输入与切换器限制)。
+**辅助功能**用于识别 Dock 图标、观察和操作窗口。**屏幕录制**用于获取窗口画面，不捕获音频。DockHover 不保存键盘输入。屏幕共享与远程桌面会话在全屏或全屏状态尚未确认时，Cmd+Tab 交由系统处理。普通全屏应用可使用切换器。另见[安全输入限制](#安全输入与切换器限制)。
 
 ## 隐私与数据处理
 
@@ -23,12 +23,12 @@
 
 ## 安全输入与切换器限制
 
-当安全文本输入框（例如登录页的密码框）聚焦时，macOS 会启用安全输入并过滤全局事件 Tap 的 `keyDown` 事件。DockHover 不会通过私有 API 禁用系统自带的 Cmd+tab 符号热键，也不会注册 Carbon 接管热键。因此在安全输入期间：
+当安全文本输入框（例如登录页的密码框）聚焦时，macOS 会启用安全输入并过滤全局事件 Tap 的 `keyDown` 事件。DockHover 不会通过私有 API 禁用系统自带的 Cmd+Tab 符号热键，也不会注册 Carbon 接管热键。因此在安全输入期间：
 
-- Cmd+tab 可能弹出系统切换器，而不是 DockHover 切换器。
+- Cmd+Tab 可能弹出系统切换器，而不是 DockHover 切换器。
 - 如果 DockHover 切换器会话已经打开，方向键和 Esc 会退回到轮询 `CGEventSource.keyState` 的尽力而为方式，在某些安全输入应用（例如部分登录窗口）中仍可能无效。
 
-完整的接管方案需要调用 SkyLight 私有 API `CGSSetSymbolicHotKeyEnabled` 临时禁用系统 Cmd+tab 符号热键，再用 Carbon `RegisterEventHotKey` 注册全局热键。DockHover 有意不使用这个私有 API，因此把限制记录在这里，而不是绕过它。
+完整的接管方案需要调用 SkyLight 私有 API `CGSSetSymbolicHotKeyEnabled` 临时禁用系统 Cmd+Tab 符号热键，再用 Carbon `RegisterEventHotKey` 注册全局热键。DockHover 有意不使用这个私有 API，因此把限制记录在这里，而不是绕过它。
 
 ## 台前调度与窗口状态
 

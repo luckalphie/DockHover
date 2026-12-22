@@ -6,20 +6,20 @@
 
 ![DockHover overview](docs/images/overview.jpg)
 
-DockHover is a macOS menu bar utility that turns the Dock into a window overview and adds a fast Cmd+tab window switcher. Hover a Dock icon to preview and focus windows across desktops and displays; the optional launcher, desktop indicator, system monitor, and clipboard history are all reachable from the same menu bar. Window titles and images stay in memory and are never uploaded.
+DockHover is a macOS menu bar utility that turns the Dock into a window overview and adds a fast Window Switcher (Cmd+Tab). Hover a Dock icon to preview and focus windows across desktops and displays; the optional Launcher, Desktop Indicator, System Monitor, and Clipboard History are all reachable from the same menu bar. Window titles and images stay in memory and are never uploaded.
 
-- [Window preview](#window-preview) — Preview and focus windows from every desktop and display.
-- [Cmd+tab switcher](#cmdtab-switcher) — Cycle recent windows in a list or thumbnail grid.
+- [Window Preview](#window-preview) — Preview and focus windows from every desktop and display.
+- [Window Switcher](#window-switcher) — Cycle recent windows in a list or thumbnail grid.
 - [Launcher](#launcher) — Open a searchable full-screen app grid from the Dock.
-- [Desktop indicator](#desktop-indicator) — See and switch desktops from the menu bar or bottom-right badges.
-- [System monitor](#system-monitor) — Read CPU, memory, temperature, and network speed in the menu bar.
-- [Clipboard history](#clipboard-history) — Search, favorite, and restore copied plain text.
+- [Desktop Indicator](#desktop-indicator) — See and switch desktops from the menu bar or bottom-right badges.
+- [System Monitor](#system-monitor) — Read CPU, memory, temperature, and network speed in the menu bar.
+- [Clipboard History](#clipboard-history) — Search, favorite, and restore copied plain text.
 
 ## Features
 
-### Window preview
+### Window Preview
 
-![Window preview](docs/images/preview-hero-en.jpg)
+![Window Preview](docs/images/preview-hero-en.jpg)
 
 Hover a running app in the Dock to see every window as a titled, aspect-fit thumbnail. Click a card to focus that exact window, or use the hover controls to minimize, restore, or close it without quitting the app.
 
@@ -28,9 +28,9 @@ Hover a running app in the Dock to see every window as a titled, aspect-fit thum
 - **Readable browser titles**: Chrome / Chrome Canary / Beta / Dev titles appear as “Profile - Page”, dropping the product suffix for a single profile. Display only — window matching still uses the original title.
 - **Safe close and low permissions**: Closing waits for the window to disappear before removing its card (spinner while closing, message if a prompt keeps it open). The preview UI opens without permissions; with Accessibility access alone, window titles still switch windows.
 
-### Cmd+tab switcher
+### Window Switcher
 
-![Cmd+tab switcher](docs/images/switcher-en.jpg)
+![Window Switcher](docs/images/switcher-en.jpg)
 
 Hold Command and press Tab to cycle eligible windows in recent-use order; add Shift to reverse, release Command to switch, or press Escape to cancel. Enable it independently in Settings.
 
@@ -47,21 +47,21 @@ A bundled helper app, DockHover Launcher, adds a Dock icon that opens a full-scr
 
 - **Keepable Dock icon**: Can be kept in the Dock and dragged to any position.
 - **Full-screen app grid**: Search apps, organize them into folders, and arrange by dragging.
-- **Configurable**: Grid scope, shortcut, refresh, default arrangement, and hidden apps are set in the Launcher settings tab.
+- **Configurable**: Grid scope, shortcut, refresh, default arrangement, and hidden apps are set in the Launcher Settings tab.
 
-### Desktop indicator
+### Desktop Indicator
 
-![Desktop indicator](docs/images/indicator-en.jpg)
+![Desktop Indicator](docs/images/indicator-en.jpg)
 
-The optional desktop indicator numbers each display's desktops independently in the menu bar and optional bottom-right badges; click a desktop to switch with the native animation when possible.
+The optional Desktop Indicator numbers each display's desktops independently in the menu bar and optional bottom-right badges; click a desktop to switch with the native animation when possible.
 
 - **Two locations**: The menu bar item follows the display under the pointer; bottom-right badges appear on every display's normal desktops. Both can be enabled at once.
 - **Full-screen aware**: The menu bar keeps the last desktop number during full screen; bottom-right badges hide in full screen or when the Dock auto-hides.
 - **Animated switching**: Selecting a desktop requests a native animated switch through a window on it, falling back to direct switching for empty or unconfirmed desktops.
 
-### System monitor
+### System Monitor
 
-![System monitor](docs/images/metrics-en.jpg)
+![System Monitor](docs/images/metrics-en.jpg)
 
 A separate menu bar item refreshes every second with CPU usage, memory, temperature, and network speed in a two-line layout; clicking it opens Memory and Network ranking panels.
 
@@ -69,9 +69,9 @@ A separate menu bar item refreshes every second with CPU usage, memory, temperat
 - **Ranking panels**: Memory groups helper processes under their responsible app; Network sums all processes of the same app and sorts by total rate.
 - **Private and quiet**: Off by default, needs no extra permissions, counts physical network interfaces only (excluding VPN tunnels), and pauses sampling on sleep.
 
-### Clipboard history
+### Clipboard History
 
-![Clipboard history](docs/images/clipboard-en.jpg)
+![Clipboard History](docs/images/clipboard-en.jpg)
 
 A separate menu bar icon records recently copied plain text (up to 100 items, stored locally), with search, Recent and Favorites tabs, and click-to-copy.
 

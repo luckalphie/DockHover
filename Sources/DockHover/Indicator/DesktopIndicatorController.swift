@@ -156,7 +156,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         if let existing = cornerBadges[displayID] { return existing }
         let panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
-        panel.title = DockHoverLanguage.text("Desktop indicator")
+        panel.title = DockHoverLanguage.text("Desktop Indicator")
         panel.identifier = NSUserInterfaceItemIdentifier("DockHoverDesktopCornerBadge.\(displayID)")
         panel.isOpaque = false
         panel.backgroundColor = .clear

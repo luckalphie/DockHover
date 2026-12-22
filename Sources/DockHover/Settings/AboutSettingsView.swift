@@ -31,7 +31,7 @@ struct AboutSettingsView: SettingsPane {
                 settingsCard {
                     Label(DockHoverLanguage.text("Secure input limitation"), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(DockHoverLanguage.text("During secure input (for example a login password field), macOS filters global keyboard events. Cmd+tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work."))
+                    Text(DockHoverLanguage.text("During secure input (for example a login password field), macOS filters global keyboard events. Cmd+Tab may open the system switcher instead of DockHover, and arrow keys or Escape may not work."))
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(DockHoverLanguage.text("See the README for details."))
                         .font(.system(size: 11)).foregroundStyle(.tertiary)

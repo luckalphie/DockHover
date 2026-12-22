@@ -10,14 +10,14 @@ struct LauncherSettingsView: SettingsPane {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 featureCard(icon: "square.grid.3x3",
-                            title: DockHoverLanguage.text("Enable launcher"),
+                            title: DockHoverLanguage.text("Enable Launcher"),
                             subtitle: DockHoverLanguage.text("Full-screen app grid with search, folders and drag-and-drop arrangement."),
                             isOn: $preferences.launcherEnabled)
 
                 VStack(alignment: .leading, spacing: 8) {
                     sectionLabel("How it works")
                     settingsCard {
-                        Text(DockHoverLanguage.text("Show a launcher icon in the Dock when enabled. Right-click the Dock icon and choose Keep in Dock, then drag it to any position; click the icon to open the launcher."))
+                        Text(DockHoverLanguage.text("Show a Launcher icon in the Dock when enabled. Right-click the Dock icon and choose Keep in Dock, then drag it to any position; click the icon to open the Launcher."))
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Divider().opacity(0.5)
                         HStack {
@@ -27,7 +27,7 @@ struct LauncherSettingsView: SettingsPane {
                             Text(DockHoverLanguage.text(launcher.isRunning ? "Launcher is running" : "Launcher is not running"))
                                 .font(.system(size: 12)).foregroundStyle(.secondary)
                             Spacer()
-                            Button(DockHoverLanguage.text("Open launcher")) {
+                            Button(DockHoverLanguage.text("Open Launcher")) {
                                 launcher.openLauncher()
                             }
                             .controlSize(.small)
@@ -43,7 +43,7 @@ struct LauncherSettingsView: SettingsPane {
                 .opacity(preferences.launcherEnabled ? 1 : 0.5)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    sectionLabel("Launcher settings")
+                    sectionLabel("Launcher Settings")
                     settingsCard {
                         HStack {
                             Text(DockHoverLanguage.text("Grid display area"))
@@ -60,10 +60,10 @@ struct LauncherSettingsView: SettingsPane {
                         }
                         Divider().opacity(0.5)
                         HStack {
-                            Text(DockHoverLanguage.text("Launcher shortcut"))
+                            Text(DockHoverLanguage.text("Launcher Shortcut"))
                                 .font(.system(size: 12)).foregroundStyle(.secondary)
                             Spacer()
-                            Picker(DockHoverLanguage.text("Launcher shortcut"), selection: $launcher.shortcut) {
+                            Picker(DockHoverLanguage.text("Launcher Shortcut"), selection: $launcher.shortcut) {
                                 ForEach(LauncherShortcutPreset.allCases) { preset in
                                     Text(shortcutTitle(preset)).tag(preset)
                                 }

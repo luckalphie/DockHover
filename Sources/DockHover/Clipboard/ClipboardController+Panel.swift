@@ -63,7 +63,7 @@ extension ClipboardController {
                                                        height: currentPanelHeight),
                                    styleMask: [.borderless, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
-        panel.title = DockHoverLanguage.text("Clipboard history")
+        panel.title = DockHoverLanguage.text("Clipboard History")
         panel.identifier = NSUserInterfaceItemIdentifier("DockHoverClipboard")
         panel.isOpaque = false
         panel.backgroundColor = .clear

@@ -69,7 +69,7 @@ final class SystemMetricsController: NSObject {
     }
 
     func refreshLocalization() {
-        statusItem?.button?.toolTip = DockHoverLanguage.text("System monitor")
+        statusItem?.button?.toolTip = DockHoverLanguage.text("System Monitor")
     }
 
     // MARK: - Enable / disable
@@ -175,8 +175,8 @@ final class SystemMetricsController: NSObject {
         statusItem.isVisible = true
         button.image = image
         button.imagePosition = .imageOnly
-        button.toolTip = DockHoverLanguage.text("System monitor")
-        button.setAccessibilityLabel(DockHoverLanguage.text("System monitor"))
+        button.toolTip = DockHoverLanguage.text("System Monitor")
+        button.setAccessibilityLabel(DockHoverLanguage.text("System Monitor"))
     }
 
     // MARK: - Panel

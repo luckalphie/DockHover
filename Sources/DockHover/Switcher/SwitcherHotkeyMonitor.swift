@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-/// 远程桌面焦点窗口处于全屏（含远程桌面伪全屏）时把 Cmd+tab 交还给系统，
+/// 远程桌面焦点窗口处于全屏（含远程桌面伪全屏）时把 Cmd+Tab 交还给系统，
 /// 让按键透传给远端系统，而不是被切换器吞掉。原生全屏以 AXFullScreen 为准；
 /// 远程桌面客户端的伪全屏常明确报告 false 或不提供该属性，因此仍用几何兜底。
 enum ScreenSharingGuard {
@@ -13,7 +13,7 @@ enum ScreenSharingGuard {
     static func isFullscreen(fullScreenFlag: NSNumber?, frame: CGRect?, displayBounds: CGRect?) -> Bool {
         if let flag = fullScreenFlag, flag.boolValue { return true }
         // 远程桌面客户端的伪全屏常明确报 false 或不提供该属性，必须继续用几何兜底，
-        // 否则 Cmd+tab 会被切换器吞掉而无法透传给远端系统。
+        // 否则 Cmd+Tab 会被切换器吞掉而无法透传给远端系统。
         guard let frame = frame, let displayBounds = displayBounds else { return false }
         let tolerance: CGFloat = 8
         return abs(frame.minX - displayBounds.minX) <= tolerance &&

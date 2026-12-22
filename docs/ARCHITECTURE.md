@@ -7,14 +7,14 @@ This document describes how DockHover is organized: the source targets, the modu
 ```text
 Sources/
 ├── DockHover/              Main menu bar app: preview, switcher, indicator, metrics, clipboard, settings
-├── DockHoverLauncher/      Bundled helper app that provides the optional launcher Dock icon
+├── DockHoverLauncher/      Bundled helper app that provides the optional Launcher Dock icon
 ├── LauncherShared/         Models and helpers shared between DockHover and DockHoverLauncher
 Tests/
 └── DockHoverTests/         Swift Testing suites mirroring the source modules
 Resources/
 └── Info.plist              Bundle identifier, version (CFBundleShortVersionString / CFBundleVersion)
 scripts/
-├── build-app.sh            Builds dist/DockHover.app (and the launcher helper)
+├── build-app.sh            Builds dist/DockHover.app (and the Launcher helper)
 ├── test.sh                 Runs Swift Testing
 ├── prepare-update.sh       Produces the Sparkle ZIP and appcast.xml for a release
 └── validate-localizations.swift
@@ -37,12 +37,12 @@ docs/
 | `App/` | Process entry point, menu bar, preferences, localization, version/update checks, diagnostics, demo preview, provider composition | Window/panel business logic |
 | `AppProviders/` | Per-app adaptations and shared formatting rules (Google Chrome title rule, WebHub window ownership) | Generic mechanisms, UI, references from Core |
 | `Core/` | Non-UI capabilities: window discovery/catalog/capture, focus and activation, Space APIs, provider registry and protocols, geometry, thumbnail storage, AX helpers | SwiftUI views, Dock hover state, Switcher UI |
-| `Preview/` | Dock hover preview: hover state machine, panel controller, model, SwiftUI card view, settings | Switcher/indicator/metrics/clipboard |
-| `Switcher/` | Cmd+tab window switcher: enumeration, state, hotkey monitor, thumbnails, focus observer, activation coordinator, views | Preview hover logic |
-| `Indicator/` | Optional desktop indicator: menu bar item and bottom-right numbered badges | Space switching logic (delegated to Core) |
+| `Preview/` | Window Preview: hover state machine, panel controller, model, SwiftUI card view, settings | Switcher/indicator/metrics/clipboard |
+| `Switcher/` | Window Switcher (Cmd+Tab): enumeration, state, hotkey monitor, thumbnails, focus observer, activation coordinator, views | Preview hover logic |
+| `Indicator/` | Optional Desktop Indicator: menu bar item and bottom-right numbered badges | Space switching logic (delegated to Core) |
 | `Launcher/` | Launcher UI/settings inside the main app; the Dock icon lives in `DockHoverLauncher` | Shared models (`LauncherShared`) |
-| `Metrics/` | Menu bar system monitor (CPU, memory, SMC temperature, network) and ranking panels | Window management |
-| `Clipboard/` | Clipboard history, privacy filters, persistence, panel UI, settings | Window management |
+| `Metrics/` | Menu bar System Monitor (CPU, memory, SMC temperature, network) and ranking panels | Window management |
+| `Clipboard/` | Clipboard History, privacy filters, persistence, panel UI, settings | Window management |
 | `Settings/` | Settings window shell and shared panes (General, Permissions, About) plus per-feature settings views | Feature controllers |
 
 ### Dependency direction
@@ -72,7 +72,7 @@ Rules enforced by this structure:
 
 ### Runtime flows
 
-**Dock hover preview**
+**Window Preview**
 
 ```text
 DockObserver hit-test ─▶ DockHoverController.tick ─▶ HoverIntent (delay / suppression)
@@ -83,7 +83,7 @@ click a focus card ─▶ endPreviewInteraction() (dismiss panel, suppress hover
     ─▶ WindowCatalog.focus ─▶ poll / reactivate / direct-Space fallback
 ```
 
-**Cmd+tab switcher**
+**Window Switcher**
 
 ```text
 hotkey ─▶ SwitcherState ─▶ SwitcherController session
@@ -116,7 +116,7 @@ AppDelegate ─▶ AppProviderComposition.makeRegistry()
 | `WindowFilter.swift` | Eligibility rules: excluded bundle IDs, helper processes, window size/layer filters |
 | `WindowCapture.swift` | Captures window images (`SCWindow`/CoreGraphics) and aspect-fit thumbnails |
 | `WindowTabGrouping.swift` | Detects tabbed/grouped windows belonging to the same native tab group |
-| `ThumbnailQuality.swift`, `ThumbnailStore.swift`, `ForegroundPreviewCache.swift` | Thumbnail quality selection, bounded in-memory thumbnail store, foreground-app warm cache used by Dock hover preview |
+| `ThumbnailQuality.swift`, `ThumbnailStore.swift`, `ForegroundPreviewCache.swift` | Thumbnail quality selection, bounded in-memory thumbnail store, foreground-app warm cache used by Window Preview |
 | `AppProviding.swift`, `AppProviderRegistry.swift`, `WindowTitleFormatter.swift`, `WindowOwner.swift` | Provider capability protocols, registry with compiled snapshots, generic title formatter and window-owner resolver; see [APP_ADAPTATION.md](APP_ADAPTATION.md) |
 | `PreviewGeometry.swift` | Pure geometry: aspect fit, panel frame positioning, AppKit/Quartz coordinate conversion |
 | `PreviewWindowOrdering.swift` | Per-app persisted card ordering |
@@ -137,7 +137,7 @@ Window activation is split across small, testable pieces:
 | `FocusPolicy.swift` | Pure decision layer: `FocusTuning` (all timeouts/attempt counts), `FocusObservation` snapshot, `FocusStep` result, `FocusDecision.decide(_:tuning:)` |
 | `WindowFocusPromotion.swift` | Low-level primitives used by `focus`: `requestFront`, window-server promotion, AX raise/main promotion, `confirmsFocus`, `currentSpace(for:)`, `hasNewInput(since:)` |
 | `WindowServerFront.swift` | Private SkyLight wrappers (`_SLPSSetFrontProcessWithOptions` and the synthetic key-window event record) exposed as `WindowServerFront.promote(pid:windowID:)` |
-| `WindowActions.swift` | Window actions that are not focus: `validate`, `close`, `isWindowPresent`, `toggleMinimized`, and `revealSpace` for the desktop indicator |
+| `WindowActions.swift` | Window actions that are not focus: `validate`, `close`, `isWindowPresent`, `toggleMinimized`, and `revealSpace` for the Desktop Indicator |
 | `AXRemoteElement.swift` | Builds 20-byte AX remote tokens, scans element IDs on a detached task with a time budget, finds `AXWindow` elements matching given window IDs |
 
 `focus` flow in short:

@@ -62,7 +62,7 @@ struct DesktopSnapshot {
         return DesktopSnapshot(memberships: memberships)
     }
 
-    /// 当前桌面签名：只在签名变化时补窗口，避免每次 Cmd+tab 都做同步工作。
+    /// 当前桌面签名：只在签名变化时补窗口，避免每次 Cmd+Tab 都做同步工作。
     func currentSignature() -> Set<String> {
         Set(memberships.values.flatMap { locations in
             locations.filter(\.isCurrentDesktop).map { "\($0.displayID):\($0.spaceID)" }
@@ -89,7 +89,7 @@ struct DesktopSnapshot {
     }
 
     /// 只刷新每个显示器的当前 Space 标记，不重新枚举窗口。
-    /// 用于 Cmd+tab 会话开始时纠正缓存的桌面范围：切桌面后立刻按键也能拿到正确列表。
+    /// 用于 Cmd+Tab 会话开始时纠正缓存的桌面范围：切桌面后立刻按键也能拿到正确列表。
     func refreshedCurrentSpaces() -> DesktopSnapshot {
         refreshedCurrentSpaces(displays: DisplaySpaces.snapshots(), orderedIDs: DisplaySpaces.orderedDisplayIDs())
     }

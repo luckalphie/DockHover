@@ -221,12 +221,12 @@ struct MetricsPanelView: View {
     private var footer: some View {
         HStack(spacing: 4) {
             footerButton(symbol: "gearshape",
-                         help: DockHoverLanguage.text("System monitor settings…")) {
+                         help: DockHoverLanguage.text("System Monitor settings…")) {
                 controller.openSettings?()
             }
             Spacer()
             footerButton(symbol: "power",
-                         help: DockHoverLanguage.text("Disable system monitor")) {
+                         help: DockHoverLanguage.text("Disable System Monitor")) {
                 controller.disableMetrics?()
             }
         }

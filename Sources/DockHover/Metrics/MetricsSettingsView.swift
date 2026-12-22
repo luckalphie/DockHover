@@ -7,7 +7,7 @@ struct MetricsSettingsView: SettingsPane {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 featureCard(icon: "chart.bar.xaxis",
-                            title: DockHoverLanguage.text("Enable system monitor"),
+                            title: DockHoverLanguage.text("Enable System Monitor"),
                             subtitle: DockHoverLanguage.text("Show CPU, memory, temperature and network usage in the menu bar. Turning this off keeps your other settings."),
                             isOn: $preferences.metricsEnabled)
 

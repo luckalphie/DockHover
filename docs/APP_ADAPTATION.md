@@ -33,7 +33,7 @@ Files:
 | `App/AppProviderComposition.swift` | Startup composition: creates the registry and calls each provider's `register(in:)` |
 | `AppProviders/GoogleChromeProvider.swift` | Chrome / Canary / Beta / Dev title rules |
 | `AppProviders/ChromiumProfileTitleRule.swift` | Shared `Page - Product - Profile` parser/formatter |
-| `AppProviders/WebHubProvider.swift` | Maps WebHub runner Dock icons to the launcher host process plus title-prefix scope |
+| `AppProviders/WebHubProvider.swift` | Maps WebHub runner Dock icons to the Launcher host process plus title-prefix scope |
 
 ## Capability protocols
 

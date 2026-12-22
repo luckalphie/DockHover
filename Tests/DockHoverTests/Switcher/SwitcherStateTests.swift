@@ -1,7 +1,7 @@
 import Testing
 @testable import DockHover
 
-@Suite("Cmd+tab 会话状态")
+@Suite("Cmd+Tab 会话状态")
 struct SwitcherStateTests {
     @Test("只按 Command 不进入会话、不拦截事件")
     func commandAlonePassesThrough() {
@@ -44,7 +44,7 @@ struct SwitcherStateTests {
         #expect(!state.commandHeld)
     }
 
-    @Test("快速 Cmd+tab 在浮层出现前松开也激活")
+    @Test("快速 Cmd+Tab 在浮层出现前松开也激活")
     func quickSwitchActivatesWithoutOverlay() {
         var state = SwitcherState()
         _ = state.handle(.commandDown)

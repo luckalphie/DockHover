@@ -7,7 +7,7 @@ struct IndicatorSettingsView: SettingsPane {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 featureCard(icon: "number",
-                            title: DockHoverLanguage.text("Enable desktop indicator"),
+                            title: DockHoverLanguage.text("Enable Desktop Indicator"),
                             subtitle: DockHoverLanguage.text("Show the current desktop number in the menu bar, in the bottom-right corner of every display, or both. Click the menu bar number to see each desktop and the apps running on it."),
                             isOn: $preferences.desktopIndicatorEnabled)
 

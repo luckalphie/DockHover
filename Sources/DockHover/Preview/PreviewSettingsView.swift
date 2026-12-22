@@ -7,7 +7,7 @@ struct PreviewSettingsView: SettingsPane {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 featureCard(icon: "macwindow.on.rectangle",
-                            title: DockHoverLanguage.text("Enable window preview"),
+                            title: DockHoverLanguage.text("Enable Window Preview"),
                             subtitle: DockHoverLanguage.text("Hover a Dock icon to preview its windows. Turning this off keeps your other settings."),
                             isOn: $preferences.previewEnabled)
 

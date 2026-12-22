@@ -37,7 +37,7 @@ struct ClipboardPanelView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            TextField(DockHoverLanguage.text("Search clipboard history"), text: $controller.query)
+            TextField(DockHoverLanguage.text("Search Clipboard History"), text: $controller.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .focused($searchFocused)

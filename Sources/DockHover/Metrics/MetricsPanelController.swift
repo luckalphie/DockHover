@@ -100,7 +100,7 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
                                                       height: MetricsPanelLayout.height),
                                  styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
-        panel.title = DockHoverLanguage.text("System monitor")
+        panel.title = DockHoverLanguage.text("System Monitor")
         panel.identifier = NSUserInterfaceItemIdentifier("DockHoverSystemMetricsPanel")
         panel.isOpaque = false
         panel.backgroundColor = .clear

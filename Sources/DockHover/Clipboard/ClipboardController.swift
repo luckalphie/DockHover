@@ -132,7 +132,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     func refreshLocalization() {
         guard isEnabled else { return }
         refreshStatusItem()
-        panel?.title = DockHoverLanguage.text("Clipboard history")
+        panel?.title = DockHoverLanguage.text("Clipboard History")
     }
 
     // MARK: - Options
@@ -204,7 +204,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
 
     private func refreshStatusItem() {
         guard let button = statusItem?.button else { return }
-        let description = DockHoverLanguage.text("Clipboard history")
+        let description = DockHoverLanguage.text("Clipboard History")
         button.image = NSImage(systemSymbolName: "list.clipboard", accessibilityDescription: description)
         button.image?.isTemplate = true
         if button.toolTip != description { button.toolTip = description }

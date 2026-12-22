@@ -11,7 +11,7 @@ struct ClipboardSettingsView: SettingsPane {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 featureCard(icon: "list.clipboard",
-                            title: DockHoverLanguage.text("Enable clipboard history"),
+                            title: DockHoverLanguage.text("Enable Clipboard History"),
                             subtitle: DockHoverLanguage.text("Record copied text and browse, search, or copy it again from the menu bar."),
                             isOn: $preferences.clipboardHistoryEnabled)
 

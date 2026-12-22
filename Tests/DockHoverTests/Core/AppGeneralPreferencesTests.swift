@@ -31,10 +31,10 @@ func languageSwitchUpdatesTextImmediately() {
 
     DockHoverLanguage.preference = "en"
     #expect(DockHoverLanguage.isChinese == false)
-    #expect(DockHoverLanguage.text("Window preview") == "Window preview")
+    #expect(DockHoverLanguage.text("Window Preview") == "Window Preview")
 
     DockHoverLanguage.preference = "zh-CN"
     #expect(DockHoverLanguage.isChinese == true)
-    #expect(DockHoverLanguage.text("Window preview") == "窗口预览")
+    #expect(DockHoverLanguage.text("Window Preview") == "窗口预览")
     #expect(DockHoverLanguage.text("Appearance") == "外观")
 }
