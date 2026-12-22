@@ -16,6 +16,8 @@ struct AboutSettingsView: SettingsPane {
                             .font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
                             .textSelection(.enabled)
                             .padding(.horizontal, 8).padding(.vertical, 3).background(.quaternary, in: Capsule())
+                        Text(DockHoverLanguage.text("Copyright © 2026 luckalphie · GPL-3.0"))
+                            .font(.system(size: 10)).foregroundStyle(.tertiary)
                     }
                 }
 
