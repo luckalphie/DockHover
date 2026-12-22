@@ -10,6 +10,7 @@ final class DockHoverController {
     private let preferences: AppPreferences
     private let permissions: PermissionStore
     private let dock = DockObserver()
+    private let windowOwnerResolver = WindowOwnerResolver(resolvers: [WebHubWindowResolver()])
     let catalog: WindowCatalog
     let capture = WindowCapture()
     let foregroundCache: ForegroundPreviewCache
@@ -18,6 +19,7 @@ final class DockHoverController {
     private var timer: Timer?
     private var refreshTask: Task<Void, Never>?
     private var target: DockTarget?
+    private var windowOwner: WindowOwner?
     private var subscriptions = Set<AnyCancellable>()
     private var lastPoint: CGPoint?
     private var lastDockTarget: DockTarget?
@@ -194,6 +196,8 @@ final class DockHoverController {
     private func beginPreview(for target: DockTarget) {
         dismiss()
         self.target = target
+        let owner = windowOwnerResolver.owner(for: target.application)
+        windowOwner = owner
         foregroundCache.suspendObservation()
         model.applicationName = target.application.localizedName ?? DockHoverLanguage.text("Application")
         model.applicationBundleID = target.application.bundleIdentifier
@@ -201,7 +205,7 @@ final class DockHoverController {
         let availableWidth = target.screenFrame.width - 2 * (PreviewGeometry.margin + PreviewGeometry.inset)
         model.cardWidth = min(preferences.cardWidth, max(120, availableWidth))
         model.pageSize = PreviewGeometry.columns(screenWidth: target.screenFrame.width, cardWidth: model.cardWidth)
-        if !preferences.switcherEnabled { previewObserver.watchOnly(target.application) }
+        if !preferences.switcherEnabled { previewObserver.watchOnly(owner.application) }
         startRefreshing(target.application)
     }
 
@@ -225,14 +229,16 @@ final class DockHoverController {
         guard now >= messageExpiresAt else { return }
         nextRefresh = now + 6
         let currentSession = session
+        let owner = windowOwnerResolver.owner(for: application)
         refreshTask = Task { [weak self] in
             guard let self else { return }
-            await refreshWindows(for: application, session: currentSession)
+            await refreshWindows(for: owner, session: currentSession)
             if session == currentSession { refreshTask = nil }
         }
     }
 
-    private func refreshWindows(for application: NSRunningApplication, session currentSession: UUID) async {
+    private func refreshWindows(for owner: WindowOwner, session currentSession: UUID) async {
+        let application = owner.application
         guard session == currentSession, !Task.isCancelled, AXIsProcessTrusted(), !application.isTerminated else {
             if session == currentSession { dismiss(suppress: true) }
             return
@@ -281,7 +287,8 @@ final class DockHoverController {
             combined += WindowDiscovery.supplement(from: all, excluding: Set(combined.compactMap(\.windowNumber)),
                                                    allowedPIDs: [pid], previous: model.windows)
         }
-        let grouped = await catalog.groupedWindows(WindowCatalog.orderedByCreation(combined), for: application, locations: locations)
+        let scoped = combined.filter(owner.includes)
+        let grouped = await catalog.groupedWindows(WindowCatalog.orderedByCreation(scoped), for: application, locations: locations)
         guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
         model.requiresScreenPermission = !permissions.screenCapture
         model.captureSourceListUnavailable = unavailable
@@ -298,7 +305,8 @@ final class DockHoverController {
     }
 
     private func loadVisiblePage() {
-        guard pageTask == nil, let application = target?.application, permissions.screenCapture else { return }
+        guard pageTask == nil, let owner = windowOwner, permissions.screenCapture else { return }
+        let application = owner.application
         let currentSession = session
         let generation = foregroundCache.thumbnailStore.generation
         pageTask = Task { [weak self] in
@@ -356,6 +364,7 @@ final class DockHoverController {
         sources.removeAll()
         previewObserver.stop()
         target = nil
+        windowOwner = nil
         messageExpiresAt = 0
         panel.orderOut(nil)
         model.reset()
@@ -405,7 +414,7 @@ final class DockHoverController {
     }
 
     private func perform(_ action: Action, window: AccessibleWindow) {
-        guard !model.isOperating, let application = target?.application else { return }
+        guard !model.isOperating, let application = windowOwner?.application else { return }
         model.isOperating = true
         let intent = catalog.navigation.begin()
         let actionSession = session
@@ -434,7 +443,9 @@ final class DockHoverController {
 
     @objc private func applicationTerminated(_ notification: Notification) {
         if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
-            if target?.pid == app.processIdentifier { dismiss() }
+            if target?.pid == app.processIdentifier || windowOwner?.application.processIdentifier == app.processIdentifier {
+                dismiss()
+            }
             lastPoint = nil
             foregroundCache.removeWindows(for: app.processIdentifier)
             Task { await catalog.forgetApplication(app.processIdentifier) }
