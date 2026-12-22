@@ -106,6 +106,7 @@ final class DockHoverController {
     }
 
     private func resetCapture() {
+        logger.notice("hover-reset resetCapture")
         catalog.navigation.begin()
         foregroundCache.setEnabled(false)
         foregroundCache.clear()
@@ -158,6 +159,7 @@ final class DockHoverController {
             foregroundCache.observe { [preferences] in preferences.isExcluded($0) }
         }
         guard !suspended, !switcherActive, preferences.previewEnabled, permissions.accessibility else {
+            logger.notice("hover-reset tick-guard suspended=\(self.suspended, privacy: .public) switcher=\(switcherActive, privacy: .public) enabled=\(self.preferences.previewEnabled, privacy: .public) ax=\(self.permissions.accessibility, privacy: .public)")
             if target != nil { dismiss() }
             hover.reset()
             return
@@ -166,6 +168,16 @@ final class DockHoverController {
             startRefreshing(target.application)
         }
         let point = NSEvent.mouseLocation
+        if hover.suppressedUntilExit {
+            // 操作完成后指针离开触发位置超过阈值才解除抑制；
+            // 解除后需重新计满 hoverDelay 才会弹出，避免在点击位置原地重弹。
+            let origin = hover.suppressOrigin
+            hover.releaseSuppressionIfPointerMoved(to: point, now: now)
+            if !hover.suppressedUntilExit {
+                let ox = origin?.x ?? -1, oy = origin?.y ?? -1
+                logger.notice("hover-suppress-released point=(\(point.x, privacy: .public),\(point.y, privacy: .public)) origin=(\(ox, privacy: .public),\(oy, privacy: .public))")
+            }
+        }
         if panel.isVisible, let target,
            panel.frame.contains(point) || PreviewGeometry.inTransit(point, anchor: target.anchor, panel: panel.frame, edge: target.edge) {
             hover.update(candidate: nil, insidePanel: true, now: now)
@@ -194,6 +206,8 @@ final class DockHoverController {
     }
 
     private func beginPreview(for target: DockTarget) {
+        let mouse = NSEvent.mouseLocation
+        logger.notice("preview-begin pid=\(target.pid, privacy: .public) panelVisible=\(self.panel.isVisible, privacy: .public) suppressed=\(self.hover.suppressedUntilExit, privacy: .public) mouse=(\(mouse.x, privacy: .public),\(mouse.y, privacy: .public)) anchor=(\(target.anchor.minX, privacy: .public),\(target.anchor.minY, privacy: .public),\(target.anchor.width, privacy: .public),\(target.anchor.height, privacy: .public))")
         dismiss()
         self.target = target
         let owner = windowOwnerResolver.owner(for: target.application)
@@ -300,7 +314,10 @@ final class DockHoverController {
         model.thumbnails = model.thumbnails.filter { live.contains($0.key) }
         guard !grouped.isEmpty else { panel.orderOut(nil); return }
         positionPanel()
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        if !panel.isVisible {
+            logger.notice("panel-show sessionSame=\(self.session == currentSession, privacy: .public)")
+            panel.orderFrontRegardless()
+        }
         loadVisiblePage()
     }
 
@@ -354,8 +371,10 @@ final class DockHoverController {
     }
 
     func dismiss(suppress: Bool = false) {
+        let hadPanel = target != nil || panel.isVisible
         if suppress { hover.suppressUntilExit() }
-        guard target != nil || panel.isVisible else { return }
+        guard hadPanel else { return }
+        logger.notice("preview-dismiss suppress=\(suppress, privacy: .public)")
         session = UUID()
         refreshTask?.cancel()
         refreshTask = nil
@@ -413,24 +432,41 @@ final class DockHoverController {
         }
     }
 
+    /// 结束本次预览交互：在指针当前位置开启悬停抑制并关闭面板。
+    private func endPreviewInteraction(reason: String) {
+        let anchor = NSEvent.mouseLocation
+        hover.suppressAllUntilExit(at: anchor)
+        logger.notice("preview-end reason=\(reason, privacy: .public) at=(\(anchor.x, privacy: .public),\(anchor.y, privacy: .public))")
+        dismiss(suppress: true)
+    }
+
     private func perform(_ action: Action, window: AccessibleWindow) {
         guard !model.isOperating, let application = windowOwner?.application else { return }
         model.isOperating = true
         let intent = catalog.navigation.begin()
         let actionSession = session
+        if action == .focus {
+            // 面板是 canJoinAllSpaces 的：等 focus 完成再关，切换动画期间面板会跟着旧桌面滑走、
+            // 又在新桌面原位出现一下再消失。点击卡片时立即关面板并抑制悬停。
+            endPreviewInteraction(reason: "focus-submit")
+        }
         Task {
             do {
                 switch action {
-                case .focus: try await catalog.focus(window, application: application, intent: intent)
+                case .focus:
+                    try await catalog.focus(window, application: application, intent: intent)
                 case .close:
                     try await closeAndConfirm(window: window, application: application, session: actionSession)
                     return
-                case .minimize: try await catalog.toggleMinimized(window, application: application, intent: intent)
+                case .minimize:
+                    try await catalog.toggleMinimized(window, application: application, intent: intent)
+                    guard session == actionSession else { return }
+                    endPreviewInteraction(reason: "minimize-done")
                 }
-                guard session == actionSession else { return }
-                dismiss(suppress: true)
             } catch is CancellationError {
-                if session == actionSession { dismiss() }
+                if action != .focus, session == actionSession {
+                    endPreviewInteraction(reason: "action-cancelled")
+                }
             } catch {
                 guard session == actionSession else { return }
                 model.isOperating = false
@@ -462,9 +498,10 @@ final class DockHoverController {
         guard !suspended else { return }
         permissions.refresh()
         lastPoint = nil
+        logger.notice("hover-reset didWake")
         hover.reset()
     }
 
-    @objc private func screenChanged() { lastPoint = nil; dismiss(); hover.reset() }
+    @objc private func screenChanged() { logger.notice("hover-reset screenChanged"); lastPoint = nil; dismiss(); hover.reset() }
     @objc private func menuOpened() { dismiss(suppress: true) }
 }
