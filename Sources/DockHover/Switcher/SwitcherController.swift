@@ -270,12 +270,8 @@ final class SwitcherController {
         let reverse = flags.contains(.maskShift)
         switch state.handle(.tabDown(reverse: reverse)) {
         case .beginSession:
-            candidates.refreshForSession(preferences: preferences, capture: capture)
-            sessionScreen = currentScreen()
-            orderedItems = candidates.ordered(displayID: sessionScreen?.dockDisplayID,
-                                              otherDisplays: preferences.switcherShowsOtherDisplays,
-                                              otherDesktops: preferences.switcherShowsOtherDesktops, pending: activator.target)
-            guard !orderedItems.isEmpty else {
+            refreshTask?.cancel()
+            guard rebuildSessionCandidates() else {
                 state.end()
                 scheduleRefresh()
                 return false
@@ -326,6 +322,33 @@ final class SwitcherController {
         }
     }
 
+    /// 按当前桌面快照重建会话候选，返回是否仍有可显示的窗口。
+    private func rebuildSessionCandidates() -> Bool {
+        candidates.refreshForSession(preferences: preferences, capture: capture)
+        sessionScreen = currentScreen()
+        orderedItems = candidates.ordered(displayID: sessionScreen?.dockDisplayID,
+                                          otherDisplays: preferences.switcherShowsOtherDisplays,
+                                          otherDesktops: preferences.switcherShowsOtherDesktops,
+                                          pending: activator.target)
+        return !orderedItems.isEmpty
+    }
+
+    /// 浮层显示前与当前桌面做最后一次对齐；显示后不再因桌面变化替换列表。
+    private func syncSessionToCurrentDesktop() {
+        guard state.sessionActive else { return }
+        refreshTask?.cancel()
+        let previous = orderedItems.map(\.key)
+        guard rebuildSessionCandidates(), orderedItems.map(\.key) != previous else { return }
+        let live = Set(orderedItems.map(\.key))
+        selectedIndex = WindowHistory.survivingSelection(previous, selected: selectedIndex, live: live)?.index ?? 0
+        model.items = orderedItems
+        model.selectedIndex = selectedIndex
+        if state.overlayVisible {
+            positionPanel()
+            loadThumbnailsForVisiblePage()
+        }
+    }
+
     private func initialSelection(reverse: Bool, current: WindowKey?) -> Int {
         let ids = orderedItems.map(\.key)
         return WindowHistory.initialIndex(ids, current: activator.target ?? current, reverse: reverse)
@@ -342,6 +365,8 @@ final class SwitcherController {
 
     private func overlayDelayElapsed() {
         guard state.handle(.overlayDelayElapsed) == .showOverlay else { return }
+        // 浮层出现前按最新桌面重算一次，避免用户先看到旧桌面列表再突然跳变。
+        syncSessionToCurrentDesktop()
         showOverlay()
     }
 
