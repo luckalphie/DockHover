@@ -151,6 +151,8 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.isReleasedWhenClosed = false
+        // 关闭 NSPanel 默认的「工具窗口」出现动画，弹出时直接显示、不缩放跳动。
+        panel.animationBehavior = .none
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.delegate = self
