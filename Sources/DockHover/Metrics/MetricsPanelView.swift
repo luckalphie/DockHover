@@ -150,9 +150,12 @@ struct MetricsPanelView: View {
             Text(DockHoverLanguage.text("Network speed"))
                 .font(.system(size: 13, weight: .semibold))
             Spacer(minLength: 4)
-            Text(DockHoverLanguage.text("Per app · last second"))
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(DockHoverLanguage.text("Per app · last second"))
+                Text(DockHoverLanguage.text("Bar: last 1 hour"))
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
@@ -190,7 +193,9 @@ struct MetricsPanelView: View {
     }
 
     private func networkRow(_ row: AppNetworkUsage) -> some View {
-        HStack(spacing: 8) {
+        let trafficBytes = controller.networkTrafficTotals[row.id] ?? 0
+        let maxTrafficBytes = controller.networkRows.reduce(UInt64(0)) { max($0, controller.networkTrafficTotals[$1.id] ?? 0) }
+        return HStack(spacing: 8) {
             appIcon(row.icon)
             Text(row.name)
                 .font(.system(size: 13))
@@ -206,6 +211,14 @@ struct MetricsPanelView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .background(alignment: .leading) {
+            GeometryReader { geometry in
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(0.13))
+                    .frame(width: MetricsPanelLayout.trafficBarWidth(availableWidth: geometry.size.width,
+                                                                     bytes: trafficBytes, maxBytes: maxTrafficBytes))
+            }
+        }
         .background(Color.primary.opacity(hoveredRowID == row.id ? 0.11 : 0.05),
                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering in
@@ -216,6 +229,7 @@ struct MetricsPanelView: View {
             }
         }
         .contentShape(Rectangle())
+        .help(DockHoverLanguage.format("Last hour: %@", MetricsFormat.byteCount(trafficBytes)))
         .contextMenu {
             appContextMenu(bundlePath: row.id)
         }

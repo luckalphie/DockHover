@@ -177,6 +177,19 @@ final class AppResourceSampler {
         }
     }
 
+    /// 把进程级字节增量按同一套归组规则汇总到 App，供最近 1 小时累计流量使用。
+    func networkTraffic(from deltas: [pid_t: (upload: UInt64, download: UInt64)]) -> [String: UInt64] {
+        let running = Self.runningBundlePaths()
+        var totals: [String: UInt64] = [:]
+        for (pid, delta) in deltas {
+            let bytes = delta.upload + delta.download
+            guard bytes > 0,
+                  let group = Self.processGroup(for: pid, runningBundlePaths: running) else { continue }
+            totals[group.id, default: 0] += bytes
+        }
+        return totals
+    }
+
     // MARK: - Identity
 
     private func identity(for key: AppResourcePath.ProcessGroupKey) -> Identity {

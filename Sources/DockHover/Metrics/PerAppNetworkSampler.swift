@@ -20,9 +20,16 @@ final class PerAppNetworkSampler {
         previousAt = nil
     }
 
-    /// 拉取一份 nettop 快照并计算自上次快照以来的进程速率。
+    struct PollResult {
+        /// 自上次快照以来的每秒速率。
+        let rates: [pid_t: (upload: Double, download: Double)]
+        /// 自上次快照以来的累计字节增量，用于滚动流量统计。
+        let byteDeltas: [pid_t: (upload: UInt64, download: UInt64)]
+    }
+
+    /// 拉取一份 nettop 快照并计算自上次快照以来的进程速率与字节增量。
     /// 第一次调用只建立基线并返回 nil。
-    func poll(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [pid_t: (upload: Double, download: Double)]? {
+    func poll(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> PollResult? {
         guard let snapshot = Self.readSnapshot() else { return nil }
         defer {
             previous = snapshot
@@ -31,15 +38,17 @@ final class PerAppNetworkSampler {
         guard let previousAt, now > previousAt, !previous.isEmpty else { return nil }
         let elapsed = now - previousAt
         var rates: [pid_t: (upload: Double, download: Double)] = [:]
+        var deltas: [pid_t: (upload: UInt64, download: UInt64)] = [:]
         for (pid, counters) in snapshot {
             guard let old = previous[pid] else { continue }
-            let upload = counters.sent >= old.sent ? Double(counters.sent - old.sent) / elapsed : 0
-            let download = counters.received >= old.received ? Double(counters.received - old.received) / elapsed : 0
-            if upload > 0 || download > 0 {
-                rates[pid] = (upload: upload, download: download)
+            let sent = counters.sent >= old.sent ? counters.sent - old.sent : 0
+            let received = counters.received >= old.received ? counters.received - old.received : 0
+            if sent > 0 || received > 0 {
+                deltas[pid] = (upload: sent, download: received)
+                rates[pid] = (upload: Double(sent) / elapsed, download: Double(received) / elapsed)
             }
         }
-        return rates
+        return PollResult(rates: rates, byteDeltas: deltas)
     }
 
     // MARK: - nettop

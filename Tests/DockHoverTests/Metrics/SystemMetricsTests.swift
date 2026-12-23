@@ -210,4 +210,12 @@ struct SystemMetricsTests {
         #expect(MetricsPanelLayout.memoryBarWidth(availableWidth: 300, bytes: 200, maxBytes: 100) <= 210)
     }
 
+    @Test("近 1 小时流量背景条按列表最大值缩放，最高占 70% 行宽")
+    func trafficBarWidth() {
+        #expect(abs(MetricsPanelLayout.trafficBarWidth(availableWidth: 300, bytes: 100, maxBytes: 100) - 210) < 0.001)
+        #expect(abs(MetricsPanelLayout.trafficBarWidth(availableWidth: 300, bytes: 25, maxBytes: 100) - 52.5) < 0.001)
+        #expect(MetricsPanelLayout.trafficBarWidth(availableWidth: 300, bytes: 0, maxBytes: 100) == 0)
+        #expect(MetricsPanelLayout.trafficBarWidth(availableWidth: 300, bytes: 50, maxBytes: 0) == 0)
+        #expect(MetricsPanelLayout.trafficBarWidth(availableWidth: 300, bytes: 200, maxBytes: 100) <= 210)
+    }
 }

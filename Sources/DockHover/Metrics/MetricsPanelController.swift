@@ -18,14 +18,27 @@ enum MetricsPanelLayout {
     static let width: CGFloat = 360
     /// 系统监控排行面板高度；比原来增加约 1/4，可显示更多排行行。
     static let height: CGFloat = 525
-    /// 内存占比条最多占整行宽度的比例，给右侧数值留白。
+    /// 占比条最多占整行宽度的比例，给右侧数值留白。
     static let memoryBarMaximumFraction: CGFloat = 0.7
+    static let trafficBarMaximumFraction: CGFloat = 0.7
 
     /// 内存行的占比背景宽度：以列表最大值为 100%，按比例缩放（最高占 70% 行宽）。
     static func memoryBarWidth(availableWidth: CGFloat, bytes: UInt64, maxBytes: UInt64) -> CGFloat {
+        barWidth(availableWidth: availableWidth, bytes: bytes, maxBytes: maxBytes,
+                 maximumFraction: memoryBarMaximumFraction)
+    }
+
+    /// 网速行的近 1 小时累计流量背景宽度：以列表最大值为 100%，按比例缩放（最高占 70% 行宽）。
+    static func trafficBarWidth(availableWidth: CGFloat, bytes: UInt64, maxBytes: UInt64) -> CGFloat {
+        barWidth(availableWidth: availableWidth, bytes: bytes, maxBytes: maxBytes,
+                 maximumFraction: trafficBarMaximumFraction)
+    }
+
+    private static func barWidth(availableWidth: CGFloat, bytes: UInt64, maxBytes: UInt64,
+                                 maximumFraction: CGFloat) -> CGFloat {
         guard maxBytes > 0 else { return 0 }
         let fraction = min(1, Double(bytes) / Double(maxBytes))
-        return availableWidth * memoryBarMaximumFraction * CGFloat(fraction)
+        return availableWidth * maximumFraction * CGFloat(fraction)
     }
 }
 
@@ -48,9 +61,11 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
     @Published private(set) var networkRows: [AppNetworkUsage] = []
     @Published private(set) var memoryPercent: Double?
     @Published private(set) var hasNetworkSample = false
+    /// 各 App 最近 1 小时的累计网络流量，键与网速行 id 一致。
+    @Published private(set) var networkTrafficTotals: [String: UInt64] = [:]
 
     private let resourceSampler = AppResourceSampler()
-    private let networkSampler = PerAppNetworkSampler()
+    private let traffic: NetworkTrafficTracker
     private var panel: MetricsPanel?
     private var timer: Timer?
     private var lastMemoryRefresh: TimeInterval = 0
@@ -61,6 +76,11 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
     var anchorProvider: (() -> NSWindow?)?
     var openSettings: (() -> Void)?
     var disableMetrics: (() -> Void)?
+
+    init(traffic: NetworkTrafficTracker) {
+        self.traffic = traffic
+        super.init()
+    }
 
     func toggle() {
         if panel?.isVisible == true {
@@ -85,7 +105,6 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         lastHiddenAt = Date()
         timer?.invalidate()
         timer = nil
-        networkSampler.reset()
         lastMemoryRefresh = 0
         panel?.orderOut(nil)
     }
@@ -191,17 +210,23 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         let current = resourceSampler.networkUsage(from: rates)
         networkRows = AppNetworkRanking.merged(previous: networkRows, current: current)
         hasNetworkSample = true
+        networkTrafficTotals = traffic.totals()
     }
 
-    /// 切到网速页时才启动 nettop 采样；切换瞬间先取基线，下一次 1 秒轮询出速率。
+    /// 切到网速页时立即刷新一次：有后台基线时马上出速率，否则先建立基线，下一次 1 秒轮询出速率。
     private func beginNetworkSampling() {
-        networkSampler.reset()
-        _ = networkSampler.poll()
+        networkTrafficTotals = traffic.totals()
+        if let rates = traffic.poll() {
+            applyNetworkRates(rates)
+        }
     }
 
     private func pollNetwork() {
-        guard let rates = networkSampler.poll() else { return }
-        applyNetworkRates(rates)
+        if let rates = traffic.poll() {
+            applyNetworkRates(rates)
+        } else {
+            networkTrafficTotals = traffic.totals()
+        }
     }
 
 }

@@ -7,6 +7,7 @@ import Combine
 final class SystemMetricsController: NSObject {
     private let preferences: AppPreferences
     private let sampler = SystemMetricsSampler()
+    private let traffic = NetworkTrafficTracker()
     private var statusItem: NSStatusItem?
     private var metricsPanel: MetricsPanelController?
     private var timer: Timer?
@@ -41,7 +42,7 @@ final class SystemMetricsController: NSObject {
         }
         optionSinks.insert(optionSink)
 
-        let panel = MetricsPanelController()
+        let panel = MetricsPanelController(traffic: traffic)
         panel.anchorProvider = { [weak self] in self?.statusItem?.button?.window }
         panel.openSettings = { [weak self] in self?.openSettings?() }
         panel.disableMetrics = { [weak self] in self?.preferences.metricsEnabled = false }
@@ -80,6 +81,8 @@ final class SystemMetricsController: NSObject {
         if enabled {
             installStatusItem()
             sampler.reset()
+            traffic.reset()
+            _ = traffic.pollIfDue(minimumInterval: 0)
             refresh()
             startTimer()
         } else {
@@ -87,6 +90,7 @@ final class SystemMetricsController: NSObject {
             stopTimer()
             removeStatusItem()
             sampler.reset()
+            traffic.reset()
             snapshot = MetricsSnapshot()
         }
     }
@@ -108,6 +112,7 @@ final class SystemMetricsController: NSObject {
     /// 睡眠 / 锁屏期间暂停每秒采样，避免无意义的唤醒；唤醒后重建基线再恢复。
     private func suspendSampling() {
         isSleeping = true
+        traffic.resetBaseline()
         stopTimer()
     }
 
@@ -115,6 +120,7 @@ final class SystemMetricsController: NSObject {
         guard isSleeping else { return }
         isSleeping = false
         sampler.reset()
+        traffic.resetBaseline()
         if isEnabled {
             refresh()
             startTimer()
@@ -123,6 +129,8 @@ final class SystemMetricsController: NSObject {
 
     private func tick() {
         guard isEnabled else { return }
+        // 面板关闭时每 30 秒采一次后台流量；面板网速页打开时每秒采样会自然替代它。
+        _ = traffic.pollIfDue()
         guard displayOptions.hasAnyMetric else { return }
         snapshot = sampler.sample(options: displayOptions)
         refreshImage()
