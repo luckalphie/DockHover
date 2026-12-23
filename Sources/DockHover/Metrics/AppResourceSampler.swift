@@ -60,11 +60,27 @@ enum AppResourcePath {
         var parts: [String] = []
         for component in components {
             parts.append(String(component))
-            if component.lowercased().contains(".app") {
+            if isAppBundleComponent(String(component)) {
                 return "/" + parts.joined(separator: "/")
             }
         }
         return nil
+    }
+
+    /// 只把以 `.app` 结尾、或带 `.app.` 后缀（如 `.app.bundle`）的目录当成 App 包。
+    /// 不能简单用 `contains(".app")`：`com.apple.WebKit.Networking.xpc` 这类系统组件名里
+    /// 也含有 `.app`，否则会被误判成 App 包，显示名还会被截成 `com`。
+    static func isAppBundleComponent(_ component: String) -> Bool {
+        let lower = component.lowercased()
+        var searchStart = lower.startIndex
+        while let range = lower.range(of: ".app", range: searchStart..<lower.endIndex) {
+            let after = range.upperBound
+            if after == lower.endIndex || lower[after] == "." {
+                return true
+            }
+            searchStart = after
+        }
+        return false
     }
 
     static func appDisplayName(forBundlePath path: String) -> String {
@@ -74,6 +90,26 @@ enum AppResourcePath {
             if !name.isEmpty { return name }
         }
         return last
+    }
+
+    /// 排行分组键：`id` 是列表里的稳定标识，`bundlePath` 非空表示归到正在运行的 App。
+    struct ProcessGroupKey: Hashable {
+        let id: String
+        let bundlePath: String?
+    }
+
+    /// 可执行文件位于某个 `.app` 包内时：
+    /// - 该 App 正在运行：归入 App（Chrome / Electron 的 Helper 与主进程合并）；
+    /// - App 未运行：说明只是安装在硬盘上的工具链/可执行文件（如 VS Code 拉起的
+    ///   Xcode 工具链 `sourcekit-lsp`），按可执行文件本身单独成组，不再冒用 App 名字。
+    /// 不在任何 `.app` 包内的系统进程/命令行程序仍不进入排行。
+    static func processGroup(forExecutablePath path: String,
+                             isBundleRunning: (String) -> Bool) -> ProcessGroupKey? {
+        guard let bundle = appBundlePath(forExecutablePath: path) else { return nil }
+        if isBundleRunning(bundle) {
+            return ProcessGroupKey(id: bundle, bundlePath: bundle)
+        }
+        return ProcessGroupKey(id: path, bundlePath: nil)
     }
 }
 
@@ -98,19 +134,20 @@ final class AppResourceSampler {
 
     /// 内存占用排行：对每个进程取 `ri_phys_footprint`，按负责进程归到所属 App 后求和。
     func sampleMemory(limit: Int = AppRankingLimits.maxApps) -> [AppMemoryUsage] {
-        var totals: [String: UInt64] = [:]
+        let running = Self.runningBundlePaths()
+        var totals: [AppResourcePath.ProcessGroupKey: UInt64] = [:]
         for pid in Self.allProcessIDs() {
             guard let footprint = Self.physicalFootprint(pid: pid), footprint > 0 else { continue }
-            guard let bundlePath = Self.appBundlePath(for: pid) else { continue }
-            totals[bundlePath, default: 0] += footprint
+            guard let group = Self.processGroup(for: pid, runningBundlePaths: running) else { continue }
+            totals[group, default: 0] += footprint
         }
         // 先排序截断，再为前 limit 个 App 建图标 / 名称，避免为全部进程组创建 NSImage。
         let top = totals.sorted { lhs, rhs in
-            lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+            lhs.value == rhs.value ? lhs.key.id < rhs.key.id : lhs.value > rhs.value
         }.prefix(limit)
         return top.map { entry in
             let identity = identity(for: entry.key)
-            return AppMemoryUsage(id: entry.key, name: identity.name, icon: identity.icon, bytes: entry.value)
+            return AppMemoryUsage(id: entry.key.id, name: identity.name, icon: identity.icon, bytes: entry.value)
         }
     }
 
@@ -118,21 +155,23 @@ final class AppResourceSampler {
 
     /// 把进程级网速归到 App：同一 App 的全部进程相加（发送和接收分别累计）。
     func networkUsage(from rates: [pid_t: (upload: Double, download: Double)], limit: Int = AppRankingLimits.maxApps) -> [AppNetworkUsage] {
-        var totals: [String: (upload: Double, download: Double)] = [:]
+        let running = Self.runningBundlePaths()
+        var totals: [AppResourcePath.ProcessGroupKey: (upload: Double, download: Double)] = [:]
         for (pid, rate) in rates {
-            guard rate.upload > 0 || rate.download > 0, let bundlePath = Self.appBundlePath(for: pid) else { continue }
-            let current = totals[bundlePath] ?? (0, 0)
-            totals[bundlePath] = (current.upload + rate.upload, current.download + rate.download)
+            guard rate.upload > 0 || rate.download > 0,
+                  let group = Self.processGroup(for: pid, runningBundlePaths: running) else { continue }
+            let current = totals[group] ?? (0, 0)
+            totals[group] = (current.upload + rate.upload, current.download + rate.download)
         }
         let top = totals.sorted { lhs, rhs in
             let left = lhs.value.upload + lhs.value.download
             let right = rhs.value.upload + rhs.value.download
             if left != right { return left > right }
-            return lhs.key < rhs.key
+            return lhs.key.id < rhs.key.id
         }.prefix(limit)
         return top.map { entry in
             let identity = identity(for: entry.key)
-            return AppNetworkUsage(id: entry.key, name: identity.name, icon: identity.icon,
+            return AppNetworkUsage(id: entry.key.id, name: identity.name, icon: identity.icon,
                                    uploadBytesPerSecond: entry.value.upload,
                                    downloadBytesPerSecond: entry.value.download)
         }
@@ -140,21 +179,33 @@ final class AppResourceSampler {
 
     // MARK: - Identity
 
-    private func identity(for bundlePath: String) -> Identity {
-        if let cached = identities[bundlePath] { return cached }
-        let name = AppResourcePath.appDisplayName(forBundlePath: bundlePath)
-        let icon = NSWorkspace.shared.icon(forFile: bundlePath)
+    private func identity(for key: AppResourcePath.ProcessGroupKey) -> Identity {
+        if let cached = identities[key.id] { return cached }
+        let name: String
+        let icon: NSImage?
+        if let bundlePath = key.bundlePath {
+            name = AppResourcePath.appDisplayName(forBundlePath: bundlePath)
+            icon = NSWorkspace.shared.icon(forFile: bundlePath)
+        } else {
+            name = (key.id as NSString).lastPathComponent
+            icon = nil
+        }
         let identity = Identity(name: name, icon: icon)
-        identities[bundlePath] = identity
+        identities[key.id] = identity
         return identity
     }
 
     // MARK: - Process helpers
 
-    private static func appBundlePath(for pid: pid_t) -> String? {
+    private static func runningBundlePaths() -> Set<String> {
+        Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL.path })
+    }
+
+    private static func processGroup(for pid: pid_t,
+                                     runningBundlePaths: Set<String>) -> AppResourcePath.ProcessGroupKey? {
         let responsible = responsiblePID(for: pid)
         guard let path = executablePath(pid: responsible) else { return nil }
-        return AppResourcePath.appBundlePath(forExecutablePath: path)
+        return AppResourcePath.processGroup(forExecutablePath: path) { runningBundlePaths.contains($0) }
     }
 
     private static func responsiblePID(for pid: pid_t) -> pid_t {

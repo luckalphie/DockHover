@@ -12,6 +12,23 @@ struct AppResourceRankingTests {
         #expect(AppResourcePath.appBundlePath(forExecutablePath: weChatAppEx) == "/Applications/WeChat.app")
         #expect(AppResourcePath.appBundlePath(forExecutablePath: "/usr/bin/python3") == nil)
         #expect(AppResourcePath.appBundlePath(forExecutablePath: "relative/path") == nil)
+
+        // 系统组件目录名里含 ".app"（如 com.apple.*）不能被误判成 App 包。
+        let webKitService = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
+        #expect(AppResourcePath.appBundlePath(forExecutablePath: webKitService) == nil)
+        #expect(AppResourcePath.isAppBundleComponent("com.apple.WebKit.Networking.xpc") == false)
+        #expect(AppResourcePath.isAppBundleComponent("Foo.app") == true)
+        #expect(AppResourcePath.isAppBundleComponent("Foo.app.bundle") == true)
+
+        // App 未运行时，包内被其他工具拉起的可执行文件按进程本身显示，不冒用 App 名。
+        let sourcekitLSP = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/sourcekit-lsp"
+        let standalone = AppResourcePath.processGroup(forExecutablePath: sourcekitLSP) { _ in false }
+        #expect(standalone?.id == sourcekitLSP)
+        #expect(standalone?.bundlePath == nil)
+        let attributed = AppResourcePath.processGroup(forExecutablePath: sourcekitLSP) { $0 == "/Applications/Xcode.app" }
+        #expect(attributed?.id == "/Applications/Xcode.app")
+        #expect(attributed?.bundlePath == "/Applications/Xcode.app")
+        #expect(AppResourcePath.processGroup(forExecutablePath: "/usr/bin/python3") { _ in true } == nil)
     }
 
     @Test("从 App 包路径取显示名")
