@@ -213,19 +213,29 @@ final class DesktopBadgeRenderer {
 }
 
 extension DesktopIndicatorController {
-    /// 菜单标题：左侧桌面编号，右侧该桌面的运行 app 图标（文本附件保证图标跟在文字后）。
-    func menuTitle(number: Int, icon: NSImage?) -> NSAttributedString {
+    /// 菜单标题：普通桌面左侧是编号，全屏 App 不显示编号而显示应用名；图标跟在文字后。
+    func menuTitle(number: Int?, icon: NSImage?, name: String? = nil) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let textAttributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
         ]
-        result.append(NSAttributedString(string: "\(number)", attributes: textAttributes))
+        if let number {
+            result.append(NSAttributedString(string: "\(number)", attributes: textAttributes))
+        } else {
+            // 无编号时缩进到与桌面图标相同的位置。
+            result.append(NSAttributedString(string: "  ", attributes: textAttributes))
+        }
         if let icon {
             result.append(NSAttributedString(string: "  ", attributes: textAttributes))
             let attachment = NSTextAttachment()
             attachment.image = icon
             attachment.bounds = NSRect(x: 0, y: -2, width: icon.size.width, height: icon.size.height)
             result.append(NSAttributedString(attachment: attachment))
+        }
+        if let name, !name.isEmpty {
+            result.append(NSAttributedString(string: "  " + name, attributes: [
+                .font: NSFont.systemFont(ofSize: 13),
+            ]))
         }
         return result
     }
@@ -237,9 +247,8 @@ extension DesktopIndicatorController {
     }
 
     /// 把一个桌面上的运行应用图标合成到菜单项图片中，超过 6 个显示 "+N"。
-    func compositeIcon(for pids: [pid_t]) -> NSImage? {
-        let apps = pids.compactMap { NSRunningApplication(processIdentifier: $0) }
-            .filter { !$0.isTerminated && $0.activationPolicy != .prohibited && $0.icon != nil }
+    /// 调用方传入的应是和切换器同一套筛选后的应用；图标统一走切换器的回退逻辑，避免空白图标。
+    func compositeIcon(for apps: [NSRunningApplication]) -> NSImage? {
         guard !apps.isEmpty else { return nil }
         let shown = Array(apps.prefix(6))
         let overflow = apps.count - shown.count
@@ -257,7 +266,7 @@ extension DesktopIndicatorController {
         let image = NSImage(size: NSSize(width: ceil(width), height: iconSize), flipped: false) { _ in
             var x: CGFloat = 0
             for app in shown {
-                app.icon?.draw(in: NSRect(x: x, y: 0, width: iconSize, height: iconSize))
+                SwitcherWindowEnumerator.appIcon(for: app).draw(in: NSRect(x: x, y: 0, width: iconSize, height: iconSize))
                 x += iconSize + gap
             }
             if let overflowText {

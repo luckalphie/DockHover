@@ -100,7 +100,7 @@ extension WindowCatalog {
         let current = currentSpace(for: window)
         if let target = window.locationSpaceID, target != current, let display = window.locationDisplayID {
             guard let number = window.windowNumber, DisplaySpaces.windowIDs(onSpace: target).contains(number),
-                  DisplaySpaces.snapshots().contains(where: { $0.displayID == display && $0.spaces.contains(where: { $0.id == target && $0.isDesktop }) }) else {
+                  DisplaySpaces.snapshots().contains(where: { $0.displayID == display && $0.spaces.contains(where: { $0.id == target }) }) else {
                 throw CancellationError()
             }
             actionLogger.notice("focus-fallback-space attempt=\(attempt, privacy: .public) target=\(target, privacy: .public) current=\(current ?? 0, privacy: .public)")

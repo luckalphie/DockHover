@@ -20,6 +20,19 @@ struct DesktopNumberingTests {
         #expect(DesktopNumbering.desktopNumber(spaces: spaces, currentSpaceID: 2) == nil)
     }
 
+    @Test("菜单按系统顺序混排普通桌面与全屏 App，全屏条目不编号")
+    func indicatorMenuEntriesIncludeFullscreenUnnumbered() {
+        let snapshot = DisplaySpaceSnapshot(displayID: "AAA", spaces: [
+            space(1, desktop), space(2, fullscreen), space(3, desktop), space(4, fullscreen),
+        ], currentSpaceID: 3)
+        #expect(DesktopIndicatorMenu.entries(for: snapshot) == [
+            .desktop(number: 1, spaceID: 1),
+            .fullScreen(spaceID: 2),
+            .desktop(number: 2, spaceID: 3),
+            .fullScreen(spaceID: 4),
+        ])
+    }
+
     @Test("全屏 App 激活时保持上一个普通桌面编号")
     func fullscreenKeepsLastKnownNumber() {
         let spaces = [space(1, desktop), space(2, fullscreen), space(3, desktop)]
@@ -203,5 +216,17 @@ struct DesktopNumberingTests {
         #expect(renderer.cachedImageCount == 2)
         renderer.invalidate()
         #expect(renderer.cachedImageCount == 0)
+    }
+
+    @Test("解析系统自动重排空间开关，缺省视为开启")
+    func autoRearrangePreferenceParsing() {
+        #expect(DesktopOrderPreference.autoRearranges(rawValue: nil) == true)
+        #expect(DesktopOrderPreference.autoRearranges(rawValue: NSNumber(value: true)) == true)
+        #expect(DesktopOrderPreference.autoRearranges(rawValue: NSNumber(value: false)) == false)
+        #expect(DesktopOrderPreference.autoRearranges(rawValue: NSNumber(value: 0)) == false)
+        #expect(DesktopOrderPreference.autoRearranges(rawValue: NSNumber(value: 1)) == true)
+        #expect(DesktopOrderPreference.autoRearranges(rawValue: "0") == false)
+        #expect(DesktopOrderPreference.autoRearranges(rawValue: "YES") == true)
+        #expect(DesktopOrderPreference.systemSettingsURL == "x-apple.systempreferences:com.apple.Desktop-Settings.extension")
     }
 }

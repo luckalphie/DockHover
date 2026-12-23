@@ -48,6 +48,25 @@ enum DesktopNumbering {
     }
 }
 
+/// 桌面指示器菜单条目：普通桌面带编号，全屏 App 空间不编号，按系统 Space 顺序混排。
+enum DesktopIndicatorMenuEntry: Equatable, Sendable {
+    case desktop(number: Int, spaceID: UInt64)
+    case fullScreen(spaceID: UInt64)
+}
+
+enum DesktopIndicatorMenu {
+    static func entries(for snapshot: DisplaySpaceSnapshot) -> [DesktopIndicatorMenuEntry] {
+        var desktopNumber = 0
+        return snapshot.spaces.map { space in
+            if space.isDesktop {
+                desktopNumber += 1
+                return .desktop(number: desktopNumber, spaceID: space.id)
+            }
+            return .fullScreen(spaceID: space.id)
+        }
+    }
+}
+
 /// 读取 SkyLight 的显示器 Space 列表与桌面上的窗口所属应用。
 enum DisplaySpaces {
     private static let cgsMainConnection = skyLightSymbol("CGSMainConnectionID", as: CGSMainConnectionIDFunction.self)

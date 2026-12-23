@@ -42,6 +42,8 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     private var displayedDisplayID: String?
     private var displayedNumber: Int?
     private var appearanceObservation: NSKeyValueObservation?
+    /// 系统是否开启「根据最近使用情况自动重新排列空间」，开启时菜单与悬停提示引导用户关闭。
+    private var autoRearrangesSpaces = false
 
     init(preferences: AppPreferences, catalog: WindowCatalog) {
         self.preferences = preferences
@@ -109,6 +111,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             lastNumbers = [:]
             displayedDisplayID = nil
             displayedNumber = nil
+            autoRearrangesSpaces = false
         }
     }
 
@@ -145,7 +148,10 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         button.image = badgeRenderer.menuBarImage(for: number)
         if !button.title.isEmpty { button.title = "" }
         let description = DockHoverLanguage.format("Desktop %d", Int32(number))
-        if button.toolTip != description { button.toolTip = description }
+        let toolTipText = autoRearrangesSpaces
+            ? description + "\n" + DockHoverLanguage.text("Desktop order may change: “Rearrange Spaces based on most recent use” is on")
+            : description
+        if button.toolTip != toolTipText { button.toolTip = toolTipText }
         button.setAccessibilityLabel(description)
     }
 
@@ -327,6 +333,11 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         let latest = DisplaySpaces.snapshots()
         nextTopologyRead = ProcessInfo.processInfo.systemUptime + 8
         snapshots = latest
+        let rearrangesNow = DesktopOrderPreference.autoRearranges
+        if rearrangesNow != autoRearrangesSpaces {
+            autoRearrangesSpaces = rearrangesNow
+            updateStatusItem(number: displayedNumber)
+        }
         let liveIDs = Set(latest.map(\.displayID))
         lastNumbers = lastNumbers.filter { liveIDs.contains($0.key) }
         for snapshot in latest {
@@ -382,21 +393,88 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             addPlaceholder(to: menu, text: DockHoverLanguage.text("No desktops available"))
             return
         }
-        var desktopNumber = 0
-        for space in snapshot.spaces where space.isDesktop {
-            desktopNumber += 1
-            let item = NSMenuItem(title: "", action: #selector(selectDesktop(_:)), keyEquivalent: "")
-            item.target = self
-            item.isEnabled = true
-            item.state = desktopNumber == displayedNumber ? .on : .off
-            item.attributedTitle = menuTitle(number: desktopNumber,
-                                             icon: compositeIcon(for: DisplaySpaces.appPIDs(onSpace: space.id)))
-            item.representedObject = DesktopSpaceTarget(displayID: displayID, spaceID: space.id)
-            item.toolTip = DockHoverLanguage.format("Desktop %d", Int32(desktopNumber))
-            menu.addItem(item)
+        let excluded = WindowFilter.excludedBundleIDs(from: preferences.excludedApplications)
+        var addedAny = false
+        for entry in DesktopIndicatorMenu.entries(for: snapshot) {
+            switch entry {
+            case let .desktop(number, spaceID):
+                addedAny = true
+                let apps = eligibleApps(onSpace: spaceID, excludedBundleIDs: excluded)
+                let item = makeSpaceItem(spaceID: spaceID, displayID: displayID,
+                                         currentSpaceID: snapshot.currentSpaceID)
+                item.attributedTitle = menuTitle(number: number, icon: compositeIcon(for: apps))
+                item.toolTip = DockHoverLanguage.format("Desktop %d", Int32(number))
+                menu.addItem(item)
+            case let .fullScreen(spaceID):
+                // 全屏 App 不参与桌面编号：只列出有可显示应用的 Space，用应用图标 + 名称标识。
+                let apps = eligibleApps(onSpace: spaceID, excludedBundleIDs: excluded)
+                guard !apps.isEmpty else { continue }
+                addedAny = true
+                let name = apps.first?.localizedName.flatMap { $0.isEmpty ? nil : $0 }
+                    ?? DockHoverLanguage.text("Full Screen")
+                let item = makeSpaceItem(spaceID: spaceID, displayID: displayID,
+                                         currentSpaceID: snapshot.currentSpaceID)
+                item.attributedTitle = menuTitle(number: nil, icon: compositeIcon(for: apps), name: name)
+                item.toolTip = name
+                menu.addItem(item)
+            }
         }
-        if desktopNumber == 0 {
+        if !addedAny {
             addPlaceholder(to: menu, text: DockHoverLanguage.text("No desktops available"))
+        }
+        if autoRearrangesSpaces {
+            menu.addItem(.separator())
+            menu.addItem(makeDesktopOrderHintItem())
+            menu.addItem(makeMissionControlSettingsItem())
+        }
+    }
+
+    /// 系统开启自动重排时的提示行：只读、橙色小字，说明桌面顺序为何会变化。
+    private func makeDesktopOrderHintItem() -> NSMenuItem {
+        let text = DockHoverLanguage.text("“Rearrange Spaces based on most recent use” is on")
+        let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        item.attributedTitle = NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: NSColor.systemOrange,
+        ])
+        return item
+    }
+
+    private func makeMissionControlSettingsItem() -> NSMenuItem {
+        let item = NSMenuItem(title: DockHoverLanguage.text("Open Mission Control Settings…"),
+                              action: #selector(openMissionControlSettings), keyEquivalent: "")
+        item.target = self
+        item.isEnabled = true
+        return item
+    }
+
+    @objc private func openMissionControlSettings() {
+        DesktopOrderPreference.openSystemSettings()
+    }
+
+    private func makeSpaceItem(spaceID: UInt64, displayID: String, currentSpaceID: UInt64?) -> NSMenuItem {
+        let item = NSMenuItem(title: "", action: #selector(selectDesktop(_:)), keyEquivalent: "")
+        item.target = self
+        item.isEnabled = true
+        item.state = currentSpaceID == spaceID ? .on : .off
+        item.representedObject = DesktopSpaceTarget(displayID: displayID, spaceID: spaceID)
+        return item
+    }
+
+    /// 与切换器共用同一套应用筛选：只保留普通前台 App、排除 DockHover 自身与用户在设置里排除的应用，
+    /// 同一 App 的多个进程只显示一次。
+    private func eligibleApps(onSpace spaceID: UInt64, excludedBundleIDs: Set<String>) -> [NSRunningApplication] {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        var seen = Set<String>()
+        return DisplaySpaces.appPIDs(onSpace: spaceID).compactMap { pid in
+            guard let app = NSRunningApplication(processIdentifier: pid),
+                  WindowFilter.isEligibleApplication(app, excludedPIDs: [ownPID], excludedBundleIDs: excludedBundleIDs) else {
+                return nil
+            }
+            let key = app.bundleIdentifier ?? app.bundleURL?.path ?? "pid:\(pid)"
+            guard seen.insert(key).inserted else { return nil }
+            return app
         }
     }
 
@@ -416,7 +494,8 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         let activePIDs = Set(DisplaySpaces.appPIDs(onSpace: source))
         let windows = DisplaySpaces.spaceWindows(onSpace: target.spaceID)
         let preferred = windows.first { !activePIDs.contains($0.pid) } ?? windows.first
-        if let window = preferred, await catalog.revealSpace(spaceID: target.spaceID, window: window, intent: intent) {
+        if let window = preferred, await catalog.revealSpace(spaceID: target.spaceID, displayID: target.displayID,
+                                                             window: window, intent: intent) {
             // `revealSpace` 已通过统一 focus 流程确认桌面切换成功；这里只做最终状态检查。
             guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
         }
@@ -426,7 +505,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
 
     private func currentSpace(for target: DesktopSpaceTarget) -> UInt64? {
         guard let display = DisplaySpaces.snapshots().first(where: { $0.displayID == target.displayID }),
-              display.spaces.contains(where: { $0.id == target.spaceID && $0.isDesktop }) else { return nil }
+              display.spaces.contains(where: { $0.id == target.spaceID }) else { return nil }
         return display.currentSpaceID
     }
 }

@@ -29,12 +29,12 @@ extension WindowCatalog {
         guard AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains(where: { CFEqual($0, element) }) else { throw WindowActionError.disappeared }
     }
 
-    /// 桌面指示器：激活目标桌面上的一个窗口，复用统一的 `focus` 激活流程。
-    func revealSpace(spaceID: UInt64, window: DisplaySpaces.SpaceWindow, intent: UUID) async -> Bool {
+    /// 桌面指示器：激活目标桌面或全屏 Space 上的一个窗口，复用统一的 `focus` 激活流程。
+    func revealSpace(spaceID: UInt64, displayID: String, window: DisplaySpaces.SpaceWindow, intent: UUID) async -> Bool {
         guard navigation.isCurrent(intent), AXIsProcessTrusted(),
               let application = NSRunningApplication(processIdentifier: window.pid),
               !application.isTerminated else { return false }
-        let target = spaceWindowTarget(spaceID: spaceID, window: window)
+        let target = spaceWindowTarget(spaceID: spaceID, displayID: displayID, window: window)
         do {
             try await focus(target, application: application, intent: intent)
             actionLogger.notice("reveal-space pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) space=\(spaceID, privacy: .public)")
@@ -46,7 +46,7 @@ extension WindowCatalog {
     }
 
     /// 把 Space 窗口描述转成 `focus` 需要的 `AccessibleWindow`（跨桌面窗口没有 AX element）。
-    private func spaceWindowTarget(spaceID: UInt64, window: DisplaySpaces.SpaceWindow) -> AccessibleWindow {
+    private func spaceWindowTarget(spaceID: UInt64, displayID: String, window: DisplaySpaces.SpaceWindow) -> AccessibleWindow {
         let cached = verifiedWindows[window.pid]?[window.windowID]
         var target = AccessibleWindow(
             id: cached?.id ?? UUID(),
@@ -60,6 +60,7 @@ extension WindowCatalog {
         )
         target.isOnCurrentDesktop = false
         target.locationSpaceID = spaceID
+        target.locationDisplayID = displayID
         target.ownerPID = window.pid
         return target
     }
