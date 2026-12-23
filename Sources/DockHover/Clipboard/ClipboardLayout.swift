@@ -10,7 +10,13 @@ enum ClipboardLayout {
     static let screenMargin: CGFloat = 8
     /// 卡片行高度含上下留白与行间距，供面板高度自适应计算。
     static let panelRowHeight: CGFloat = 36
+    /// 收藏里带备注的条目行：备注 + 原文预览两行。
+    static let panelNotedRowHeight: CGFloat = 48
     static let panelChromeHeight: CGFloat = 92
+
+    static func rowHeight(hasNote: Bool) -> CGFloat {
+        hasNote ? panelNotedRowHeight : panelRowHeight
+    }
 
     /// 面板最大高度为屏幕高度的一半，同时保证不超出屏幕可见区域（上下各留 screenMargin）。
     static func maximumPanelHeight(screenHeight: CGFloat, visibleHeight: CGFloat) -> CGFloat {

@@ -101,19 +101,31 @@ struct ClipboardPanelView: View {
                         .id(Self.topAnchorID)
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         let favorite = controller.isPinned(item)
-                        ClipboardRow(item: item,
-                                     index: index + 1,
-                                     selected: index == controller.selectedIndex,
-                                     isFavorite: favorite,
-                                     favoriteIcon: isFavorites ? "star.slash" : (favorite ? "star.fill" : "star"),
-                                     favoriteHelp: DockHoverLanguage.text(isFavorites || favorite ? "Unfavorite" : "Favorite"),
-                                     availableWidth: ClipboardLayout.rowTextAvailableWidth(listWidth: ClipboardLayout.panelWidth),
-                                     onCopy: { controller.copy(item) },
-                                     onToggleFavorite: { isFavorites ? controller.unpin(item) : controller.togglePin(item) },
-                                     onDelete: { isFavorites ? controller.removeFavorite(item) : controller.remove(item) },
-                                     onShowTooltip: { controller.scheduleTooltip($0) },
-                                     onCancelTooltip: { controller.cancelTooltip() })
-                            .id(item.id)
+                        Group {
+                            if controller.editingNoteID == item.id {
+                                ClipboardNoteEditor(index: index + 1,
+                                                    text: $controller.noteDraft,
+                                                    onCommit: { controller.commitNoteDraft() },
+                                                    onCancel: { controller.cancelEditingNote() })
+                            } else {
+                                ClipboardRow(item: item,
+                                             index: index + 1,
+                                             selected: index == controller.selectedIndex,
+                                             isFavorite: favorite,
+                                             isFavoritesList: isFavorites,
+                                             favoriteIcon: isFavorites ? "star.slash" : (favorite ? "star.fill" : "star"),
+                                             favoriteHelp: DockHoverLanguage.text(isFavorites || favorite ? "Unfavorite" : "Favorite"),
+                                             availableWidth: ClipboardLayout.rowTextAvailableWidth(listWidth: ClipboardLayout.panelWidth),
+                                             onCopy: { controller.copy(item) },
+                                             onToggleFavorite: { isFavorites ? controller.unpin(item) : controller.togglePin(item) },
+                                             onEditNote: { controller.beginEditingNote(item) },
+                                             onClearNote: { controller.clearNote(item) },
+                                             onDelete: { isFavorites ? controller.removeFavorite(item) : controller.remove(item) },
+                                             onShowTooltip: { controller.scheduleTooltip($0) },
+                                             onCancelTooltip: { controller.cancelTooltip() })
+                            }
+                        }
+                        .id(item.id)
                     }
                 }
                 .padding(6)

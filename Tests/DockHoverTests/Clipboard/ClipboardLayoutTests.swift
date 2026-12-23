@@ -10,6 +10,13 @@ struct ClipboardLayoutTests {
         #expect(ClipboardLayout.maximumPanelHeight(screenHeight: 956, visibleHeight: 924) == 478)
     }
 
+    @Test("带备注的收藏行更高")
+    func notedRowHeight() {
+        #expect(ClipboardLayout.rowHeight(hasNote: false) == ClipboardLayout.panelRowHeight)
+        #expect(ClipboardLayout.rowHeight(hasNote: true) == ClipboardLayout.panelNotedRowHeight)
+        #expect(ClipboardLayout.panelNotedRowHeight > ClipboardLayout.panelRowHeight)
+    }
+
     @Test("最大高度不会超出屏幕可见区域")
     func maximumPanelHeightFitsVisibleArea() {
         #expect(ClipboardLayout.maximumPanelHeight(screenHeight: 1440, visibleHeight: 600) == 584)

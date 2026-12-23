@@ -51,6 +51,7 @@ extension ClipboardController {
 
     func hidePanel() {
         lastHiddenAt = Date()
+        cancelEditingNote()
         removeKeyMonitor()
         cancelTooltip()
         panel?.orderOut(nil)
@@ -129,6 +130,23 @@ extension ClipboardController {
 
     private func handleKey(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard panel?.isVisible == true else { return false }
+        // 备注编辑中：只接管回车保存与 Esc 取消，其余按键（方向、删除、输入法）交给文本框。
+        // 输入法组合期间（如拼音候选）回车 / Esc 属于输入法，不能当成保存或取消。
+        if editingNoteID != nil {
+            if let editor = panel?.firstResponder as? NSTextView, editor.hasMarkedText() {
+                return false
+            }
+            switch keyCode {
+            case 53: // Esc
+                cancelEditingNote()
+                return true
+            case 36, 76: // Return / Enter
+                commitNoteDraft()
+                return true
+            default:
+                return false
+            }
+        }
         let command = modifiers.contains(.command)
         if command && keyCode == 3 { // ⌘F 收藏/取消收藏
             toggleFavoriteForSelection()

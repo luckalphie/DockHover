@@ -115,6 +115,111 @@ struct ClipboardHistoryTests {
         #expect(pinned.map(\.text) == ["b"])
     }
 
+    @Test("取消收藏：历史里没有同文本时插到顶部并保留来源")
+    func restoringFromFavoriteInsertsAtTopWhenMissing() {
+        let items = [item("a", at: 200), item("b", at: 100)]
+        let favorite = ClipboardItem(text: "fav", sourceApp: "Safari", sourceBundleID: "com.apple.Safari",
+                                     createdAt: Date(timeIntervalSince1970: 50))
+        let restored = ClipboardHistoryLogic.restoringFromFavorite(
+            items, item: favorite, date: Date(timeIntervalSince1970: 400), limit: 100
+        )
+        #expect(restored.map(\.text) == ["fav", "a", "b"])
+        #expect(restored[0].sourceApp == "Safari")
+        #expect(restored[0].sourceBundleID == "com.apple.Safari")
+        #expect(restored[0].createdAt == Date(timeIntervalSince1970: 400))
+    }
+
+    @Test("取消收藏：历史里已有同文本时原地不动，不重复也不换顺序")
+    func restoringFromFavoriteLeavesExistingInPlace() {
+        let existing = item("same", at: 100)
+        let items = [item("a", at: 300), existing, item("b", at: 50)]
+        let favorite = ClipboardItem(text: "same", sourceApp: "Notes",
+                                     createdAt: Date(timeIntervalSince1970: 999))
+        let restored = ClipboardHistoryLogic.restoringFromFavorite(
+            items, item: favorite, date: Date(timeIntervalSince1970: 1000), limit: 100
+        )
+        #expect(restored.map(\.id) == items.map(\.id))
+        #expect(restored.map(\.text) == ["a", "same", "b"])
+        #expect(restored[1].createdAt == Date(timeIntervalSince1970: 100))
+    }
+
+    @Test("取消收藏补回历史仍遵守历史条数上限，淘汰最旧条目")
+    func restoringFromFavoriteRespectsLimit() {
+        let items = [item("a", at: 300), item("b", at: 200), item("c", at: 100)]
+        let favorite = item("fav", at: 50)
+        let restored = ClipboardHistoryLogic.restoringFromFavorite(
+            items, item: favorite, date: Date(timeIntervalSince1970: 400), limit: 3
+        )
+        #expect(restored.map(\.text) == ["fav", "a", "b"])
+    }
+
+    @Test("取消收藏补回历史时按条目实际长度放宽上限，已收藏过的长文本不会丢失")
+    func restoringFromFavoriteKeepsLongText() {
+        let long = String(repeating: "x", count: 20)
+        let favorite = item(long, at: 50)
+        let restored = ClipboardHistoryLogic.restoringFromFavorite(
+            [], item: favorite, date: Date(timeIntervalSince1970: 400), limit: 100, maxTextLength: long.count
+        )
+        #expect(restored.map(\.text) == [long])
+    }
+
+    @Test("备注归一化：去首尾空白，空内容为 nil，超长截断为短名")
+    func normalizedNote() {
+        #expect(ClipboardHistoryLogic.normalizedNote("  工作邮箱 \n") == "工作邮箱")
+        #expect(ClipboardHistoryLogic.normalizedNote("   \n\t") == nil)
+        #expect(ClipboardHistoryLogic.normalizedNote(nil) == nil)
+        let long = String(repeating: "备", count: ClipboardHistoryLogic.maxNoteLength + 5)
+        #expect(ClipboardHistoryLogic.normalizedNote(long)?.count == ClipboardHistoryLogic.maxNoteLength)
+    }
+
+    @Test("设置备注只修改目标收藏条目，空备注等同清除")
+    func settingNote() {
+        let first = item("first", at: 100)
+        let second = item("second", at: 200)
+        let items = [second, first]
+        let noted = ClipboardHistoryLogic.settingNote(items, id: first.id, note: "  常用地址  ")
+        #expect(noted[1].note == "常用地址")
+        #expect(noted[0].note == nil)
+        let cleared = ClipboardHistoryLogic.settingNote(noted, id: first.id, note: "   ")
+        #expect(cleared[1].note == nil)
+        #expect(ClipboardHistoryLogic.settingNote(items, id: UUID(), note: "x") == items)
+    }
+
+    @Test("搜索同时匹配备注")
+    func filteringMatchesNote() {
+        var noteItem = item("https://example.com/very/long/path", at: 100)
+        noteItem.note = "工作邮箱"
+        let items = [item("plain text", at: 200), noteItem]
+        #expect(ClipboardHistoryLogic.filtered(items, query: "邮箱").map(\.id) == [noteItem.id])
+        #expect(ClipboardHistoryLogic.filtered(items, query: "EXAMPLE").count == 1)
+    }
+
+    @Test("旧数据没有 note 字段也能正常解码，备注随条目持久化")
+    func noteCodableCompatibility() throws {
+        let legacyJSON = """
+        {"id":"11111111-1111-1111-1111-111111111111","text":"hello","createdAt":0}
+        """
+        let legacy = try JSONDecoder().decode(ClipboardItem.self, from: Data(legacyJSON.utf8))
+        #expect(legacy.text == "hello")
+        #expect(legacy.note == nil)
+        var noted = item("hello", at: 100)
+        noted.note = "问候"
+        let data = try JSONEncoder().encode(noted)
+        let decoded = try JSONDecoder().decode(ClipboardItem.self, from: data)
+        #expect(decoded.note == "问候")
+    }
+
+    @Test("取消收藏补回历史只保留原文，不带收藏备注")
+    func restoringFromFavoriteDropsNote() {
+        var favorite = item("content", at: 50)
+        favorite.note = "我的备注"
+        let restored = ClipboardHistoryLogic.restoringFromFavorite(
+            [], item: favorite, date: Date(timeIntervalSince1970: 400), limit: 100
+        )
+        #expect(restored.map(\.text) == ["content"])
+        #expect(restored[0].note == nil)
+    }
+
     @Test("搜索匹配正文与来源应用，不区分大小写，保持原有顺序")
     func filtering() {
         let items = [

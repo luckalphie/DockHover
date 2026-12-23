@@ -26,11 +26,12 @@ extension ClipboardController {
         copy(visible[selectedIndex])
     }
 
-    /// 置顶/取消置顶：只影响置顶列表，剪贴板列表保持不变。
+    /// 置顶/取消置顶：置顶只影响置顶列表；取消置顶时把条目补回剪贴板列表（已有则原地不动）。
     func togglePin(_ item: ClipboardItem) {
         cancelTooltip()
         if let existing = pinned.first(where: { $0.text == item.text }) {
             pinned = ClipboardHistoryLogic.unpinning(pinned, id: existing.id)
+            restoreToHistory(existing)
         } else {
             pinned = ClipboardHistoryLogic.pinning(pinned, item: item, limit: options.maxFavoriteItems)
         }
@@ -38,12 +39,23 @@ extension ClipboardController {
         resizePanelIfNeeded()
     }
 
-    /// 从置顶列表移除（二级列表里操作），不影响剪贴板列表。
+    /// 从收藏列表移除（取消收藏），并把条目补回剪贴板列表。
     func unpin(_ item: ClipboardItem) {
         cancelTooltip()
+        if editingNoteID == item.id { cancelEditingNote() }
         pinned = ClipboardHistoryLogic.unpinning(pinned, id: item.id)
+        restoreToHistory(item)
         persist()
         resizePanelIfNeeded()
+    }
+
+    /// 取消收藏后确保条目仍在历史列表：已有同文本则不动，缺失则插到顶部。
+    private func restoreToHistory(_ item: ClipboardItem) {
+        items = ClipboardHistoryLogic.restoringFromFavorite(
+            items, item: item,
+            limit: options.maxHistoryItems,
+            maxTextLength: max(options.maxItemLength, item.text.count)
+        )
     }
 
     /// 右键删除剪贴板列表中的条目；收藏列表不受影响，删除后可撤销。
@@ -60,6 +72,7 @@ extension ClipboardController {
     /// 右键删除收藏列表中的条目；剪贴板列表不受影响，删除后可撤销。
     func removeFavorite(_ item: ClipboardItem) {
         cancelTooltip()
+        if editingNoteID == item.id { cancelEditingNote() }
         if let index = pinned.firstIndex(where: { $0.id == item.id }) {
             recordDeleted(item, index: index, isFavorite: true)
         }
@@ -73,6 +86,41 @@ extension ClipboardController {
         cancelTooltip()
         clearUndo()
         items = []
+        persist()
+        resizePanelIfNeeded()
+    }
+
+    // MARK: - Favorite notes
+
+    /// 进入备注行内编辑（仅收藏列表）。
+    func beginEditingNote(_ item: ClipboardItem) {
+        guard selectedTab == .favorites, pinned.contains(where: { $0.id == item.id }) else { return }
+        cancelTooltip()
+        editingNoteID = item.id
+        noteDraft = item.note ?? ""
+    }
+
+    func cancelEditingNote() {
+        guard editingNoteID != nil || !noteDraft.isEmpty else { return }
+        editingNoteID = nil
+        noteDraft = ""
+    }
+
+    /// 保存备注草稿：空内容视为清除备注。
+    func commitNoteDraft() {
+        guard let id = editingNoteID else { return }
+        pinned = ClipboardHistoryLogic.settingNote(pinned, id: id, note: noteDraft)
+        editingNoteID = nil
+        noteDraft = ""
+        persist()
+        resizePanelIfNeeded()
+    }
+
+    /// 清除收藏条目的备注。
+    func clearNote(_ item: ClipboardItem) {
+        cancelTooltip()
+        if editingNoteID == item.id { cancelEditingNote() }
+        pinned = ClipboardHistoryLogic.settingNote(pinned, id: item.id, note: nil)
         persist()
         resizePanelIfNeeded()
     }

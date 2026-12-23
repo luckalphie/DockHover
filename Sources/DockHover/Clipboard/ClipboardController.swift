@@ -31,15 +31,19 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
     @Published var selectedIndex: Int = 0
-    /// 当前标签页；切换时重置选中与滚动位置。
+    /// 当前标签页；切换时重置选中、滚动位置与备注编辑状态。
     @Published var selectedTab: ClipboardTab = .recent {
         didSet {
             guard oldValue != selectedTab else { return }
             selectedIndex = 0
             scrollResetToken += 1
+            cancelEditingNote()
             resizePanelIfNeeded()
         }
     }
+    /// 正在行内编辑备注的收藏条目 ID；nil 表示未在编辑。
+    @Published var editingNoteID: UUID?
+    @Published var noteDraft: String = ""
     /// 当前屏幕允许的最大面板高度；每次打开时按所在屏幕重新计算。
     @Published private(set) var maximumPanelHeight: CGFloat = ClipboardLayout.fallbackMaxPanelHeight
     /// 每次打开面板时自增，用于把列表滚动条重置到最顶部。
@@ -80,15 +84,19 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         selectedTab == .favorites ? pinnedItems : recentItems
     }
 
-    /// 面板高度随当前标签页可见条目数自适应；上限由当前屏幕高度决定。
+    /// 面板高度随当前标签页可见条目数自适应；收藏列表里带备注的条目行更高。
     var currentPanelHeight: CGFloat {
-        let rows = visibleItems.count
-        let height = ClipboardLayout.panelChromeHeight + CGFloat(rows) * ClipboardLayout.panelRowHeight
+        let rows = visibleItems
+        let hasNotes = selectedTab == .favorites
+        let height = ClipboardLayout.panelChromeHeight + rows.reduce(CGFloat.zero) { total, item in
+            total + ClipboardLayout.rowHeight(hasNote: hasNotes && item.note?.isEmpty == false)
+        }
         return min(max(height, ClipboardLayout.minPanelHeight), maximumPanelHeight)
     }
 
     /// 每次打开剪贴板面板都回到最近（历史）标签，并清空搜索与选中位置。
     func prepareForPresentation() {
+        cancelEditingNote()
         selectedTab = .recent
         query = ""
         selectedIndex = 0
