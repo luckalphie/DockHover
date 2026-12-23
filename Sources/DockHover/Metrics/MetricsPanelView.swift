@@ -4,6 +4,7 @@ import SwiftUI
 /// 系统监控下拉面板：顶部「内存 / 网速」标签页，下面是按 App 汇总的排行列表。
 struct MetricsPanelView: View {
     @ObservedObject var controller: MetricsPanelController
+    @State private var hoveredRowID: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,6 +24,8 @@ struct MetricsPanelView: View {
         .background(.regularMaterial, in: panelShape)
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: panelShape)
         .overlay(panelShape.strokeBorder(.primary.opacity(0.14)))
+        .onChange(of: controller.selectedTab) { hoveredRowID = nil }
+        .animation(.easeOut(duration: 0.08), value: hoveredRowID)
     }
 
     private var panelShape: RoundedRectangle {
@@ -122,6 +125,19 @@ struct MetricsPanelView: View {
                                                                    bytes: row.bytes, maxBytes: maxBytes))
             }
         }
+        .background(Color.primary.opacity(hoveredRowID == row.id ? 0.06 : 0),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onHover { hovering in
+            if hovering {
+                hoveredRowID = row.id
+            } else if hoveredRowID == row.id {
+                hoveredRowID = nil
+            }
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            appContextMenu(bundlePath: row.id)
+        }
     }
 
     // MARK: - Network tab
@@ -190,7 +206,33 @@ struct MetricsPanelView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(hoveredRowID == row.id ? 0.11 : 0.05),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onHover { hovering in
+            if hovering {
+                hoveredRowID = row.id
+            } else if hoveredRowID == row.id {
+                hoveredRowID = nil
+            }
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            appContextMenu(bundlePath: row.id)
+        }
+    }
+
+    @ViewBuilder
+    private func appContextMenu(bundlePath: String) -> some View {
+        Button {
+            controller.revealInFinder(bundlePath: bundlePath)
+        } label: {
+            Label(DockHoverLanguage.text("Reveal in Finder"), systemImage: "folder")
+        }
+        Button {
+            controller.quitApp(bundlePath: bundlePath)
+        } label: {
+            Label(DockHoverLanguage.text("Quit"), systemImage: "power")
+        }
     }
 
     // MARK: - Shared

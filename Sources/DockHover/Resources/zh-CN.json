@@ -247,6 +247,8 @@
   "Per app · last second": "按 App · 最近 1 秒",
   "No app network data": "暂无网速数据",
   "Reading network speed…": "正在读取网速…",
+  "Reveal in Finder": "在访达中打开",
+  "Quit": "退出",
   "Copyright © 2026 luckalphie · GPL-3.0": "版权所有 © 2026 luckalphie · GPL-3.0",
   "View project on GitHub": "在 GitHub 查看项目"
 }

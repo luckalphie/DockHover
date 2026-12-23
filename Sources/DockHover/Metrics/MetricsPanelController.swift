@@ -94,6 +94,30 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         hide()
     }
 
+    // MARK: - Row actions
+
+    /// 在访达中定位并选中该 App 包。
+    func revealInFinder(bundlePath: String) {
+        guard FileManager.default.fileExists(atPath: bundlePath) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: bundlePath)])
+    }
+
+    /// 退出该 App 对应的所有运行中实例；正常终止，若存在未保存文档由系统弹窗确认。
+    func quitApp(bundlePath: String) {
+        let target = URL(fileURLWithPath: bundlePath).standardizedFileURL.path
+        let running = NSWorkspace.shared.runningApplications.filter { app in
+            guard let path = app.bundleURL?.standardizedFileURL.path else { return false }
+            return path == target
+        }
+        for app in running {
+            if app.processIdentifier == getpid() {
+                NSApp.terminate(nil)
+            } else {
+                app.terminate()
+            }
+        }
+    }
+
     private func ensurePanel() -> MetricsPanel {
         if let panel { return panel }
         let panel = MetricsPanel(contentRect: CGRect(x: 0, y: 0, width: MetricsPanelLayout.width,
