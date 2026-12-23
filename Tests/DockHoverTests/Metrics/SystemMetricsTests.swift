@@ -128,7 +128,7 @@ struct SystemMetricsTests {
     }
 
     @MainActor
-    @Test("网速块上下同字号且宽度不随数字位数变化")
+    @Test("网速块上下同字号且宽度不随数字位数、单位切换变化")
     func networkBlockFixedWidth() {
         func blocks(up: Double, down: Double) -> [MetricsStatusBlock] {
             let snapshot = MetricsSnapshot(uploadBytesPerSecond: up, downloadBytesPerSecond: down)
@@ -143,6 +143,56 @@ struct SystemMetricsTests {
         let wide = MetricsStatusDrawing.image(for: blocks(up: 999.9 * 1024, down: 1023.9 * 1024))
         #expect(narrow?.size.width == wide?.size.width)
         #expect(narrow?.size.height == wide?.size.height)
+
+        let samples: [(Double, Double)] = [
+            (0, 0),
+            (9.0 * 1024, 86.9 * 1024),
+            (111.1 * 1024, 888.8 * 1024),
+            (1023.9 * 1024, 1023.9 * 1024),
+            (1023.9 * 1024 * 1024, 1023.9 * 1024 * 1024),
+            (1023.9 * 1024 * 1024 * 1024, 1023.9 * 1024 * 1024 * 1024),
+        ]
+        let widths = samples.compactMap { MetricsStatusDrawing.image(for: blocks(up: $0.0, down: $0.1))?.size.width }
+        #expect(widths.count == samples.count)
+        #expect(Set(widths).count == 1)
+        var options = MetricsDisplayOptions()
+        options.showCPU = false
+        options.showMemory = false
+        options.showSensor = false
+        let placeholder = MetricsStatusContent.blocks(snapshot: MetricsSnapshot(), options: options)
+        #expect(MetricsStatusDrawing.image(for: placeholder)?.size.width == widths.first)
+    }
+
+    @MainActor
+    @Test("菜单栏各指标块宽度不随数值位数变化，超宽数值缩小字号而不撑宽")
+    func allBlocksFixedWidth() {
+        func width(cpu: Double?, memoryUsed: UInt64, memoryTotal: UInt64, sensor: Double?,
+                   memoryDisplay: MetricsMemoryDisplay = .percent) -> CGFloat? {
+            let snapshot = MetricsSnapshot(cpuPercent: cpu, memoryUsedBytes: memoryUsed,
+                                           memoryTotalBytes: memoryTotal, sensorCelsius: sensor,
+                                           uploadBytesPerSecond: 9.0 * 1024, downloadBytesPerSecond: 86.9 * 1024)
+            let options = MetricsDisplayOptions(showCPU: true, showMemory: true, showSensor: true, showNetwork: true,
+                                                memoryDisplay: memoryDisplay)
+            return MetricsStatusDrawing.image(for: MetricsStatusContent.blocks(snapshot: snapshot, options: options))?.size.width
+        }
+        let gigabytes = UInt64(1024 * 1024 * 1024)
+        let percentWidths = [
+            width(cpu: 9, memoryUsed: 1 * gigabytes, memoryTotal: 32 * gigabytes, sensor: 9),
+            width(cpu: 24, memoryUsed: 12 * gigabytes, memoryTotal: 32 * gigabytes, sensor: 44),
+            width(cpu: 100, memoryUsed: 31 * gigabytes, memoryTotal: 32 * gigabytes, sensor: 100),
+        ].compactMap { $0 }
+        #expect(percentWidths.count == 3 && Set(percentWidths).count == 1)
+
+        // 超过预留模板的非常见数值（如 1000°C、1000%）会缩小字号，块宽保持不变。
+        let overflowWidth = width(cpu: 1000, memoryUsed: 32 * gigabytes, memoryTotal: 32 * gigabytes, sensor: 1000)
+        #expect(overflowWidth == percentWidths.first)
+
+        let usedTotalWidths = [
+            width(cpu: nil, memoryUsed: 1 * gigabytes, memoryTotal: 32 * gigabytes, sensor: nil, memoryDisplay: .usedTotal),
+            width(cpu: nil, memoryUsed: 12 * gigabytes, memoryTotal: 32 * gigabytes, sensor: nil, memoryDisplay: .usedTotal),
+            width(cpu: nil, memoryUsed: 32 * gigabytes, memoryTotal: 32 * gigabytes, sensor: nil, memoryDisplay: .usedTotal),
+        ].compactMap { $0 }
+        #expect(usedTotalWidths.count == 3 && Set(usedTotalWidths).count == 1)
     }
 
     @Test("网速块数字按固定 6 字符宽度补齐，块宽不随位数变化")
@@ -159,4 +209,5 @@ struct SystemMetricsTests {
         #expect(MetricsPanelLayout.memoryBarWidth(availableWidth: 300, bytes: 50, maxBytes: 0) == 0)
         #expect(MetricsPanelLayout.memoryBarWidth(availableWidth: 300, bytes: 200, maxBytes: 100) <= 210)
     }
+
 }

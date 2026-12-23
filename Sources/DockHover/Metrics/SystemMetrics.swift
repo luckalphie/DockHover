@@ -117,6 +117,9 @@ struct MetricsStatusBlock: Equatable, Sendable {
     let bottom: String
     /// 网络块的上下两行是同一字号的速率数字，并预留固定宽度。
     var isNetwork: Bool = false
+    /// 预留块宽所用的最宽模板文字；实际数值超过模板宽度时缩小字号绘制，而不是撑宽菜单栏。
+    var topTemplate: String? = nil
+    var bottomTemplate: String? = nil
 }
 
 struct MetricsDisplayOptions: Equatable, Sendable {
@@ -134,17 +137,27 @@ enum MetricsStatusContent {
     static func blocks(snapshot: MetricsSnapshot, options: MetricsDisplayOptions) -> [MetricsStatusBlock] {
         var blocks: [MetricsStatusBlock] = []
         if options.showCPU {
-            blocks.append(MetricsStatusBlock(top: snapshot.cpuPercent.map(MetricsFormat.percent) ?? "—", bottom: "CPU"))
+            blocks.append(MetricsStatusBlock(top: snapshot.cpuPercent.map(MetricsFormat.percent) ?? "—", bottom: "CPU",
+                                             topTemplate: "99%"))
         }
         if options.showMemory {
-            blocks.append(MetricsStatusBlock(
-                top: MetricsFormat.memoryValue(used: snapshot.memoryUsedBytes, total: snapshot.memoryTotalBytes,
-                                                display: options.memoryDisplay),
-                bottom: "MEM"
-            ))
+            let value = MetricsFormat.memoryValue(used: snapshot.memoryUsedBytes, total: snapshot.memoryTotalBytes,
+                                                  display: options.memoryDisplay)
+            let template: String
+            switch options.memoryDisplay {
+            case .percent:
+                template = "99%"
+            case .usedTotal:
+                template = snapshot.memoryTotalBytes > 0
+                    ? MetricsFormat.memoryValue(used: snapshot.memoryTotalBytes, total: snapshot.memoryTotalBytes,
+                                                display: .usedTotal)
+                    : "—"
+            }
+            blocks.append(MetricsStatusBlock(top: value, bottom: "MEM", topTemplate: template))
         }
         if options.showSensor {
-            blocks.append(MetricsStatusBlock(top: snapshot.sensorCelsius.map(MetricsFormat.celsius) ?? "—", bottom: "SEN"))
+            blocks.append(MetricsStatusBlock(top: snapshot.sensorCelsius.map(MetricsFormat.celsius) ?? "—", bottom: "SEN",
+                                             topTemplate: "99°C"))
         }
         if options.showNetwork {
             let up = snapshot.uploadBytesPerSecond.map(MetricsFormat.bytesPerSecondPadded) ?? "—"
