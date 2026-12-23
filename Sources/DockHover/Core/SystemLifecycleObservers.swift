@@ -7,7 +7,8 @@ import Foundation
 enum SystemLifecycleObservers {
     @MainActor
     static func register(target: AnyObject, willSleep: Selector, didWake: Selector,
-                         screenChanged: Selector? = nil, menuOpened: Selector? = nil) {
+                         screenChanged: Selector? = nil, menuOpened: Selector? = nil,
+                         menuClosed: Selector? = nil) {
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification,
                      NSWorkspace.screensDidSleepNotification,
@@ -31,6 +32,10 @@ enum SystemLifecycleObservers {
         if let menuOpened {
             NotificationCenter.default.addObserver(target, selector: menuOpened,
                                                    name: NSMenu.didBeginTrackingNotification, object: nil)
+        }
+        if let menuClosed {
+            NotificationCenter.default.addObserver(target, selector: menuClosed,
+                                                   name: NSMenu.didEndTrackingNotification, object: nil)
         }
     }
 }

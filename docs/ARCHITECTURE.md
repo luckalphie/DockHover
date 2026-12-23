@@ -157,7 +157,7 @@ poll every 80 ms (FocusTuning)
 ### 3. Preview layer
 
 - **`DockHoverController`** owns the hover timer, the preview panel, window refresh tasks, thumbnail page loading, window actions (focus/close/minimize), hover suppression, and lifecycle subscriptions. It injects `AppProviderRegistry` and an own-app activator into `WindowCatalog`, and passes the registry to the preview view.
-- **`HoverIntent`** is the hover state machine: candidate icon, hover delay timer, dismissal grace, per-icon suppression (`suppressUntilExit`) and whole-Dock suppression anchored to a pointer position (`suppressAllUntilExit(at:)`, `updateSuppression(at:now:)`).
+- **`HoverIntent`** is the hover state machine: candidate icon, hover delay timer, dismissal grace, per-icon suppression (`suppressUntilExit`), whole-Dock suppression anchored to a pointer position (`suppressAllUntilExit(at:)`, `updateSuppression(at:now:)`), and menu state (`beginMenu(owner:)` / `endMenu()`) that blocks the right-clicked Dock icon while its context menu is open. Menu state is only armed by right-clicks that hit a Dock element (`DockObserver.containsDockElement(at:)`), is cleared on sleep / wake / screen changes so it cannot get stuck, and other icons can still preview: `DockHoverController` posts a synthetic Escape to dismiss the Dock menu before showing another icon's preview.
 - **`PreviewModel` / `PreviewView`** are the observable state and SwiftUI card layout. `PreviewView` observes `AppProviderRegistry` only at the root; `WindowCard` receives a read-only `WindowTitleFormatter` snapshot.
 - Clicking a focus card dismisses the panel immediately and enables hover suppression, so the `canJoinAllSpaces` panel does not travel with the old desktop during the Space-switch animation.
 

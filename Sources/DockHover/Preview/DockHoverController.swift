@@ -32,6 +32,10 @@ final class DockHoverController {
     private var session = UUID()
     private var hover = HoverIntent()
     private var eventMonitors: [Any] = []
+    /// 为显示其它图标预览而合成 Esc 关闭 Dock 菜单后，等菜单真正消失再显示预览。
+    private var menuDismissGateUntil: TimeInterval = 0
+    /// 合成 Esc 自身也会触发全局键盘监听，在此时刻前忽略这次 Esc，避免误收起未显示的预览。
+    private var ignoreSyntheticEscapeUntil: TimeInterval = 0
     private var suspension = SessionSuspension()
     private var suspended: Bool { suspension.isSuspended }
     private var nextObservationAt: TimeInterval = 0
@@ -76,24 +80,25 @@ final class DockHoverController {
         if let timer { RunLoop.main.add(timer, forMode: .common) }
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .keyDown]
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            Task { @MainActor in
-                guard let self, self.panel.isVisible else { return }
-                if event.type == .keyDown {
-                    if event.keyCode == 53 { self.dismiss(suppress: true) }
-                } else if !self.panel.frame.contains(NSEvent.mouseLocation) {
-                    self.dismiss(suppress: true)
-                }
-            }
+            Task { @MainActor in self?.handleGlobalEvent(event) }
         }) { eventMonitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            if let self, self.panel.isVisible, event.type == .keyDown, event.keyCode == 53 {
-                self.dismiss(suppress: true)
-                return nil
+            guard let self else { return event }
+            if event.type == .keyDown {
+                if self.isSyntheticEscape(event) { return event }
+                self.hover.endMenu()
+                if event.keyCode == 53, self.panel.isVisible || self.target != nil {
+                    self.dismiss(suppress: true)
+                    return nil
+                }
+            } else if event.type == .rightMouseDown, self.panel.isVisible, !self.panel.frame.contains(NSEvent.mouseLocation) {
+                self.rightClick(at: NSEvent.mouseLocation)
             }
             return event
         }) { eventMonitors.append(monitor) }
         SystemLifecycleObservers.register(target: self, willSleep: #selector(willSleep), didWake: #selector(didWake),
-                                          screenChanged: #selector(screenChanged), menuOpened: #selector(menuOpened))
+                                          screenChanged: #selector(screenChanged), menuOpened: #selector(menuOpened),
+                                          menuClosed: #selector(menuClosed))
         // 应用退出清理统一由此处负责：共享缩略图缓存 + AX 已验证缓存。
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(applicationTerminated(_:)), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
     }
@@ -196,7 +201,13 @@ final class DockHoverController {
                     windowsChanged()
                 }
             } else if hover.isReady(now: now, delay: panel.isVisible ? 0.1 : preferences.hoverDelay) {
-                beginPreview(for: eligible)
+                if hover.menuOpen {
+                    // 被右键的图标已由 HoverIntent 拦下；走到这里说明指针在别的图标上，
+                    // 先关掉 Dock 右键菜单，下一次 tick 确认菜单消失后再显示预览。
+                    dismissMenuForPreview(now: now)
+                } else if now >= menuDismissGateUntil {
+                    beginPreview(for: eligible)
+                }
             }
         } else if target != nil && hover.shouldDismiss(now: now) {
             dismiss()
@@ -482,6 +493,7 @@ final class DockHoverController {
     @objc private func willSleep(_ notification: Notification) {
         suspension.suspend(notification.name)
         catalog.navigation.begin()
+        hover.endMenu()
         resetCapture()
     }
 
@@ -490,9 +502,71 @@ final class DockHoverController {
         guard !suspended else { return }
         permissions.refresh()
         lastPoint = nil
+        hover.endMenu()
         hover.reset()
     }
 
-    @objc private func screenChanged() { lastPoint = nil; dismiss(); hover.reset() }
-    @objc private func menuOpened() { dismiss(suppress: true) }
+    @objc private func screenChanged() { lastPoint = nil; hover.endMenu(); dismiss(); hover.reset() }
+
+    /// 系统级菜单开始跟踪（如 Dock 图标右键菜单）。此时预览可能尚未出现，也必须先冻结悬停，
+    /// 否则悬停计时结束后浮层会盖到已经打开的菜单上。
+    @objc private func menuOpened() {
+        hover.beginMenu(owner: nil)
+        dismiss()
+    }
+
+    @objc private func menuClosed() {
+        hover.endMenu()
+    }
+
+    /// 全局事件只负责菜单生命周期与面板外点击；右键菜单由系统在 Dock 进程内跟踪，
+    /// 不会发 NSMenu 通知，所以用鼠标 / 键盘事件来判断它何时打开、何时关闭。
+    private func handleGlobalEvent(_ event: NSEvent) {
+        let point = NSEvent.mouseLocation
+        switch event.type {
+        case .rightMouseDown:
+            guard !(panel.isVisible && panel.frame.contains(point)) else { return }
+            rightClick(at: point)
+        case .leftMouseDown:
+            hover.endMenu()
+            if panel.isVisible, !panel.frame.contains(point) { dismiss(suppress: true) }
+        case .keyDown:
+            guard !isSyntheticEscape(event) else { return }
+            hover.endMenu()
+            if event.keyCode == 53 { dismiss(suppress: true) }
+        default:
+            break
+        }
+    }
+
+    /// 只有落在 Dock 元素上的右键才会弹出 Dock 自己的菜单：记录被右键的图标（空白处为 nil），
+    /// 该图标在菜单打开期间不弹预览；其他图标照常在就绪时先关闭菜单再预览。
+    /// 桌面或其它应用里的右键不进入菜单状态，只收起预览（与原来一致）。
+    private func rightClick(at point: CGPoint) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let target = dock.target(at: point, now: now) {
+            hover.beginMenu(owner: target.pid)
+            dismiss()
+        } else if dock.containsDockElement(at: point) {
+            hover.beginMenu(owner: nil)
+            dismiss()
+        } else {
+            dismiss(suppress: true)
+        }
+    }
+
+    /// 为预览另一个图标而关闭 Dock 右键菜单：Dock 菜单在 Dock 进程内跟踪，跨进程拿不到
+    /// NSMenu 通知，只能合成一次 Esc 让它取消；随后留出短暂时间等菜单消失再显示预览。
+    private func dismissMenuForPreview(now: TimeInterval) {
+        hover.endMenu()
+        menuDismissGateUntil = now + 0.08
+        ignoreSyntheticEscapeUntil = now + 0.5
+        let source = CGEventSource(stateID: .hidSystemState)
+        CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: true)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: false)?.post(tap: .cghidEventTap)
+    }
+
+    private func isSyntheticEscape(_ event: NSEvent) -> Bool {
+        event.keyCode == 53 && ProcessInfo.processInfo.systemUptime < ignoreSyntheticEscapeUntil
+    }
 }

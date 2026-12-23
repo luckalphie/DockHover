@@ -33,6 +33,51 @@ final class DockObserver {
     }
 
     func target(at point: CGPoint, now: TimeInterval) -> DockTarget? {
+        guard let context = dockContext(at: point) else { return nil }
+        let quartzPoint = CGPoint(x: point.x, y: context.mainHeight - point.y)
+
+        // 系统命中结果已包含最上层元素。仅在查询失败或返回容器时再查 Dock。
+        if let top = hitTest(system, at: quartzPoint) {
+            var owner: pid_t = 0
+            if AXUIElementGetPid(top, &owner) == .success, owner != dockPID { return nil }
+            if let item = applicationItem(containing: top) {
+                return resolveItem(item, screen: context.screen, mainHeight: context.mainHeight)
+            }
+        }
+        if let hit = hitTest(context.element, at: quartzPoint), let item = applicationItem(containing: hit),
+           let frame = AccessibilityService.frame(item), frame.contains(quartzPoint) {
+            return resolveItem(item, screen: context.screen, mainHeight: context.mainHeight)
+        }
+
+        // 部分系统版本 Dock 的坐标命中不稳定，回退到 AX 子元素；每次使用当前几何，兼容图标放大。
+        if now - lastScan > 0.6 {
+            cachedItems = findDockItems(context.element, depth: 0)
+            lastScan = now
+        }
+        for item in cachedItems {
+            guard let rect = AccessibilityService.frame(item), rect.contains(quartzPoint),
+                  let target = resolveItem(item, screen: context.screen, mainHeight: context.mainHeight) else { continue }
+            return target
+        }
+        return nil
+    }
+
+    /// 指针是否落在 Dock 自身的元素上（应用图标、废纸篓、分隔线或 Dock 背景）。
+    /// Dock 的右键菜单只会在这些位置弹出，所以用它判断右键是否需要冻结悬停，
+    /// 避免在桌面或其它应用里右键也被当成「菜单已打开」。
+    func containsDockElement(at point: CGPoint) -> Bool {
+        guard let context = dockContext(at: point) else { return false }
+        let quartzPoint = CGPoint(x: point.x, y: context.mainHeight - point.y)
+        if let top = hitTest(system, at: quartzPoint) {
+            var owner: pid_t = 0
+            if AXUIElementGetPid(top, &owner) == .success { return owner == dockPID }
+        }
+        if hitTest(context.element, at: quartzPoint) != nil { return true }
+        return cachedItems.contains { AccessibilityService.frame($0)?.contains(quartzPoint) == true }
+    }
+
+    /// 查找指针附近 Dock 的 AX 元素，并处理 Dock 重启后的缓存失效。
+    private func dockContext(at point: CGPoint) -> (element: AXUIElement, screen: NSScreen, mainHeight: CGFloat)? {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
               min(point.x - screen.frame.minX, screen.frame.maxX - point.x, point.y - screen.frame.minY) < 240,
               let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
@@ -47,32 +92,7 @@ final class DockObserver {
         }
         guard let dockElement else { return nil }
         let mainHeight = NSScreen.screens.first?.frame.maxY ?? CGDisplayBounds(CGMainDisplayID()).height
-        let quartzPoint = CGPoint(x: point.x, y: mainHeight - point.y)
-
-        // 系统命中结果已包含最上层元素。仅在查询失败或返回容器时再查 Dock。
-        if let top = hitTest(system, at: quartzPoint) {
-            var owner: pid_t = 0
-            if AXUIElementGetPid(top, &owner) == .success, owner != dockPID { return nil }
-            if let item = applicationItem(containing: top) {
-                return resolveItem(item, screen: screen, mainHeight: mainHeight)
-            }
-        }
-        if let hit = hitTest(dockElement, at: quartzPoint), let item = applicationItem(containing: hit),
-           let frame = AccessibilityService.frame(item), frame.contains(quartzPoint) {
-            return resolveItem(item, screen: screen, mainHeight: mainHeight)
-        }
-
-        // 部分系统版本 Dock 的坐标命中不稳定，回退到 AX 子元素；每次使用当前几何，兼容图标放大。
-        if now - lastScan > 0.6 {
-            cachedItems = findDockItems(dockElement, depth: 0)
-            lastScan = now
-        }
-        for item in cachedItems {
-            guard let rect = AccessibilityService.frame(item), rect.contains(quartzPoint),
-                  let target = resolveItem(item, screen: screen, mainHeight: mainHeight) else { continue }
-            return target
-        }
-        return nil
+        return (dockElement, screen, mainHeight)
     }
 
     private func findDockItems(_ element: AXUIElement, depth: Int) -> [AXUIElement] {

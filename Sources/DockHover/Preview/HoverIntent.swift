@@ -9,6 +9,11 @@ struct HoverIntent {
     /// 整块 Dock 都暂时不响应悬停，直到指针离开触发动作时的位置。
     private(set) var suppressedUntilExit = false
     private(set) var suppressOrigin: CGPoint?
+    /// 系统菜单（如 Dock 图标右键菜单）是否处于打开状态，以及被右键的 Dock 图标（若有）。
+    /// 菜单打开期间不冻结整块 Dock：被右键的图标禁止预览，其他图标照常计时，
+    /// 由调用方在显示它们的预览前先关掉菜单。
+    private(set) var menuOpen = false
+    private(set) var menuOwner: Int32?
 
     mutating func update(candidate newCandidate: Int32?, insidePanel: Bool, now: TimeInterval) {
         if insidePanel {
@@ -26,7 +31,10 @@ struct HoverIntent {
     }
 
     func isReady(now: TimeInterval, delay: TimeInterval) -> Bool {
-        candidate != nil && !suppressedUntilExit && candidate != suppressed && now - enteredAt >= delay
+        guard candidate != nil, !suppressedUntilExit, candidate != suppressed, now - enteredAt >= delay else { return false }
+        // 菜单打开时只拦下被右键的那个图标；其他图标可以就绪，由调用方先关闭菜单再显示。
+        if menuOpen, candidate == menuOwner { return false }
+        return true
     }
 
     func shouldDismiss(now: TimeInterval, grace: TimeInterval = 0.32) -> Bool {
@@ -40,6 +48,18 @@ struct HoverIntent {
     mutating func suppressAllUntilExit(at point: CGPoint) {
         suppressedUntilExit = true
         suppressOrigin = point
+    }
+
+    /// 记录系统右键菜单已打开：`owner` 是被右键的图标（右键落在 Dock 空白或分隔线时为 nil）。
+    /// 菜单关闭由调用方显式 `endMenu()`；不会按位移解除，因为菜单期间指针会在菜单项间移动。
+    mutating func beginMenu(owner: Int32?) {
+        menuOpen = true
+        menuOwner = owner
+    }
+
+    mutating func endMenu() {
+        menuOpen = false
+        menuOwner = nil
     }
 
     /// 解除整块抑制，同时清掉旧的候选与按图标抑制，
