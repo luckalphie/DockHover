@@ -65,8 +65,10 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     var keyMonitor: Any?
     var tooltipPanel: NSPanel?
     var tooltipTask: Task<Void, Never>?
-    /// 图片缩略图内存缓存，按条目 ID 索引。
-    let thumbnailCache = NSCache<NSString, NSImage>()
+    /// 图片文件与缩略图存储（目录可注入，便于测试）。
+    let imageStore: ClipboardImageStore
+    /// 写回剪贴板的图片条目（持有其 TIFF 数据提供方，直到下一次复制）。
+    var imagePasteboardProvider: AnyObject?
 
     /// 最近一次删除的条目（文本或图片），用于撤销。
     enum DeletedEntry {
@@ -91,7 +93,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// 图片标签页的可见列表（按来源应用或尺寸过滤）。
     var visibleImages: [ClipboardImageItem] {
-        ClipboardImageLogic.filtered(images, query: query)
+        ClipboardImageHistoryLogic.filtered(images, query: query)
     }
 
     /// 当前标签页的可见条目数，供方向键与删除键使用。
@@ -133,16 +135,18 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         ClipboardHistoryLogic.isPinned(pinned, text: item.text)
     }
 
-    init(preferences: AppPreferences, options: ClipboardOptions? = nil) {
+    init(preferences: AppPreferences, options: ClipboardOptions? = nil, imageStore: ClipboardImageStore? = nil) {
         self.preferences = preferences
         let resolvedOptions = options ?? ClipboardOptions()
         self.options = resolvedOptions
+        let resolvedStore = imageStore ?? ClipboardImageStore()
+        self.imageStore = resolvedStore
         super.init()
         let stored = Self.loadPersisted()
         items = ClipboardHistoryLogic.trimmed(stored.items, limit: resolvedOptions.maxHistoryItems)
         pinned = Array(stored.pinned.prefix(resolvedOptions.maxFavoriteItems))
-        images = Self.existingImages(from: stored.images, limit: resolvedOptions.maxImageItems)
-        Self.removeOrphanImageFiles(keeping: images)
+        images = resolvedStore.existingItems(from: stored.images, limit: resolvedOptions.maxImageItems)
+        resolvedStore.removeOrphans(keeping: images)
         observeOptions()
     }
 
@@ -288,7 +292,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
             resizePanelIfNeeded()
             return
         }
-        if let image = ClipboardImageLogic.pastedImage(from: pasteboard) {
+        if let image = ClipboardImagePasteboard.pastedImage(from: pasteboard) {
             recordImage(image, sourceApp: front?.localizedName, sourceBundleID: front?.bundleIdentifier)
         }
     }

@@ -36,10 +36,6 @@ extension ClipboardController {
         supportDirectoryURL?.appendingPathComponent("clipboard.json")
     }
 
-    static var imagesDirectoryURL: URL? {
-        supportDirectoryURL?.appendingPathComponent("ClipboardImages", isDirectory: true)
-    }
-
     static func loadPersisted() -> PersistedClipboard {
         guard let url = storeURL, let data = try? Data(contentsOf: url) else { return PersistedClipboard() }
         let decoder = JSONDecoder()

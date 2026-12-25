@@ -148,7 +148,7 @@ extension ClipboardController {
     /// 结束撤销窗口；`discardPendingFile` 为 true 时一并删除待撤销图片的 PNG 文件。
     func clearUndo(discardPendingFile: Bool = true) {
         if discardPendingFile, case .image(let item, _) = lastDeleted {
-            deleteImageFile(for: item)
+            imageStore.delete(item)
         }
         undoTask?.cancel()
         undoTask = nil
@@ -176,18 +176,15 @@ extension ClipboardController {
             if !images.contains(where: { $0.id == item.id }) {
                 var list = images
                 list.insert(item, at: min(index, list.count))
-                let kept = ClipboardImageLogic.trimmed(list, limit: options.maxImageItems)
-                let keptIDs = Set(kept.map(\.id))
-                for dropped in list where !keptIDs.contains(dropped.id) {
-                    deleteImageFile(for: dropped)
-                }
-                images = kept
+                // 超出上限被挤掉的条目由 applyImages 统一删文件。
+                applyImages(ClipboardImageHistoryLogic.trimmed(list, limit: options.maxImageItems))
             }
         }
         // 恢复图片时不删除其 PNG 文件。
         clearUndo(discardPendingFile: false)
         persist()
         resizePanelIfNeeded()
+        clampSelectionToVisibleCount()
     }
 
     // MARK: - Keyboard actions
@@ -217,8 +214,13 @@ extension ClipboardController {
             let item = visible[selectedIndex]
             if selectedTab == .favorites { removeFavorite(item) } else { remove(item) }
         }
+        clampSelectionToVisibleCount()
+    }
+
+    /// 列表变短（删除、清空、调低上限、撤销）后把选中项收回到可见范围内。
+    func clampSelectionToVisibleCount() {
         let count = visibleCount
-        selectedIndex = count == 0 ? 0 : min(selectedIndex, count - 1)
+        selectedIndex = count == 0 ? 0 : min(max(0, selectedIndex), count - 1)
     }
 
     func moveSelection(_ delta: Int) {

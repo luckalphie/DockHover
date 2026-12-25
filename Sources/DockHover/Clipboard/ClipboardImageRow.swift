@@ -67,7 +67,7 @@ struct ClipboardImageRow: View {
                 Label(DockHoverLanguage.text("Delete"), systemImage: "trash")
             }
         }
-        .accessibilityLabel("\(item.pixelWidth) × \(item.pixelHeight)")
+        .accessibilityLabel("\(index). \(item.pixelWidth) × \(item.pixelHeight), \(subtitle)")
     }
 
     @ViewBuilder

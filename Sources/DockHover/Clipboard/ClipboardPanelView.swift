@@ -5,7 +5,6 @@ struct ClipboardPanelView: View {
     @ObservedObject var controller: ClipboardController
     @FocusState private var searchFocused: Bool
 
-    private static let topAnchorID = "clipboard-list-top"
     private var isFavorites: Bool { controller.selectedTab == .favorites }
     private var isImages: Bool { controller.selectedTab == .images }
     private var items: [ClipboardItem] { controller.visibleItems }
@@ -18,7 +17,7 @@ struct ClipboardPanelView: View {
             tabBar
             Divider().opacity(0.6)
             if isImages {
-                if imageItems.isEmpty { emptyState } else { imageList }
+                if imageItems.isEmpty { emptyState } else { ClipboardImageListView(controller: controller) }
             } else if items.isEmpty {
                 emptyState
             } else {
@@ -104,90 +103,32 @@ struct ClipboardPanelView: View {
     }
 
     private var itemList: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    Color.clear
-                        .frame(height: 0)
-                        .id(Self.topAnchorID)
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        let favorite = controller.isPinned(item)
-                        Group {
-                            if controller.editingNoteID == item.id {
-                                ClipboardNoteEditor(index: index + 1,
-                                                    text: $controller.noteDraft,
-                                                    onCommit: { controller.commitNoteDraft() },
-                                                    onCancel: { controller.cancelEditingNote() })
-                            } else {
-                                ClipboardRow(item: item,
-                                             index: index + 1,
-                                             selected: index == controller.selectedIndex,
-                                             isFavorite: favorite,
-                                             isFavoritesList: isFavorites,
-                                             favoriteIcon: isFavorites ? "star.slash" : (favorite ? "star.fill" : "star"),
-                                             favoriteHelp: DockHoverLanguage.text(isFavorites || favorite ? "Unfavorite" : "Favorite"),
-                                             availableWidth: ClipboardLayout.rowTextAvailableWidth(listWidth: ClipboardLayout.panelWidth),
-                                             onCopy: { controller.copy(item) },
-                                             onToggleFavorite: { isFavorites ? controller.unpin(item) : controller.togglePin(item) },
-                                             onEditNote: { controller.beginEditingNote(item) },
-                                             onClearNote: { controller.clearNote(item) },
-                                             onDelete: { isFavorites ? controller.removeFavorite(item) : controller.remove(item) },
-                                             onShowTooltip: { controller.scheduleTooltip($0) },
-                                             onCancelTooltip: { controller.cancelTooltip() })
-                            }
-                        }
-                        .id(item.id)
-                    }
-                }
-                .padding(6)
-            }
-            .onChange(of: controller.scrollResetToken) { _, _ in
-                // 每次打开面板都把滚动条回到最顶部。
-                proxy.scrollTo(Self.topAnchorID, anchor: .top)
-            }
-            .onChange(of: controller.selectedIndex) { _, newValue in
-                guard items.indices.contains(newValue) else { return }
-                if newValue == 0 {
-                    proxy.scrollTo(Self.topAnchorID, anchor: .top)
+        ClipboardListView(items: items,
+                          selectedIndex: controller.selectedIndex,
+                          scrollResetToken: controller.scrollResetToken) { index, item in
+            let favorite = controller.isPinned(item)
+            Group {
+                if controller.editingNoteID == item.id {
+                    ClipboardNoteEditor(index: index + 1,
+                                        text: $controller.noteDraft,
+                                        onCommit: { controller.commitNoteDraft() },
+                                        onCancel: { controller.cancelEditingNote() })
                 } else {
-                    withAnimation(.easeOut(duration: 0.12)) {
-                        proxy.scrollTo(items[newValue].id, anchor: .center)
-                    }
-                }
-            }
-        }
-    }
-
-    private var imageList: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    Color.clear
-                        .frame(height: 0)
-                        .id(Self.topAnchorID)
-                    ForEach(Array(imageItems.enumerated()), id: \.element.id) { index, item in
-                        ClipboardImageRow(item: item,
-                                          index: index + 1,
-                                          selected: index == controller.selectedIndex,
-                                          thumbnail: controller.thumbnail(for: item),
-                                          onCopy: { controller.copyImage(item) },
-                                          onDelete: { controller.removeImage(item) })
-                            .id(item.id)
-                    }
-                }
-                .padding(6)
-            }
-            .onChange(of: controller.scrollResetToken) { _, _ in
-                proxy.scrollTo(Self.topAnchorID, anchor: .top)
-            }
-            .onChange(of: controller.selectedIndex) { _, newValue in
-                guard imageItems.indices.contains(newValue) else { return }
-                if newValue == 0 {
-                    proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                } else {
-                    withAnimation(.easeOut(duration: 0.12)) {
-                        proxy.scrollTo(imageItems[newValue].id, anchor: .center)
-                    }
+                    ClipboardRow(item: item,
+                                 index: index + 1,
+                                 selected: index == controller.selectedIndex,
+                                 isFavorite: favorite,
+                                 isFavoritesList: isFavorites,
+                                 favoriteIcon: isFavorites ? "star.slash" : (favorite ? "star.fill" : "star"),
+                                 favoriteHelp: DockHoverLanguage.text(isFavorites || favorite ? "Unfavorite" : "Favorite"),
+                                 availableWidth: ClipboardLayout.rowTextAvailableWidth(listWidth: ClipboardLayout.panelWidth),
+                                 onCopy: { controller.copy(item) },
+                                 onToggleFavorite: { isFavorites ? controller.unpin(item) : controller.togglePin(item) },
+                                 onEditNote: { controller.beginEditingNote(item) },
+                                 onClearNote: { controller.clearNote(item) },
+                                 onDelete: { isFavorites ? controller.removeFavorite(item) : controller.remove(item) },
+                                 onShowTooltip: { controller.scheduleTooltip($0) },
+                                 onCancelTooltip: { controller.cancelTooltip() })
                 }
             }
         }

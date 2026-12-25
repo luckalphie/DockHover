@@ -7,9 +7,9 @@ struct ClipboardImageHistoryTests {
     private func hash(_ n: Int) -> String { String(format: "%064d", n) }
 
     private func inserting(_ items: [ClipboardImageItem], hash n: Int, at date: TimeInterval,
-                           limit: Int = ClipboardImageLogic.defaultMaxItems,
-                           app: String? = nil) -> ClipboardImageLogic.Insertion {
-        ClipboardImageLogic.inserting(items, contentHash: hash(n), pixelWidth: 100 + n, pixelHeight: 50 + n,
+                           limit: Int = ClipboardImageHistoryLogic.defaultMaxItems,
+                           app: String? = nil) -> ClipboardImageHistoryLogic.Insertion {
+        ClipboardImageHistoryLogic.inserting(items, contentHash: hash(n), pixelWidth: 100 + n, pixelHeight: 50 + n,
                                       byteCount: 1000, sourceApp: app, sourceBundleID: nil,
                                       date: Date(timeIntervalSince1970: date), limit: limit)
     }
@@ -52,7 +52,7 @@ struct ClipboardImageHistoryTests {
             items = result.items
             evicted = result.evicted
         }
-        #expect(items.count == ClipboardImageLogic.defaultMaxItems)
+        #expect(items.count == ClipboardImageHistoryLogic.defaultMaxItems)
         #expect(items.count == 10)
         #expect(items.first?.contentHash == hash(11))
         #expect(items.last?.contentHash == hash(2))
@@ -70,7 +70,7 @@ struct ClipboardImageHistoryTests {
         }
         #expect(items.map(\.contentHash) == [hash(5), hash(4), hash(3)])
         #expect(evicted.map(\.contentHash) == [hash(2)])
-        #expect(ClipboardImageLogic.trimmed(items, limit: 2).map(\.contentHash) == [hash(5), hash(4)])
+        #expect(ClipboardImageHistoryLogic.trimmed(items, limit: 2).map(\.contentHash) == [hash(5), hash(4)])
     }
 
     @Test("上限非正时不记录")
@@ -86,13 +86,39 @@ struct ClipboardImageHistoryTests {
         let b = inserting(a.items, hash: 2, at: 200)
         let c = inserting(b.items, hash: 3, at: 300)
         let targetID = c.items[2].id
-        let moved = ClipboardImageLogic.movingToTop(c.items, id: targetID, date: Date(timeIntervalSince1970: 400))
+        let moved = ClipboardImageHistoryLogic.movingToTop(c.items, id: targetID, date: Date(timeIntervalSince1970: 400))
         #expect(moved.first?.id == targetID)
         #expect(moved.first?.createdAt == Date(timeIntervalSince1970: 400))
         #expect(moved.count == 3)
-        let removed = ClipboardImageLogic.removing(moved, id: targetID)
+        let removed = ClipboardImageHistoryLogic.removing(moved, id: targetID)
         #expect(removed.count == 2)
         #expect(!removed.contains { $0.id == targetID })
+    }
+
+    @Test("重复图片走截断时被挤掉的条目同样计入 evicted")
+    func duplicatePathReportsEvicted() {
+        var items: [ClipboardImageItem] = []
+        for i in 1...5 {
+            items = inserting(items, hash: i, at: TimeInterval(i), limit: 5).items
+        }
+        // 当前顺序 [5,4,3,2,1]，再次复制最旧的 1 并收紧上限到 3。
+        let result = ClipboardImageHistoryLogic.inserting(items, contentHash: hash(1), pixelWidth: 101, pixelHeight: 51,
+                                                          byteCount: 1000, sourceApp: nil, sourceBundleID: nil,
+                                                          date: Date(timeIntervalSince1970: 600), limit: 3)
+        #expect(result.storedItem == nil)
+        #expect(result.items.map(\.contentHash) == [hash(1), hash(5), hash(4)])
+        #expect(result.evicted.map(\.contentHash) == [hash(3), hash(2)])
+    }
+
+    @Test("removedIDs 返回被移除的条目，并可排除撤销窗口内暂留的条目")
+    func removedIDs() {
+        let a = inserting([], hash: 1, at: 100).items[0]
+        let b = inserting([a], hash: 2, at: 200).items[0]
+        let c = inserting([b, a], hash: 3, at: 300).items[0]
+        let old = [c, b, a]
+        #expect(ClipboardImageHistoryLogic.removedIDs(from: old, to: [c, a]) == [b.id])
+        #expect(ClipboardImageHistoryLogic.removedIDs(from: old, to: [c, a], deferring: b.id).isEmpty)
+        #expect(ClipboardImageHistoryLogic.removedIDs(from: old, to: old).isEmpty)
     }
 
     @Test("搜索按来源应用或尺寸过滤，不区分大小写")
@@ -102,11 +128,14 @@ struct ClipboardImageHistoryTests {
         // 插入后最新在前：items[0] 是 Preview 的 hash(2)，items[1] 是 Safari 的 hash(1)。
         items[1].pixelWidth = 1920
         items[1].pixelHeight = 1080
-        #expect(ClipboardImageLogic.filtered(items, query: "  ").count == 2)
-        #expect(ClipboardImageLogic.filtered(items, query: "safari").map(\.contentHash) == [hash(1)])
-        #expect(ClipboardImageLogic.filtered(items, query: "1920×1080").map(\.contentHash) == [hash(1)])
-        #expect(ClipboardImageLogic.filtered(items, query: "1920x1080").map(\.contentHash) == [hash(1)])
-        #expect(ClipboardImageLogic.filtered(items, query: "nomatch").isEmpty)
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "  ").count == 2)
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "safari").map(\.contentHash) == [hash(1)])
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "1920×1080").map(\.contentHash) == [hash(1)])
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "1920x1080").map(\.contentHash) == [hash(1)])
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "1920 × 1080").map(\.contentHash) == [hash(1)])
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "1920 x 1080").map(\.contentHash) == [hash(1)])
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "1920*1080").map(\.contentHash) == [hash(1)])
+        #expect(ClipboardImageHistoryLogic.filtered(items, query: "nomatch").isEmpty)
     }
 
     @Test("PNG 数据解析出尺寸与内容哈希，相同内容哈希一致、不同内容哈希不同")
@@ -118,14 +147,14 @@ struct ClipboardImageHistoryTests {
             Issue.record("无法生成测试 PNG")
             return
         }
-        let first = ClipboardImageLogic.pastedImage(pngData: png)
-        let second = ClipboardImageLogic.pastedImage(pngData: png)
+        let first = ClipboardImagePasteboard.pastedImage(pngData: png)
+        let second = ClipboardImagePasteboard.pastedImage(pngData: png)
         #expect(first != nil)
         #expect(first?.pixelWidth == 4)
         #expect(first?.pixelHeight == 3)
         #expect(first?.contentHash == second?.contentHash)
         #expect(first?.contentHash.count == 64)
-        #expect(ClipboardImageLogic.pastedImage(pngData: Data([0x01, 0x02, 0x03])) == nil)
+        #expect(ClipboardImagePasteboard.pastedImage(pngData: Data([0x01, 0x02, 0x03])) == nil)
     }
 
     @Test("从剪贴板读取 TIFF 图片并转成 PNG 记录")
@@ -138,7 +167,7 @@ struct ClipboardImageHistoryTests {
                                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         let tiff = rep.representation(using: .tiff, properties: [:])!
         pasteboard.setData(tiff, forType: .tiff)
-        let image = ClipboardImageLogic.pastedImage(from: pasteboard)
+        let image = ClipboardImagePasteboard.pastedImage(from: pasteboard)
         #expect(image?.pixelWidth == 6)
         #expect(image?.pixelHeight == 2)
         #expect(image != nil)
@@ -147,5 +176,28 @@ struct ClipboardImageHistoryTests {
         } else {
             Issue.record("剪贴板图片应统一为可解码的 PNG")
         }
+    }
+
+    @Test("写回剪贴板：PNG 立即可读，TIFF 在读取时按需转换")
+    func pasteboardItemProvidesPNGAndLazyTIFF() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 5,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            Issue.record("无法生成测试 PNG")
+            return
+        }
+        let item = ClipboardImagePasteboard.pasteboardItem(pngData: png)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+        #expect(pasteboard.data(forType: .png) == png)
+        guard let tiff = pasteboard.data(forType: .tiff), let decoded = NSBitmapImageRep(data: tiff) else {
+            Issue.record("读取 TIFF 时应按需转换出可解码的数据")
+            return
+        }
+        #expect(decoded.pixelsWide == 8)
+        #expect(decoded.pixelsHigh == 5)
     }
 }
