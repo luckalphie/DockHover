@@ -53,7 +53,7 @@ extension WindowCatalog {
                     reactivated = true
                     try await reactivateTarget(window, application: application, intent: intent, tuning: tuning)
                 case .resubmit:
-                    try? requestFront(window, application: application)
+                    _ = try? requestFront(window, application: application)
                 case .directSpaceSwitch:
                     try await switchSpaceDirectly(for: window, application: application, expectedFront: front,
                                                   attempt: attempt, since: start, intent: intent, tuning: tuning)

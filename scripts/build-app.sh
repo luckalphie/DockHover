@@ -84,6 +84,11 @@ mv "$DOCKHOVER_APP" "$DOCKHOVER_ROOT/dist/DockHover.app"
 printf 'Created %s\n' "$DOCKHOVER_ROOT/dist/DockHover.app"
 
 # 打包完成后重启正在运行的 DockHover，让新构建立即生效。
+# 仅打包验证时可设 DOCKHOVER_SKIP_RESTART=1，保持已运行的实例不变。
+if [ "${DOCKHOVER_SKIP_RESTART:-0}" = "1" ]; then
+    printf 'Skipped restart (DOCKHOVER_SKIP_RESTART=1)\n'
+    exit 0
+fi
 # 先发常规退出事件，让 AppDelegate 清理 Launcher 辅助进程；超时再兜底结束主程序。
 if pgrep -x DockHover >/dev/null 2>&1; then
     osascript -e 'tell application id "com.luckalphie.dockhover" to quit' >/dev/null 2>&1 || true

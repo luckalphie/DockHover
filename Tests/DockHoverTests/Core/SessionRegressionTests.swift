@@ -15,6 +15,19 @@ struct SessionRegressionTests {
         #expect(!suspension.isSuspended)
     }
 
+    @Test("唤醒通知未与挂起通知配对时不残留永久挂起")
+    func unmatchedWakeClearsSuspension() {
+        var suspension = SessionSuspension()
+        suspension.suspend(Notification.Name("com.apple.screenIsLocked"))
+        suspension.resume(NSWorkspace.didWakeNotification)
+        #expect(!suspension.isSuspended)
+
+        suspension.suspend(NSWorkspace.willSleepNotification)
+        suspension.suspend(Notification.Name("com.apple.screenIsLocked"))
+        suspension.resume(NSWorkspace.screensDidWakeNotification)
+        #expect(!suspension.isSuspended)
+    }
+
     @Test("跨屏开始会话时使用当前显示器，桌面编号跳过全屏，多个桌面共享窗口优先本地")
     func scopeAndNumbering() {
         let snapshots = DisplaySpaces.parse([

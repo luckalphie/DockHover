@@ -21,7 +21,7 @@ extension WindowCatalog {
 
         var submitted = false
         let maximumRounds = window.element == nil ? 1 : 3
-        for round in 0..<maximumRounds {
+        for _ in 0..<maximumRounds {
             if try promoteInWindowServer(window, application: application) {
                 submitted = true
             }
