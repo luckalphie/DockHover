@@ -316,6 +316,10 @@ final class DockHoverController {
         guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
         model.requiresScreenPermission = !permissions.screenCapture
         model.captureSourceListUnavailable = unavailable
+        // 仅前台 App 的焦点窗口算全局激活窗口；后台 App 在每个 Dock 悬停时都有自己的 AX 焦点窗口，不能都高亮。
+        let focused = application.isActive ? await catalog.focusedWindow(for: application)?.0 : nil
+        model.focusedWindowNumber = PreviewModel.globalActiveWindowNumber(applicationIsActive: application.isActive,
+                                                                         focused: focused)
         model.windows = grouped
         model.applySavedOrder()
         model.page = min(model.page, model.pageCount - 1)

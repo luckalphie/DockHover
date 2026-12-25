@@ -116,6 +116,7 @@ private struct WindowCard: View {
         return titleFormatter.displayTitle(raw, bundleID: model.applicationBundleID)
     }
     private var isOtherLocation: Bool { !window.isOnCurrentDesktop }
+    private var isActive: Bool { model.isActiveWindow(window) }
     private var locationLabel: String { window.locationLabel ?? DockHoverLanguage.text("Other location") }
 
     var body: some View {
@@ -142,7 +143,14 @@ private struct WindowCard: View {
                 }
                 .padding([.horizontal, .bottom], PreviewGeometry.inset)
                 .frame(width: model.width(for: window))
-                .background(Color.primary.opacity(hovering ? 0.11 : 0.025), in: RoundedRectangle(cornerRadius: 10))
+                // 沿用此前「其他桌面卡片」的克制强调：淡蓝底色 + 0.36 透明度细边，不改标题色、不额外描边截图。
+                .background(
+                    isActive
+                        ? Color.accentColor.opacity(hovering ? 0.16 : 0.09)
+                        : Color.primary.opacity(hovering ? 0.11 : 0.025),
+                    in: RoundedRectangle(cornerRadius: 10)
+                )
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isActive ? Color.accentColor.opacity(0.36) : .clear))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

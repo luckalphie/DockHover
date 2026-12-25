@@ -17,6 +17,8 @@ final class PreviewModel: ObservableObject {
     @Published var isOperating = false
     /// 正在关闭中的窗口 id：卡片显示关闭中状态，直到确认窗口消失。
     @Published var closingWindowIDs: Set<UUID> = []
+    /// 当前前台 App 的焦点窗口号：预览卡片据此显示淡蓝强调，快速识别激活窗口。
+    @Published var focusedWindowNumber: CGWindowID?
     var focusWindow: ((AccessibleWindow) -> Void)?
     var closeWindow: ((AccessibleWindow) -> Void)?
     var minimizeWindow: ((AccessibleWindow) -> Void)?
@@ -89,6 +91,18 @@ final class PreviewModel: ObservableObject {
         orderChanged?()
     }
 
+    /// 只有前台 App 才存在全局激活窗口；后台 App 的 AX 焦点窗口不参与蓝色强调。
+    static func globalActiveWindowNumber(applicationIsActive: Bool, focused: CGWindowID?) -> CGWindowID? {
+        applicationIsActive ? focused : nil
+    }
+
+    /// 是否为当前激活（焦点）窗口；最小化或无窗口号的窗口不参与强调。
+    func isActiveWindow(_ window: AccessibleWindow) -> Bool {
+        guard !window.isMinimized, let focused = focusedWindowNumber,
+              let number = window.windowNumber else { return false }
+        return number == focused
+    }
+
     func thumbnail(for window: AccessibleWindow) -> Thumbnail {
         if requiresScreenPermission { return Thumbnail(image: nil, state: .permissionRequired) }
         let saved = thumbnails[window.id]
@@ -102,6 +116,7 @@ final class PreviewModel: ObservableObject {
     func reset() {
         windows = []
         closingWindowIDs = []
+        focusedWindowNumber = nil
         thumbnails = [:]
         page = 0
         message = nil
