@@ -8,10 +8,12 @@ enum ClipboardLayout {
     static let minPanelHeight: CGFloat = 150
     /// 面板与屏幕可见区域边缘保留的间距。
     static let screenMargin: CGFloat = 8
-    /// 卡片行高度含上下留白与行间距，供面板高度自适应计算。
+    /// 文本卡片行高度含上下留白与行间距，供面板高度自适应计算。
     static let panelRowHeight: CGFloat = 36
     /// 收藏里带备注的条目行：备注 + 原文预览两行。
     static let panelNotedRowHeight: CGFloat = 48
+    /// 图片卡片行高度（48pt 缩略图 + 上下留白 + 行间距）。
+    static let imageRowHeight: CGFloat = 66
     static let panelChromeHeight: CGFloat = 92
 
     static func rowHeight(hasNote: Bool) -> CGFloat {

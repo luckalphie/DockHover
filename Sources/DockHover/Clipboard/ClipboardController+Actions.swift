@@ -1,6 +1,6 @@
 import AppKit
 
-/// 条目操作：复制、收藏、删除、撤销与键盘选择移动。
+/// 条目操作：复制、收藏、删除、撤销与键盘选择移动（文本与图片按当前标签页分发）。
 @MainActor
 extension ClipboardController {
     func copy(_ item: ClipboardItem) {
@@ -21,6 +21,12 @@ extension ClipboardController {
     }
 
     func copySelected() {
+        if selectedTab == .images {
+            let visible = visibleImages
+            guard visible.indices.contains(selectedIndex) else { return }
+            copyImage(visible[selectedIndex])
+            return
+        }
         let visible = visibleItems
         guard visible.indices.contains(selectedIndex) else { return }
         copy(visible[selectedIndex])
@@ -62,7 +68,7 @@ extension ClipboardController {
     func remove(_ item: ClipboardItem) {
         cancelTooltip()
         if let index = items.firstIndex(where: { $0.id == item.id }) {
-            recordDeleted(item, index: index, isFavorite: false)
+            recordDeleted(.text(item, index: index, isFavorite: false))
         }
         items = ClipboardHistoryLogic.removing(items, id: item.id)
         persist()
@@ -74,7 +80,7 @@ extension ClipboardController {
         cancelTooltip()
         if editingNoteID == item.id { cancelEditingNote() }
         if let index = pinned.firstIndex(where: { $0.id == item.id }) {
-            recordDeleted(item, index: index, isFavorite: true)
+            recordDeleted(.text(item, index: index, isFavorite: true))
         }
         pinned = ClipboardHistoryLogic.removing(pinned, id: item.id)
         persist()
@@ -127,10 +133,11 @@ extension ClipboardController {
 
     // MARK: - Delete undo
 
-    private func recordDeleted(_ item: ClipboardItem, index: Int, isFavorite: Bool) {
-        lastDeleted = DeletedEntry(item: item, index: index, isFavorite: isFavorite)
+    func recordDeleted(_ entry: DeletedEntry) {
+        // 上一次删除尚未撤销：先结束它的撤销窗口（若是图片，会同时清理其 PNG 文件）。
+        clearUndo()
+        lastDeleted = entry
         undoAvailable = true
-        undoTask?.cancel()
         undoTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
@@ -138,7 +145,11 @@ extension ClipboardController {
         }
     }
 
-    private func clearUndo() {
+    /// 结束撤销窗口；`discardPendingFile` 为 true 时一并删除待撤销图片的 PNG 文件。
+    func clearUndo(discardPendingFile: Bool = true) {
+        if discardPendingFile, case .image(let item, _) = lastDeleted {
+            deleteImageFile(for: item)
+        }
         undoTask?.cancel()
         undoTask = nil
         lastDeleted = nil
@@ -148,28 +159,42 @@ extension ClipboardController {
     /// 撤销最近一次删除，按原位置放回所在列表。
     func undoLastDelete() {
         guard let entry = lastDeleted else { return }
-        if entry.isFavorite {
-            if !pinned.contains(where: { $0.id == entry.item.id }) {
-                var list = pinned
-                list.insert(entry.item, at: min(entry.index, list.count))
-                pinned = list
-            }
-        } else {
-            if !items.contains(where: { $0.id == entry.item.id }) {
+        switch entry {
+        case .text(let item, let index, let isFavorite):
+            if isFavorite {
+                if !pinned.contains(where: { $0.id == item.id }) {
+                    var list = pinned
+                    list.insert(item, at: min(index, list.count))
+                    pinned = list
+                }
+            } else if !items.contains(where: { $0.id == item.id }) {
                 var list = items
-                list.insert(entry.item, at: min(entry.index, list.count))
+                list.insert(item, at: min(index, list.count))
                 items = list
             }
+        case .image(let item, let index):
+            if !images.contains(where: { $0.id == item.id }) {
+                var list = images
+                list.insert(item, at: min(index, list.count))
+                let kept = ClipboardImageLogic.trimmed(list, limit: options.maxImageItems)
+                let keptIDs = Set(kept.map(\.id))
+                for dropped in list where !keptIDs.contains(dropped.id) {
+                    deleteImageFile(for: dropped)
+                }
+                images = kept
+            }
         }
-        clearUndo()
+        // 恢复图片时不删除其 PNG 文件。
+        clearUndo(discardPendingFile: false)
         persist()
         resizePanelIfNeeded()
     }
 
     // MARK: - Keyboard actions
 
-    /// ⌘F：收藏/取消收藏当前选中的条目。收藏标签页下取消收藏。
+    /// ⌘F：收藏/取消收藏当前选中的文本条目。收藏标签页下取消收藏；图片标签页不支持收藏。
     func toggleFavoriteForSelection() {
+        guard selectedTab != .images else { return }
         let visible = visibleItems
         guard visible.indices.contains(selectedIndex) else { return }
         let item = visible[selectedIndex]
@@ -182,16 +207,22 @@ extension ClipboardController {
 
     /// Delete / ⌘⌫：删除当前选中的条目（可撤销），按所在标签页处理。
     func deleteSelected() {
-        let visible = visibleItems
-        guard visible.indices.contains(selectedIndex) else { return }
-        let item = visible[selectedIndex]
-        if selectedTab == .favorites { removeFavorite(item) } else { remove(item) }
-        let count = visibleItems.count
+        if selectedTab == .images {
+            let visible = visibleImages
+            guard visible.indices.contains(selectedIndex) else { return }
+            removeImage(visible[selectedIndex])
+        } else {
+            let visible = visibleItems
+            guard visible.indices.contains(selectedIndex) else { return }
+            let item = visible[selectedIndex]
+            if selectedTab == .favorites { removeFavorite(item) } else { remove(item) }
+        }
+        let count = visibleCount
         selectedIndex = count == 0 ? 0 : min(selectedIndex, count - 1)
     }
 
     func moveSelection(_ delta: Int) {
-        let count = visibleItems.count
+        let count = visibleCount
         guard count > 0 else { selectedIndex = 0; return }
         selectedIndex = max(0, min(count - 1, selectedIndex + delta))
     }

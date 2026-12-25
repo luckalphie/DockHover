@@ -7,10 +7,11 @@ final class ClipboardPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// 面板标签页：最近复制 / 收藏，共用一个列表视图。
+/// 面板标签页：最近复制的文本 / 收藏的文本 / 剪贴板图片。文本两页共用一个列表视图，图片页独立渲染。
 enum ClipboardTab: Int, Sendable {
     case recent
     case favorites
+    case images
 }
 
 /// 剪贴板历史控制器：监听系统剪贴板、维护本地历史、提供状态栏图标。
@@ -22,6 +23,8 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
 
     @Published var items: [ClipboardItem] = []
     @Published var pinned: [ClipboardItem] = []
+    /// 剪贴板图片列表（最新在前），不支持收藏。
+    @Published var images: [ClipboardImageItem] = []
     @Published var query: String = "" {
         didSet {
             if oldValue != query {
@@ -62,11 +65,13 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     var keyMonitor: Any?
     var tooltipPanel: NSPanel?
     var tooltipTask: Task<Void, Never>?
+    /// 图片缩略图内存缓存，按条目 ID 索引。
+    let thumbnailCache = NSCache<NSString, NSImage>()
 
-    struct DeletedEntry {
-        let item: ClipboardItem
-        let index: Int
-        let isFavorite: Bool
+    /// 最近一次删除的条目（文本或图片），用于撤销。
+    enum DeletedEntry {
+        case text(ClipboardItem, index: Int, isFavorite: Bool)
+        case image(ClipboardImageItem, index: Int)
     }
     var lastDeleted: DeletedEntry?
     var undoTask: Task<Void, Never>?
@@ -79,17 +84,33 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         ClipboardHistoryLogic.filtered(items, query: query)
     }
 
-    /// 当前标签页共用的可见列表。
+    /// 文本标签页（最近 / 收藏）共用的可见列表。
     var visibleItems: [ClipboardItem] {
         selectedTab == .favorites ? pinnedItems : recentItems
     }
 
-    /// 面板高度随当前标签页可见条目数自适应；收藏列表里带备注的条目行更高。
+    /// 图片标签页的可见列表（按来源应用或尺寸过滤）。
+    var visibleImages: [ClipboardImageItem] {
+        ClipboardImageLogic.filtered(images, query: query)
+    }
+
+    /// 当前标签页的可见条目数，供方向键与删除键使用。
+    var visibleCount: Int {
+        selectedTab == .images ? visibleImages.count : visibleItems.count
+    }
+
+    /// 面板高度随当前标签页可见条目数自适应；收藏列表里带备注的条目行更高；上限由当前屏幕高度决定。
     var currentPanelHeight: CGFloat {
-        let rows = visibleItems
-        let hasNotes = selectedTab == .favorites
-        let height = ClipboardLayout.panelChromeHeight + rows.reduce(CGFloat.zero) { total, item in
-            total + ClipboardLayout.rowHeight(hasNote: hasNotes && item.note?.isEmpty == false)
+        let height: CGFloat
+        switch selectedTab {
+        case .images:
+            height = ClipboardLayout.panelChromeHeight + CGFloat(visibleImages.count) * ClipboardLayout.imageRowHeight
+        case .recent, .favorites:
+            let rows = visibleItems
+            let hasNotes = selectedTab == .favorites
+            height = ClipboardLayout.panelChromeHeight + rows.reduce(CGFloat.zero) { total, item in
+                total + ClipboardLayout.rowHeight(hasNote: hasNotes && item.note?.isEmpty == false)
+            }
         }
         return min(max(height, ClipboardLayout.minPanelHeight), maximumPanelHeight)
     }
@@ -120,6 +141,8 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         let stored = Self.loadPersisted()
         items = ClipboardHistoryLogic.trimmed(stored.items, limit: resolvedOptions.maxHistoryItems)
         pinned = Array(stored.pinned.prefix(resolvedOptions.maxFavoriteItems))
+        images = Self.existingImages(from: stored.images, limit: resolvedOptions.maxImageItems)
+        Self.removeOrphanImageFiles(keeping: images)
         observeOptions()
     }
 
@@ -158,6 +181,13 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
             .removeDuplicates()
             .sink { [weak self] limit in
                 Task { @MainActor in self?.applyFavoriteLimit(limit) }
+            }
+            .store(in: &optionSinks)
+        options.$maxImageItems
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] limit in
+                Task { @MainActor in self?.applyImageLimit(limit) }
             }
             .store(in: &optionSinks)
     }
@@ -242,18 +272,24 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         lastChangeCount = changeCount
         let types = (pasteboard.types ?? []).map(\.rawValue)
         guard !ClipboardPrivacy.shouldIgnore(types: types) else { return }
-        guard let text = pasteboard.string(forType: .string) else { return }
         let front = NSWorkspace.shared.frontmostApplication
         guard front?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         // 忽略指定应用：来自这些应用的复制不记录。
         if let bundleID = front?.bundleIdentifier, options.ignoredBundleIDs.contains(bundleID) { return }
-        // 记录时清除两端的空白字符（含换行）；超过单条最大长度的文本不记录。
-        guard let trimmed = ClipboardHistoryLogic.normalized(text, maxLength: options.maxItemLength) else { return }
-        items = ClipboardHistoryLogic.inserting(items, text: trimmed, sourceApp: front?.localizedName,
-                                                sourceBundleID: front?.bundleIdentifier,
-                                                limit: options.maxHistoryItems,
-                                                maxTextLength: options.maxItemLength)
-        persist()
-        resizePanelIfNeeded()
+        // 文本优先：带文本的内容（例如表格单元格）仍按文本记录；纯图片（截图、网页图片）记录到图片列表。
+        if let text = pasteboard.string(forType: .string) {
+            // 记录时清除两端的空白字符（含换行）；超过单条最大长度的文本不记录。
+            guard let trimmed = ClipboardHistoryLogic.normalized(text, maxLength: options.maxItemLength) else { return }
+            items = ClipboardHistoryLogic.inserting(items, text: trimmed, sourceApp: front?.localizedName,
+                                                    sourceBundleID: front?.bundleIdentifier,
+                                                    limit: options.maxHistoryItems,
+                                                    maxTextLength: options.maxItemLength)
+            persist()
+            resizePanelIfNeeded()
+            return
+        }
+        if let image = ClipboardImageLogic.pastedImage(from: pasteboard) {
+            recordImage(image, sourceApp: front?.localizedName, sourceBundleID: front?.bundleIdentifier)
+        }
     }
 }

@@ -19,6 +19,9 @@ struct ClipboardSettingsView: SettingsPane {
                         Text(DockHoverLanguage.text("Records copied text locally."))
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Divider().opacity(0.5)
+                        Text(DockHoverLanguage.text("Copied images are recorded in a separate Images tab and saved as PNG files on this Mac."))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Divider().opacity(0.5)
                         Text(DockHoverLanguage.text("Passwords and concealed pasteboard content are skipped."))
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Divider().opacity(0.5)
@@ -71,6 +74,20 @@ struct ClipboardSettingsView: SettingsPane {
                         }
                         Divider().opacity(0.5)
                         HStack {
+                            Text(DockHoverLanguage.text("Image items"))
+                                .font(.system(size: 12)).foregroundStyle(.secondary)
+                            Spacer()
+                            Picker("", selection: $options.maxImageItems) {
+                                ForEach(ClipboardOptions.imageLimitOptions, id: \.self) { value in
+                                    Text("\(value)").tag(value)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 110)
+                        }
+                        Divider().opacity(0.5)
+                        HStack {
                             Text(DockHoverLanguage.format("Saved items: %d", Int32(clipboard.items.count)))
                                 .font(.system(size: 12)).foregroundStyle(.secondary)
                             Spacer()
@@ -79,6 +96,17 @@ struct ClipboardSettingsView: SettingsPane {
                             }
                             .controlSize(.small)
                             .disabled(clipboard.items.isEmpty)
+                        }
+                        Divider().opacity(0.5)
+                        HStack {
+                            Text(DockHoverLanguage.format("Saved images: %d", Int32(clipboard.images.count)))
+                                .font(.system(size: 12)).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(DockHoverLanguage.text("Clear images")) {
+                                clipboard.clearImages()
+                            }
+                            .controlSize(.small)
+                            .disabled(clipboard.images.isEmpty)
                         }
                     }
                 }

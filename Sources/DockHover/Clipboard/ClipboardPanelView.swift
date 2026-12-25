@@ -7,14 +7,19 @@ struct ClipboardPanelView: View {
 
     private static let topAnchorID = "clipboard-list-top"
     private var isFavorites: Bool { controller.selectedTab == .favorites }
+    private var isImages: Bool { controller.selectedTab == .images }
     private var items: [ClipboardItem] { controller.visibleItems }
+    private var imageItems: [ClipboardImageItem] { controller.visibleImages }
+    private var visibleCount: Int { isImages ? imageItems.count : items.count }
 
     var body: some View {
         VStack(spacing: 0) {
             searchBar
             tabBar
             Divider().opacity(0.6)
-            if items.isEmpty {
+            if isImages {
+                if imageItems.isEmpty { emptyState } else { imageList }
+            } else if items.isEmpty {
                 emptyState
             } else {
                 itemList
@@ -37,7 +42,8 @@ struct ClipboardPanelView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            TextField(DockHoverLanguage.text("Search Clipboard History"), text: $controller.query)
+            TextField(DockHoverLanguage.text(isImages ? "Search clipboard images" : "Search Clipboard History"),
+                      text: $controller.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .focused($searchFocused)
@@ -57,11 +63,12 @@ struct ClipboardPanelView: View {
         .padding(.vertical, 6)
     }
 
-    /// 最近 / 收藏分段控件：共用一个列表，切换时重置选择。
+    /// 最近 / 收藏 / 图片分段控件：切换时重置选择。
     private var tabBar: some View {
         HStack(spacing: 0) {
             tabButton(.recent, title: DockHoverLanguage.text("Recent"))
             tabButton(.favorites, title: DockHoverLanguage.text("Favorites"))
+            tabButton(.images, title: DockHoverLanguage.text("Images"))
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 6)
@@ -77,6 +84,10 @@ struct ClipboardPanelView: View {
                     .font(.system(size: 11, weight: active ? .semibold : .regular))
                 if tab == .favorites {
                     Text("\(controller.pinned.count)")
+                        .font(.system(size: 9).monospacedDigit())
+                        .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                } else if tab == .images {
+                    Text("\(controller.images.count)")
                         .font(.system(size: 9).monospacedDigit())
                         .foregroundStyle(active ? Color.accentColor : Color.secondary)
                 }
@@ -147,9 +158,44 @@ struct ClipboardPanelView: View {
         }
     }
 
+    private var imageList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    Color.clear
+                        .frame(height: 0)
+                        .id(Self.topAnchorID)
+                    ForEach(Array(imageItems.enumerated()), id: \.element.id) { index, item in
+                        ClipboardImageRow(item: item,
+                                          index: index + 1,
+                                          selected: index == controller.selectedIndex,
+                                          thumbnail: controller.thumbnail(for: item),
+                                          onCopy: { controller.copyImage(item) },
+                                          onDelete: { controller.removeImage(item) })
+                            .id(item.id)
+                    }
+                }
+                .padding(6)
+            }
+            .onChange(of: controller.scrollResetToken) { _, _ in
+                proxy.scrollTo(Self.topAnchorID, anchor: .top)
+            }
+            .onChange(of: controller.selectedIndex) { _, newValue in
+                guard imageItems.indices.contains(newValue) else { return }
+                if newValue == 0 {
+                    proxy.scrollTo(Self.topAnchorID, anchor: .top)
+                } else {
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        proxy.scrollTo(imageItems[newValue].id, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: isFavorites ? "star" : "list.clipboard")
+            Image(systemName: emptyIcon)
                 .font(.system(size: 24))
                 .foregroundStyle(.tertiary)
             Text(DockHoverLanguage.text(emptyText))
@@ -159,14 +205,21 @@ struct ClipboardPanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var emptyIcon: String {
+        if isFavorites { return "star" }
+        if isImages { return "photo.on.rectangle" }
+        return "list.clipboard"
+    }
+
     private var emptyText: String {
         if isFavorites { return "No favorites" }
+        if isImages { return controller.query.isEmpty ? "No clipboard images" : "No matching items" }
         return controller.query.isEmpty ? "No clipboard items" : "No matching items"
     }
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Text(DockHoverLanguage.format("%d items", Int32(items.count)))
+            Text(DockHoverLanguage.format(isImages ? "%d images" : "%d items", Int32(visibleCount)))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
             Spacer()
@@ -178,13 +231,23 @@ struct ClipboardPanelView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(Color.accentColor)
             }
-            Button(DockHoverLanguage.text("Clear history")) {
-                controller.clearHistory()
+            if isImages {
+                Button(DockHoverLanguage.text("Clear images")) {
+                    controller.clearImages()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10))
+                .foregroundStyle(controller.images.isEmpty ? Color.secondary.opacity(0.5) : Color.secondary)
+                .disabled(controller.images.isEmpty)
+            } else {
+                Button(DockHoverLanguage.text("Clear history")) {
+                    controller.clearHistory()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10))
+                .foregroundStyle(isFavorites || controller.items.isEmpty ? Color.secondary.opacity(0.5) : Color.secondary)
+                .disabled(isFavorites || controller.items.isEmpty)
             }
-            .buttonStyle(.plain)
-            .font(.system(size: 10))
-            .foregroundStyle(isFavorites || controller.items.isEmpty ? Color.secondary.opacity(0.5) : Color.secondary)
-            .disabled(isFavorites || controller.items.isEmpty)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
