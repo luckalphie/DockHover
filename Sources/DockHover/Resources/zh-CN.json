@@ -274,5 +274,7 @@
   "More": "更多",
   "Open in Preview": "用「预览」打开",
   "Save to Downloads": "保存到下载",
-  "Save As…": "另存为…"
+  "Save As…": "另存为…",
+  "Quit DockHover?": "退出 DockHover？",
+  "This will close DockHover and all pinned image windows.": "退出后将关闭 DockHover 及所有已固定的图片窗口。"
 }

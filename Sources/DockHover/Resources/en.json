@@ -274,5 +274,7 @@
   "More": "More",
   "Open in Preview": "Open in Preview",
   "Save to Downloads": "Save to Downloads",
-  "Save As…": "Save As…"
+  "Save As…": "Save As…",
+  "Quit DockHover?": "Quit DockHover?",
+  "This will close DockHover and all pinned image windows.": "This will close DockHover and all pinned image windows."
 }

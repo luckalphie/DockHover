@@ -79,6 +79,9 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     /// 固定图片模块状态：已固定到桌面的图片窗口，按窗口 ID 索引（见 `PinnedImage/`）。
     /// 同一张图片可从预览窗多次创建多个独立窗口。
     var pinnedImageWindows: [UUID: PinnedImageWindow] = [:]
+    /// 固定窗从前到后/创建先后的顺序记录（末尾为最新置顶的窗口），重叠时决定悬停 ⌘W 关闭哪一扇。
+    var pinnedImageOrder: [UUID] = []
+    var pinnedCloseKeyMonitor: PinnedImageCloseKeyMonitor?
     /// 图片文件与缩略图存储（目录可注入，便于测试）。
     let imageStore: ClipboardImageStore
     /// 剪贴板持久化目录（默认 Application Support/DockHover，测试可注入临时目录）。

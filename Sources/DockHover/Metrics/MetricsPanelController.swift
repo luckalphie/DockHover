@@ -90,9 +90,14 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
     }
 
     func show() {
-        selectedTab = .memory
-        refreshMemory()
-        lastMemoryRefresh = ProcessInfo.processInfo.systemUptime
+        // 保留用户上次选择的标签页（内存 / 网速），重开面板时只刷新当前页数据，不重置回「内存」。
+        switch selectedTab {
+        case .memory:
+            refreshMemory()
+            lastMemoryRefresh = ProcessInfo.processInfo.systemUptime
+        case .network:
+            beginNetworkSampling()
+        }
         let panel = ensurePanel()
         positionPanel(panel)
         NSApp.activate(ignoringOtherApps: true)

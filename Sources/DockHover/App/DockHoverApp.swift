@@ -358,5 +358,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switcher?.stop()
         controller?.stop()
     }
-    @objc private func quitApplication() { NSApp.terminate(nil) }
+    @objc private func quitApplication() {
+        // 避免确认框未关闭时重复按 ⌘Q 叠出多个模态弹窗。
+        guard !isConfirmingQuit else { return }
+        // 先收起 DockHover 自己的悬浮预览层，并抬高弹窗层级到 statusBar 之上，确保弹窗不被浮层遮挡。
+        controller?.dismiss(suppress: true)
+        clipboard?.cancelImagePreview()
+        let alert = Self.makeQuitConfirmationAlert()
+        alert.window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        isConfirmingQuit = true
+        // 菜单栏应用（LSUIElement）需先激活自己，否则确认框可能落在其他 App 窗口后面无法点击。
+        NSApp.activate()
+        let response = alert.runModal()
+        isConfirmingQuit = false
+        guard response == .alertFirstButtonReturn else { return }
+        NSApp.terminate(nil)
+    }
+
+    private var isConfirmingQuit = false
+
+    /// ⌘Q / 菜单「退出 DockHover」共用的确认框（纯构建，便于单测；仅拦截用户主动退出，不影响 Sparkle 升级或系统关机）。
+    static func makeQuitConfirmationAlert() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = DockHoverLanguage.text("Quit DockHover?")
+        alert.informativeText = DockHoverLanguage.text("This will close DockHover and all pinned image windows.")
+        alert.addButton(withTitle: DockHoverLanguage.text("Quit"))
+        alert.addButton(withTitle: DockHoverLanguage.text("Cancel"))
+        // 明确指定回车确认退出、Esc 取消（macOS 按钮位置不影响行为）。
+        alert.buttons[0].keyEquivalent = "\r"
+        alert.buttons[1].keyEquivalent = "\u{1b}"
+        return alert
+    }
 }

@@ -37,7 +37,9 @@ extension ClipboardController {
             self?.performPinnedImageMenuAction(action, for: snapshot)
         })
         pinnedImageWindows[window.id] = window
+        pinnedImageOrder.append(window.id)
         window.show()
+        ensurePinnedCloseKeyMonitor()
         cancelImagePreview()
     }
 
@@ -45,6 +47,8 @@ extension ClipboardController {
     func closeAllPinnedImages() {
         let windows = Array(pinnedImageWindows.values)
         pinnedImageWindows.removeAll()
+        pinnedImageOrder.removeAll()
+        pinnedCloseKeyMonitor?.uninstall()
         for window in windows {
             window.onClose = nil
             window.close()
@@ -52,11 +56,42 @@ extension ClipboardController {
         }
     }
 
+    /// 鼠标悬停在某个固定窗上按 ⌘W：关闭鼠标点命中的那一扇固定窗（多扇重叠时关最上面/最新的一扇）。
+    /// 返回是否确实关闭了一扇窗口，供快捷键监听决定是否吞掉这次 ⌘W。
+    @discardableResult
+    func closePinnedImageWindow(atScreenPoint point: CGPoint) -> Bool {
+        for id in pinnedImageOrder.reversed() {
+            guard let window = pinnedImageWindows[id], window.panel.isVisible else { continue }
+            if window.panel.frame.contains(point) {
+                removePinnedImageWindow(id: id)
+                return true
+            }
+        }
+        return false
+    }
+
     private func removePinnedImageWindow(id: UUID) {
         guard let window = pinnedImageWindows.removeValue(forKey: id) else { return }
+        pinnedImageOrder.removeAll { $0 == id }
+        if pinnedImageWindows.isEmpty { pinnedCloseKeyMonitor?.uninstall() }
         window.onClose = nil
         window.close()
         window.discardSnapshot()
+    }
+
+    private func ensurePinnedCloseKeyMonitor() {
+        // 测试进程不创建真实事件 tap，避免测试窗口恰好落在用户鼠标下时拦截真实键盘 ⌘W。
+        guard !ClipboardController.isRunningTests else { return }
+        if let monitor = pinnedCloseKeyMonitor {
+            if !monitor.isInstalled { monitor.install() }
+            return
+        }
+        let monitor = PinnedImageCloseKeyMonitor()
+        monitor.onShouldCloseAt = { [weak self] point in
+            self?.closePinnedImageWindow(atScreenPoint: point) ?? false
+        }
+        monitor.install()
+        pinnedCloseKeyMonitor = monitor
     }
 
     /// 固定窗口「更多」菜单：基于窗口自己的 PNG 副本执行，不依赖图片列表。
