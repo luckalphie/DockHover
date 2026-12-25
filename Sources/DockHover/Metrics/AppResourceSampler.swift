@@ -136,9 +136,13 @@ final class AppResourceSampler {
     func sampleMemory(limit: Int = AppRankingLimits.maxApps) -> [AppMemoryUsage] {
         let running = Self.runningBundlePaths()
         var totals: [AppResourcePath.ProcessGroupKey: UInt64] = [:]
+        // 一次采样复用同一对内核查询缓冲区，避免对每个 pid 重复分配 4KB 路径缓冲和 rusage 结构。
+        var info = rusage_info_v4()
+        var pathBuffer = [CChar](repeating: 0, count: 4096)
         for pid in Self.allProcessIDs() {
-            guard let footprint = Self.physicalFootprint(pid: pid), footprint > 0 else { continue }
-            guard let group = Self.processGroup(for: pid, runningBundlePaths: running) else { continue }
+            guard Self.physicalFootprint(pid: pid, info: &info), info.ri_phys_footprint > 0 else { continue }
+            let footprint = info.ri_phys_footprint
+            guard let group = Self.processGroup(for: pid, runningBundlePaths: running, pathBuffer: &pathBuffer) else { continue }
             totals[group, default: 0] += footprint
         }
         // 先排序截断，再为前 limit 个 App 建图标 / 名称，避免为全部进程组创建 NSImage。
@@ -216,8 +220,14 @@ final class AppResourceSampler {
 
     private static func processGroup(for pid: pid_t,
                                      runningBundlePaths: Set<String>) -> AppResourcePath.ProcessGroupKey? {
+        var pathBuffer = [CChar](repeating: 0, count: 4096)
+        return processGroup(for: pid, runningBundlePaths: runningBundlePaths, pathBuffer: &pathBuffer)
+    }
+
+    private static func processGroup(for pid: pid_t, runningBundlePaths: Set<String>,
+                                     pathBuffer: inout [CChar]) -> AppResourcePath.ProcessGroupKey? {
         let responsible = responsiblePID(for: pid)
-        guard let path = executablePath(pid: responsible) else { return nil }
+        guard let path = executablePath(pid: responsible, buffer: &pathBuffer) else { return nil }
         return AppResourcePath.processGroup(forExecutablePath: path) { runningBundlePaths.contains($0) }
     }
 
@@ -236,21 +246,20 @@ final class AppResourceSampler {
         return Array(pids.prefix(Int(count))).filter { $0 > 0 }
     }
 
-    private static func physicalFootprint(pid: pid_t) -> UInt64? {
-        var info = rusage_info_v4()
+    private static func physicalFootprint(pid: pid_t, info: inout rusage_info_v4) -> Bool {
         let result = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
                 proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
             }
         }
-        guard result == 0 else { return nil }
-        return info.ri_phys_footprint
+        return result == 0
     }
 
-    private static func executablePath(pid: pid_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: 4096)
-        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
-        guard length > 0 else { return nil }
+    private static func executablePath(pid: pid_t, buffer: inout [CChar]) -> String? {
+        let length = Int(proc_pidpath(pid, &buffer, UInt32(buffer.count)))
+        guard length > 0, length < buffer.count else { return nil }
+        // 缓冲区复用时清掉上一轮残留，保证以 NUL 结尾。
+        buffer[length] = 0
         return String(cString: buffer)
     }
 }

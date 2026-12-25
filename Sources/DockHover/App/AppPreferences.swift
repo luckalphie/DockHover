@@ -120,13 +120,19 @@ final class PermissionStore: ObservableObject {
     @Published private(set) var accessibility = false
     @Published private(set) var screenCapture = false
     private var timer: Timer?
+    private var observing = false
 
     init() { refresh() }
 
     func startObserving() {
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        }
+        observing = true
+        refresh()
+    }
+
+    func stopObserving() {
+        observing = false
+        timer?.invalidate()
+        timer = nil
     }
 
     func refresh() {
@@ -134,6 +140,16 @@ final class PermissionStore: ObservableObject {
         let capture = CGPreflightScreenCaptureAccess()
         if accessibility != trusted { accessibility = trusted }
         if screenCapture != capture { screenCapture = capture }
+        // 两项权限都已授予后不会再自行变化；停掉常驻轮询，等菜单/设置页主动刷新时再按需恢复。
+        guard observing else { return }
+        if accessibility && screenCapture {
+            timer?.invalidate()
+            timer = nil
+        } else if timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refresh() }
+            }
+        }
     }
 
     func requestAccessibility() {

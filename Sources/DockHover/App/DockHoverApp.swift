@@ -347,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        permissions.stopObserving()
         if let launcherSettingsObserver { DistributedNotificationCenter.default().removeObserver(launcherSettingsObserver) }
         // 无论功能开关状态如何都清理可能残留的辅助进程，避免 DockHover 退出后孤立运行。
         launcher?.terminate()

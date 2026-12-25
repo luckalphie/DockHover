@@ -67,7 +67,6 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
     private let resourceSampler = AppResourceSampler()
     private let traffic: NetworkTrafficTracker
     private var panel: MetricsPanel?
-    private var timer: Timer?
     private var lastMemoryRefresh: TimeInterval = 0
     /// 最近一次隐藏时刻：点击面板时先触发 resign-key 隐藏，避免紧接着又被 toggle 重新打开。
     private var lastHiddenAt = Date.distantPast
@@ -95,7 +94,6 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         refreshMemory()
         lastMemoryRefresh = ProcessInfo.processInfo.systemUptime
         let panel = ensurePanel()
-        startTimer()
         positionPanel(panel)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -103,8 +101,6 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
 
     func hide() {
         lastHiddenAt = Date()
-        timer?.invalidate()
-        timer = nil
         lastMemoryRefresh = 0
         panel?.orderOut(nil)
     }
@@ -181,16 +177,8 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
     }
 
-    private func startTimer() {
-        guard timer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-    }
-
-    private func tick() {
+    /// 由 SystemMetricsController 的单一 1 秒定时器驱动，避免与状态栏采样各起一个 Timer。
+    func handleTimerTick() {
         guard panel?.isVisible == true else { return }
         if selectedTab == .memory {
             let now = ProcessInfo.processInfo.systemUptime

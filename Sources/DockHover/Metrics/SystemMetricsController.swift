@@ -129,6 +129,7 @@ final class SystemMetricsController: NSObject {
 
     private func tick() {
         guard isEnabled else { return }
+        metricsPanel?.handleTimerTick()
         // 面板关闭时每 30 秒采一次后台流量；面板网速页打开时每秒采样会自然替代它。
         _ = traffic.pollIfDue()
         guard displayOptions.hasAnyMetric else { return }
