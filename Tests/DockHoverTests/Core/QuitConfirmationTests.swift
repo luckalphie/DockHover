@@ -23,6 +23,7 @@ struct QuitConfirmationTests {
             #expect(alert.buttons[0].keyEquivalent == "\r")
             #expect(alert.buttons[1].title == DockHoverLanguage.text("Cancel"))
             #expect(alert.buttons[1].keyEquivalent == "\u{1b}")
+            #expect(alert.window.initialFirstResponder === alert.buttons[0])
         }
 
         DockHoverLanguage.preference = "zh-CN"

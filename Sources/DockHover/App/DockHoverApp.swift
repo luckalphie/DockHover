@@ -369,6 +369,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         isConfirmingQuit = true
         // 菜单栏应用（LSUIElement）需先激活自己，否则确认框可能落在其他 App 窗口后面无法点击。
         NSApp.activate()
+        alert.window.initialFirstResponder = alert.buttons[0]
+        alert.window.makeFirstResponder(alert.buttons[0])
         let response = alert.runModal()
         isConfirmingQuit = false
         guard response == .alertFirstButtonReturn else { return }
@@ -385,9 +387,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.informativeText = DockHoverLanguage.text("This will close DockHover and all pinned image windows.")
         alert.addButton(withTitle: DockHoverLanguage.text("Quit"))
         alert.addButton(withTitle: DockHoverLanguage.text("Cancel"))
-        // 明确指定回车确认退出、Esc 取消（macOS 按钮位置不影响行为）。
+        // 明确指定回车确认退出、Esc 取消，并把初始键盘焦点放在「退出」按钮上（回车或空格均可直接退出）。
         alert.buttons[0].keyEquivalent = "\r"
         alert.buttons[1].keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = alert.buttons[0]
+        alert.window.layoutIfNeeded()
+        alert.window.makeFirstResponder(alert.buttons[0])
         return alert
     }
 }
