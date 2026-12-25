@@ -29,6 +29,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         didSet {
             if oldValue != query {
                 selectedIndex = 0
+                cancelImagePreview()
                 resizePanelIfNeeded()
             }
         }
@@ -41,6 +42,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
             selectedIndex = 0
             scrollResetToken += 1
             cancelEditingNote()
+            cancelImagePreview()
             resizePanelIfNeeded()
         }
     }
@@ -65,6 +67,10 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     var keyMonitor: Any?
     var tooltipPanel: NSPanel?
     var tooltipTask: Task<Void, Never>?
+    var previewPanel: NSPanel?
+    var previewTask: Task<Void, Never>?
+    /// 当前正在预览的图片条目 ID；nil 表示未显示预览。
+    var previewedImageID: UUID?
     /// 图片文件与缩略图存储（目录可注入，便于测试）。
     let imageStore: ClipboardImageStore
     /// 写回剪贴板的图片条目（持有其 TIFF 数据提供方，直到下一次复制）。

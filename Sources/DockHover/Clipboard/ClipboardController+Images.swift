@@ -12,6 +12,9 @@ extension ClipboardController {
         let staleIDs = Set(ClipboardImageHistoryLogic.removedIDs(from: images, to: newImages, deferring: deferredID))
         let staleItems = images.filter { staleIDs.contains($0.id) }
         guard newImages != images || !staleItems.isEmpty else { return }
+        if let previewed = previewedImageID, !newImages.contains(where: { $0.id == previewed }) {
+            cancelImagePreview()
+        }
         images = newImages
         for item in staleItems {
             imageStore.delete(item)

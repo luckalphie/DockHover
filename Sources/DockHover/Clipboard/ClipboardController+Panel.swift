@@ -56,6 +56,7 @@ extension ClipboardController {
         cancelEditingNote()
         removeKeyMonitor()
         cancelTooltip()
+        cancelImagePreview()
         panel?.orderOut(nil)
     }
 
@@ -151,6 +152,7 @@ extension ClipboardController {
                 return false
             }
         }
+        cancelImagePreview()
         let command = modifiers.contains(.command)
         if command && keyCode == 3 { // ⌘F 收藏/取消收藏
             toggleFavoriteForSelection()

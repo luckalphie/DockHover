@@ -9,6 +9,8 @@ struct ClipboardImageRow: View {
     let thumbnail: NSImage?
     let onCopy: () -> Void
     let onDelete: () -> Void
+    /// 悬停状态变化：进入时安排大图预览，离开时收起。
+    let onHoverChange: (Bool) -> Void
     @State private var hovering = false
 
     private var subtitle: String {
@@ -60,7 +62,10 @@ struct ClipboardImageRow: View {
             .strokeBorder(cardBorder, lineWidth: selected ? 1.5 : 1))
         .contentShape(Rectangle())
         .onTapGesture(perform: onCopy)
-        .onHover { hovering in self.hovering = hovering }
+        .onHover { hovering in
+            self.hovering = hovering
+            onHoverChange(hovering)
+        }
         .animation(.easeOut(duration: 0.08), value: hovering)
         .contextMenu {
             Button(role: .destructive, action: onDelete) {

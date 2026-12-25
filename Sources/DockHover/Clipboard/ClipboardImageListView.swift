@@ -15,7 +15,14 @@ struct ClipboardImageListView: View {
                               selected: index == controller.selectedIndex,
                               thumbnail: controller.thumbnail(for: item),
                               onCopy: { controller.copyImage(item) },
-                              onDelete: { controller.removeImage(item) })
+                              onDelete: { controller.removeImage(item) },
+                              onHoverChange: { inside in
+                                  if inside {
+                                      controller.scheduleImagePreview(item)
+                                  } else {
+                                      controller.cancelImagePreview()
+                                  }
+                              })
         }
     }
 }

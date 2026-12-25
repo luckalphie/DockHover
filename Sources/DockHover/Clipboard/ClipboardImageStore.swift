@@ -8,9 +8,12 @@ final class ClipboardImageStore {
     private let fileManager: FileManager
     private let thumbnailMaxPixelSize: CGFloat
     private let thumbnailCache = NSCache<NSString, NSImage>()
+    private let previewCache = NSCache<NSString, NSImage>()
 
     /// 缩略图默认最大像素边长（2x 屏下约 72pt 宽的行内缩略图足够清晰）。
     static let defaultThumbnailMaxPixelSize: CGFloat = 240
+    /// 悬停大图预览的最大像素边长（足够覆盖 2x 屏上的大尺寸展示，又不至于解码整张原图）。
+    static let defaultPreviewMaxPixelSize: CGFloat = 1600
 
     init(directory: URL?, fileManager: FileManager = .default,
          thumbnailMaxPixelSize: CGFloat = ClipboardImageStore.defaultThumbnailMaxPixelSize) {
@@ -20,6 +23,8 @@ final class ClipboardImageStore {
         // 限制内存缓存上限，避免图片上限调大后缓存无限增长。
         thumbnailCache.countLimit = 64
         thumbnailCache.totalCostLimit = 32 * 1024 * 1024
+        previewCache.countLimit = 6
+        previewCache.totalCostLimit = 48 * 1024 * 1024
     }
 
     convenience init() {
@@ -51,9 +56,10 @@ final class ClipboardImageStore {
         }
     }
 
-    /// 删除条目的 PNG 文件并清掉对应缩略图缓存。
+    /// 删除条目的 PNG 文件并清掉对应缩略图与预览缓存。
     func delete(_ item: ClipboardImageItem) {
         thumbnailCache.removeObject(forKey: item.id.uuidString as NSString)
+        previewCache.removeObject(forKey: item.id.uuidString as NSString)
         guard let url = fileURL(for: item) else { return }
         try? fileManager.removeItem(at: url)
     }
@@ -81,21 +87,41 @@ final class ClipboardImageStore {
     func thumbnail(for item: ClipboardImageItem) -> NSImage? {
         let key = item.id.uuidString as NSString
         if let cached = thumbnailCache.object(forKey: key) { return cached }
+        guard let image = downsample(item, maxPixelSize: thumbnailMaxPixelSize) else { return nil }
+        thumbnailCache.setObject(image, forKey: key, cost: Self.bitmapCost(of: image))
+        return image
+    }
+
+    /// 悬停预览用的大图：比缩略图清晰、比原图省内存，单独缓存。
+    func previewImage(for item: ClipboardImageItem) -> NSImage? {
+        let key = item.id.uuidString as NSString
+        if let cached = previewCache.object(forKey: key) { return cached }
+        guard let image = downsample(item, maxPixelSize: Self.defaultPreviewMaxPixelSize) else { return nil }
+        previewCache.setObject(image, forKey: key, cost: Self.bitmapCost(of: image))
+        return image
+    }
+
+    /// 清空缩略图与预览缓存（测试用）。
+    func clearThumbnailCache() {
+        thumbnailCache.removeAllObjects()
+        previewCache.removeAllObjects()
+    }
+
+    /// 用 ImageIO 从 PNG 文件生成长边不超过 `maxPixelSize` 的位图（原图更小时保持原尺寸）。
+    private func downsample(_ item: ClipboardImageItem, maxPixelSize: CGFloat) -> NSImage? {
         guard let url = fileURL(for: item),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxPixelSize,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ]
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-        thumbnailCache.setObject(image, forKey: key, cost: cgImage.bytesPerRow * cgImage.height)
-        return image
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
     }
 
-    /// 清空缩略图缓存（测试用）。
-    func clearThumbnailCache() {
-        thumbnailCache.removeAllObjects()
+    private static func bitmapCost(of image: NSImage) -> Int {
+        guard let rep = image.representations.first else { return 0 }
+        return rep.pixelsWide * rep.pixelsHigh * 4
     }
 }

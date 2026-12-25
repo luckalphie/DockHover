@@ -103,4 +103,31 @@ struct ClipboardImageStoreTests {
         store.delete(item)
         #expect(store.thumbnail(for: item) == nil)
     }
+
+    @Test("悬停预览图：长边不超过上限、小图不放大，单独缓存并在删除后失效")
+    func previewImageDownsamplesAndCaches() throws {
+        let (store, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let large = makeItem(n: 1)
+        #expect(store.write(makePNG(width: 3200, height: 1600), for: large))
+        let preview = try #require(store.previewImage(for: large))
+        let cgImage = try #require(preview.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        #expect(max(cgImage.width, cgImage.height) <= Int(ClipboardImageStore.defaultPreviewMaxPixelSize))
+        #expect(cgImage.width == 1600)
+        #expect(cgImage.height == 800)
+        // 预览图与缩略图分别缓存，不互相复用。
+        #expect(store.previewImage(for: large) === preview)
+        let thumb = try #require(store.thumbnail(for: large))
+        #expect(thumb !== preview)
+
+        let small = makeItem(n: 2)
+        #expect(store.write(makePNG(width: 200, height: 100), for: small))
+        let smallPreview = try #require(store.previewImage(for: small))
+        let smallCG = try #require(smallPreview.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        #expect(smallCG.width == 200)
+        #expect(smallCG.height == 100)
+
+        store.delete(large)
+        #expect(store.previewImage(for: large) == nil)
+    }
 }
