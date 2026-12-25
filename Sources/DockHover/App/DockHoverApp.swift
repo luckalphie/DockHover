@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func configureMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "dock.rectangle", accessibilityDescription: "DockHover")
+            button.image = NSImage(systemSymbolName: DockHoverSymbol.menuBar, accessibilityDescription: "DockHover")
             button.image?.isTemplate = true
             button.toolTip = DockHoverLanguage.text("DockHover · hover to preview, click to switch")
         }
