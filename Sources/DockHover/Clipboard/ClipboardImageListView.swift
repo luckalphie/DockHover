@@ -20,7 +20,7 @@ struct ClipboardImageListView: View {
                                   if inside {
                                       controller.scheduleImagePreview(item)
                                   } else {
-                                      controller.cancelImagePreview()
+                                      controller.imageRowHoverEnded(item)
                                   }
                               })
         }

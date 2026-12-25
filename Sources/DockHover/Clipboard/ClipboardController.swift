@@ -67,12 +67,22 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     var keyMonitor: Any?
     var tooltipPanel: NSPanel?
     var tooltipTask: Task<Void, Never>?
+    /// 悬停预览模块状态：预览窗、待显示/待收起任务、当前预览的条目 ID（见 `ImagePreview/`）。
     var previewPanel: NSPanel?
     var previewTask: Task<Void, Never>?
     /// 当前正在预览的图片条目 ID；nil 表示未显示预览。
     var previewedImageID: UUID?
+    /// 预览窗图钉按钮的回调，由固定图片模块（`PinnedImage/`）注入，两个模块互不直接依赖。
+    var onPinImage: ((ClipboardImageItem) -> Void)?
+    /// 预览窗 / 固定窗口「更多」菜单的弹出协调器（菜单打开期间保持同一实例）。
+    let imageMenuPresenter = ClipboardImageMenuPresenter()
+    /// 固定图片模块状态：已固定到桌面的图片窗口，按窗口 ID 索引（见 `PinnedImage/`）。
+    /// 同一张图片可从预览窗多次创建多个独立窗口。
+    var pinnedImageWindows: [UUID: PinnedImageWindow] = [:]
     /// 图片文件与缩略图存储（目录可注入，便于测试）。
     let imageStore: ClipboardImageStore
+    /// 剪贴板持久化目录（默认 Application Support/DockHover，测试可注入临时目录）。
+    let supportDirectory: URL?
     /// 写回剪贴板的图片条目（持有其 TIFF 数据提供方，直到下一次复制）。
     var imagePasteboardProvider: AnyObject?
 
@@ -141,19 +151,51 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         ClipboardHistoryLogic.isPinned(pinned, text: item.text)
     }
 
-    init(preferences: AppPreferences, options: ClipboardOptions? = nil, imageStore: ClipboardImageStore? = nil) {
+    init(preferences: AppPreferences, options: ClipboardOptions? = nil, imageStore: ClipboardImageStore? = nil,
+         supportDirectory: URL? = nil) {
         self.preferences = preferences
         let resolvedOptions = options ?? ClipboardOptions()
         self.options = resolvedOptions
         let resolvedStore = imageStore ?? ClipboardImageStore()
         self.imageStore = resolvedStore
+        let resolvedDirectory = supportDirectory ?? Self.defaultSupportDirectoryForCurrentProcess()
+        self.supportDirectory = resolvedDirectory
         super.init()
-        let stored = Self.loadPersisted()
+        let stored = Self.loadPersisted(from: resolvedDirectory)
         items = ClipboardHistoryLogic.trimmed(stored.items, limit: resolvedOptions.maxHistoryItems)
         pinned = Array(stored.pinned.prefix(resolvedOptions.maxFavoriteItems))
-        images = resolvedStore.existingItems(from: stored.images, limit: resolvedOptions.maxImageItems)
-        resolvedStore.removeOrphans(keeping: images)
+        // 图片列表按持久化的元数据原样恢复（按上限截断），不因 PNG 文件暂时缺失而丢弃条目：
+        // 文件缺失时条目仍保留（行内显示占位图），避免重启时被静默清空且随后被 persist 覆盖写回。
+        images = ClipboardImageHistoryLogic.trimmed(stored.images, limit: resolvedOptions.maxImageItems)
+        if stored.images.isEmpty {
+            // 自愈：持久化元数据为空但图片目录里还留着 PNG（例如上次异常退出时元数据被写空/写坏）。
+            // 必须在残留清理之前尝试，否则这些 PNG 会被当成无主文件删掉。
+            // 按文件名里的条目 ID 与文件创建时间重建元数据，尺寸与字节数从 PNG 读取；无法读取的文件跳过。
+            let recovered = resolvedStore.recoverOrphanItems()
+            if !recovered.isEmpty {
+                images = ClipboardImageHistoryLogic.trimmed(recovered, limit: resolvedOptions.maxImageItems)
+                persist()
+                resolvedStore.removeOrphans(keeping: images)
+            } else {
+                resolvedStore.removeOrphans(keeping: stored.images)
+            }
+        } else {
+            // 启动清理：只删除不再被任何已记录条目引用的残留 PNG（包括超出上限的旧条目文件）。
+            // 这里用完整持久化列表而不是截断后的 `images`，避免把超限条目的 PNG 误删成无主文件。
+            resolvedStore.removeOrphans(keeping: stored.images)
+            if images != stored.images {
+                // 截断（例如用户调小了图片上限）是启动期间唯一允许改动持久化列表的时机：
+                // 立刻写回，避免后续任何一次 persist（复制文本、删除条目等）把截断结果以外的东西覆盖回去。
+                persist()
+                // 被截断条目的 PNG 此时已不再被持久化列表引用，按残留文件一并清理（先写回再删，避免中途崩溃留下悬空引用）。
+                resolvedStore.removeOrphans(keeping: images)
+            }
+        }
         observeOptions()
+        // 模块装配：悬停预览模块的图钉按钮回调到固定图片模块，两个模块互不直接依赖。
+        onPinImage = { [weak self] item in self?.pinImage(item) }
+        // 固定窗口不跨会话恢复：启动时清理上次崩溃/被强杀留下的窗口副本。
+        PinnedImageSnapshot.removeStaleCopies(for: resolvedStore)
     }
 
     func start() {
@@ -165,6 +207,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func stop() {
+        closeAllPinnedImages()
         setEnabled(false)
         preferenceSink?.cancel()
         preferenceSink = nil
@@ -228,6 +271,7 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
             refreshStatusItem()
         } else {
             hidePanel()
+            closeAllPinnedImages()
             stopMonitoring()
             removeStatusItem()
         }

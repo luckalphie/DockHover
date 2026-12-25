@@ -32,12 +32,30 @@ extension ClipboardController {
         return base.appendingPathComponent("DockHover", isDirectory: true)
     }
 
-    static var storeURL: URL? {
-        supportDirectoryURL?.appendingPathComponent("clipboard.json")
+    /// 未显式注入 `supportDirectory` 时使用的默认目录。
+    /// 若当前是测试进程，回退到进程隔离的临时目录：防止单元测试漏传 `supportDirectory` 时
+    /// 覆盖用户真实的 `clipboard.json`（曾导致真实图片元数据被测试数据替换、重启丢列表）。
+    static func defaultSupportDirectoryForCurrentProcess(fileManager: FileManager = .default) -> URL? {
+        guard isRunningTests else { return supportDirectoryURL }
+        return fileManager.temporaryDirectory
+            .appendingPathComponent("DockHoverTestSupport", isDirectory: true)
+            .appendingPathComponent(String(ProcessInfo.processInfo.processIdentifier), isDirectory: true)
     }
 
-    static func loadPersisted() -> PersistedClipboard {
-        guard let url = storeURL, let data = try? Data(contentsOf: url) else { return PersistedClipboard() }
+    /// 是否运行在测试进程中（兼容 Swift Testing `--disable-xctest` 与 XCTest 两种运行器）。
+    static var isRunningTests: Bool {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return true }
+        let mainBundlePath = Bundle.main.bundlePath
+        if mainBundlePath.contains(".xctest") || mainBundlePath.contains("PackageTests") { return true }
+        if Bundle.allBundles.contains(where: { $0.bundleURL.pathExtension == "xctest" }) { return true }
+        return NSClassFromString("XCTestCase") != nil
+    }
+
+    /// 从指定目录加载；测试可注入临时目录。
+    static func loadPersisted(from directory: URL?) -> PersistedClipboard {
+        guard let directory, let data = try? Data(contentsOf: directory.appendingPathComponent("clipboard.json")) else {
+            return PersistedClipboard()
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let stored = try? decoder.decode(StoredHistory.self, from: data) {
@@ -61,7 +79,11 @@ extension ClipboardController {
     }
 
     func persist() {
-        guard let url = Self.storeURL else { return }
+        persist(to: supportDirectory)
+    }
+
+    func persist(to directory: URL?) {
+        guard let url = directory?.appendingPathComponent("clipboard.json") else { return }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()

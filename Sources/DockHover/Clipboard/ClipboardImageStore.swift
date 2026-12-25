@@ -64,15 +64,6 @@ final class ClipboardImageStore {
         try? fileManager.removeItem(at: url)
     }
 
-    /// 启动时保留仍存在对应 PNG 文件的图片条目，并按上限截断。
-    func existingItems(from stored: [ClipboardImageItem], limit: Int) -> [ClipboardImageItem] {
-        guard let directory else { return [] }
-        let existing = stored.filter {
-            fileManager.fileExists(atPath: directory.appendingPathComponent("\($0.id.uuidString).png").path)
-        }
-        return Array(existing.prefix(max(0, limit)))
-    }
-
     /// 清理图片目录中不再被任何条目引用的残留 PNG 文件。
     func removeOrphans(keeping items: [ClipboardImageItem]) {
         guard let directory,
@@ -81,6 +72,30 @@ final class ClipboardImageStore {
         for file in files where file.pathExtension.lowercased() == "png" && !referenced.contains(file.lastPathComponent) {
             try? fileManager.removeItem(at: file)
         }
+    }
+
+    /// 自愈恢复：当持久化元数据为空时，从图片目录中遗留的条目 PNG（文件名即条目 ID）重建图片条目。
+    /// 只认文件名是合法 UUID 的 PNG；尺寸与字节数从 PNG 读取，创建时间取文件创建时间（缺失时取修改时间），
+    /// 按创建时间从新到旧排序，保证恢复后的列表顺序与淘汰顺序正确。无法解析的文件跳过。
+    func recoverOrphanItems() -> [ClipboardImageItem] {
+        guard let directory,
+              let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [
+                  .creationDateKey, .contentModificationDateKey, .fileSizeKey,
+              ]) else { return [] }
+        var recovered: [ClipboardImageItem] = []
+        for file in files where file.pathExtension.lowercased() == "png" {
+            let name = file.deletingPathExtension().lastPathComponent
+            // 复用剪贴板入口的 PNG 解析与 SHA-256 哈希，保证恢复后的条目在再次复制同图时能正确去重。
+            guard let id = UUID(uuidString: name), let data = try? Data(contentsOf: file),
+                  let pasted = ClipboardImagePasteboard.pastedImage(pngData: data) else { continue }
+            let values = try? file.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+            let date = values?.creationDate ?? values?.contentModificationDate ?? Date()
+            recovered.append(ClipboardImageItem(id: id, contentHash: pasted.contentHash,
+                                                pixelWidth: pasted.pixelWidth, pixelHeight: pasted.pixelHeight,
+                                                byteCount: data.count, sourceApp: nil, sourceBundleID: nil,
+                                                createdAt: date))
+        }
+        return recovered.sorted { $0.createdAt > $1.createdAt }
     }
 
     /// 行内缩略图：按需从 PNG 文件降采样生成并缓存，避免把整张大图读进内存。

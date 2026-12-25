@@ -50,21 +50,7 @@ struct ClipboardImageStoreTests {
         let store = ClipboardImageStore(directory: directory)
         let item = makeItem()
         #expect(!store.write(makePNG(width: 2, height: 2), for: item))
-        #expect(store.existingItems(from: [item], limit: 10).isEmpty)
         #expect(ClipboardImageStore(directory: nil).write(Data(), for: item) == false)
-    }
-
-    @Test("启动加载：跳过文件已缺失的条目并按上限截断")
-    func existingItemsFiltersMissingFilesAndTrims() {
-        let (store, directory) = makeStore()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let a = makeItem(n: 1), b = makeItem(n: 2), c = makeItem(n: 3)
-        let png = makePNG(width: 2, height: 2)
-        #expect(store.write(png, for: a))
-        #expect(store.write(png, for: c))
-        // b 的 PNG 文件不存在。
-        #expect(store.existingItems(from: [a, b, c], limit: 10).map(\.id) == [a.id, c.id])
-        #expect(store.existingItems(from: [a, b, c], limit: 1).map(\.id) == [a.id])
     }
 
     @Test("启动清理：删除无主 PNG，保留被引用 PNG 与非图片文件")

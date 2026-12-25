@@ -3,6 +3,7 @@ import AppKit
 /// 剪贴板图片的业务编排：记录、再次复制、删除、清空与上限淘汰。
 /// 文件读写与缩略图交给 `ClipboardImageStore`，纯列表逻辑交给 `ClipboardImageHistoryLogic`。
 /// 图片列表独立于文本列表与收藏列表，不支持收藏。
+/// 固定到桌面的图片窗口与图片列表完全解耦：删除、清空或超限淘汰条目不会关闭已固定的窗口。
 @MainActor
 extension ClipboardController {
     // MARK: - State
