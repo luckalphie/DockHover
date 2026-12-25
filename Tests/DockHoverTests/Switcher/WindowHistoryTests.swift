@@ -55,4 +55,21 @@ struct WindowHistoryTests {
         #expect(WindowHistory.initialIndex(ids, current: "A", reverse: true) == 2)
         #expect(WindowHistory.initialIndex(["A"], current: "A", reverse: false) == 0)
     }
+
+    @Test("survivingSelection 处理选中项关闭、索引越界与空可见集合")
+    func survivingSelectionBounds() {
+        let afterClose = WindowHistory.survivingSelection(["A", "B", "C"], selected: 1, live: ["A", "C"])
+        #expect(afterClose?.ids == ["A", "C"])
+        #expect(afterClose?.index == 1)
+        #expect(WindowHistory.survivingSelection(["A", "B", "C"], selected: 9, live: ["A", "C"])?.index == 1)
+        #expect(WindowHistory.survivingSelection(["A", "B"], selected: 0, live: []) == nil)
+    }
+
+    @Test("initialIndex 在当前窗口未知或不在列表时从首位开始，反向仍取末项")
+    func initialIndexUnknownCurrent() {
+        #expect(WindowHistory.initialIndex(["A", "B", "C"], current: nil, reverse: false) == 0)
+        #expect(WindowHistory.initialIndex(["A", "B", "C"], current: "Z", reverse: false) == 0)
+        #expect(WindowHistory.initialIndex(["A", "B", "C"], current: "B", reverse: true) == 2)
+        #expect(WindowHistory.initialIndex(["A"], current: nil, reverse: true) == 0)
+    }
 }

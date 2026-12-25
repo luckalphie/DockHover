@@ -28,6 +28,17 @@ struct SessionRegressionTests {
         #expect(!suspension.isSuspended)
     }
 
+    @Test("已配对的唤醒只清除对应挂起项，不影响其它真实挂起")
+    func pairedWakeKeepsOtherSuspensions() {
+        var suspension = SessionSuspension()
+        suspension.suspend(NSWorkspace.willSleepNotification)
+        suspension.suspend(NSWorkspace.screensDidSleepNotification)
+        suspension.resume(NSWorkspace.screensDidWakeNotification)
+        #expect(suspension.isSuspended)
+        suspension.resume(NSWorkspace.didWakeNotification)
+        #expect(!suspension.isSuspended)
+    }
+
     @Test("跨屏开始会话时使用当前显示器，桌面编号跳过全屏，多个桌面共享窗口优先本地")
     func scopeAndNumbering() {
         let snapshots = DisplaySpaces.parse([

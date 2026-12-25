@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 final class NetworkTrafficTracker {
     /// 后台采样间隔：面板关闭时每 30 秒一次，开销约 0.03% 单核。
-    static let backgroundInterval: TimeInterval = 30
+    nonisolated static let backgroundInterval: TimeInterval = 30
 
     private let history = AppTrafficHistory()
     private let sampler = PerAppNetworkSampler()

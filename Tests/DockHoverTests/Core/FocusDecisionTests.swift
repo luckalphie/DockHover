@@ -85,4 +85,12 @@ struct FocusDecisionTests {
         let jumped = observation(attempt: 3, front: 200, space: 9, targetSpace: 4, initialSpace: 5)
         #expect(FocusDecision.decide(jumped) == .cancel)
     }
+
+    @Test("前台读不到时：桌面未到位则取消，桌面已到位则继续等待焦点确认")
+    func unknownFrontBoundaries() {
+        let inFlight = observation(attempt: 3, front: nil, space: 5, targetSpace: 4)
+        #expect(FocusDecision.decide(inFlight) == .cancel)
+        let arrived = observation(attempt: 3, front: nil, space: 4, targetSpace: 4, confirmed: true)
+        #expect(FocusDecision.decide(arrived) == .keepWaiting)
+    }
 }

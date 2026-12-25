@@ -67,8 +67,15 @@ extension ClipboardController {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(StoredHistory(items: items, pinned: pinned, images: images))
-            try data.write(to: url, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            // 先把临时文件权限收紧到 0600，再原子替换目标文件，避免临时文件以默认权限短暂暴露剪贴板内容。
+            let tempURL = url.deletingLastPathComponent().appendingPathComponent(".clipboard.\(UUID().uuidString).tmp")
+            try data.write(to: tempURL, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tempURL.path)
+            if rename(tempURL.path, url.path) != 0 {
+                let code = errno
+                try? FileManager.default.removeItem(at: tempURL)
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            }
         } catch {
             // 持久化失败不影响当前会话内的历史记录。
         }
