@@ -38,7 +38,7 @@ extension WindowCatalog {
 
         if !submitted {
             // 没有窗口号或窗口服务层前置均失败时，退回公开激活。
-            submitted = application.activate(options: [.activateIgnoringOtherApps])
+            submitted = application.activate(options: [])
         }
         guard submitted else { throw WindowActionError.failed }
         return submitted

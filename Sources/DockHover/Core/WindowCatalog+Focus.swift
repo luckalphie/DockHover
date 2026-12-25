@@ -64,7 +64,7 @@ extension WindowCatalog {
         } catch {
             // 取消/失败时若前台停在 DockHover 自己身上，把它还给目标应用。
             if reactivated, NSWorkspace.shared.frontmostApplication?.processIdentifier == own {
-                _ = application.activate(options: [.activateIgnoringOtherApps])
+                _ = application.activate(options: [])
             }
             throw error
         }
@@ -88,7 +88,7 @@ extension WindowCatalog {
             }
         }
         guard navigation.isCurrent(intent) else { throw CancellationError() }
-        _ = application.activate(options: [.activateIgnoringOtherApps])
+        _ = application.activate(options: [])
     }
 
     /// 等待上限已到：确认没有新的用户输入后直接切到目标桌面，再重新断言窗口前置（无动画兜底）。
