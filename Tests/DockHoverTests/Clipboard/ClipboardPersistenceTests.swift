@@ -53,6 +53,7 @@ struct ClipboardPersistenceTests {
         writer.applyImages([first, second])
         writer.items = [textItem]
         writer.persist()
+        writer.flushPersistence()
 
         let reader = makeController(directory: directory)
         #expect(reader.images.map(\.id) == [first.id, second.id])
@@ -69,6 +70,7 @@ struct ClipboardPersistenceTests {
         #expect(writer.imageStore.write(makePNG(width: 10, height: 6), for: missing))
         writer.applyImages([kept, missing])
         writer.persist()
+        writer.flushPersistence()
         // 模拟 PNG 文件被外部删除（例如目录被替换、清理工具误删）。
         writer.imageStore.delete(missing)
 
@@ -78,6 +80,7 @@ struct ClipboardPersistenceTests {
 
         // 任意一次持久化（例如复制文本）后，图片条目仍保留在 clipboard.json 中。
         reader.persist()
+        reader.flushPersistence()
         let reloaded = makeController(directory: directory)
         #expect(reloaded.images.map(\.id) == [kept.id, missing.id])
     }
@@ -95,6 +98,7 @@ struct ClipboardPersistenceTests {
         #expect(writer.imageStore.write(makePNG(width: 10, height: 6), for: overLimit))
         writer.applyImages([kept, overLimit])
         writer.persist()
+        writer.flushPersistence()
         let orphan = imagesDirectory.appendingPathComponent("\(UUID().uuidString).png")
         try Data([1, 2, 3]).write(to: orphan)
 
@@ -114,7 +118,7 @@ struct ClipboardPersistenceTests {
     }
 
     @Test("自愈：元数据丢失但 PNG 仍在时，按文件名与创建时间恢复图片列表")
-    func recoversImagesWhenMetadataEmptyButPNGsRemain() throws {
+    func recoversImagesWhenMetadataMissingButPNGsRemain() async throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let older = makeImage(n: 1), newer = makeImage(n: 2)
@@ -123,17 +127,13 @@ struct ClipboardPersistenceTests {
         #expect(writer.imageStore.write(makePNG(width: 14, height: 8), for: newer))
         writer.applyImages([newer, older])
         writer.persist()
-        // 模拟元数据被写空（例如异常退出或旧版本写回），PNG 文件仍在。
-        writer.applyImages([]) // 删除文件路径走 applyImages；这里手动把文件写回，模拟「文件在、元数据空」
-        #expect(writer.imageStore.write(makePNG(width: 10, height: 6), for: older))
-        #expect(writer.imageStore.write(makePNG(width: 14, height: 8), for: newer))
+        writer.flushPersistence()
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("clipboard.json"))
         // 把创建时间拉开，恢复顺序应新在前。
         try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -600)],
                                               ofItemAtPath: try #require(writer.imageStore.fileURL(for: older)).path)
         try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -60)],
                                               ofItemAtPath: try #require(writer.imageStore.fileURL(for: newer)).path)
-        writer.images = []
-        writer.persist()
         #expect(ClipboardController.loadPersisted(from: directory).images.isEmpty)
 
         let reader = makeController(directory: directory)
@@ -146,13 +146,14 @@ struct ClipboardPersistenceTests {
         #expect(reader.images.first(where: { $0.id == newer.id })?.contentHash == expectedHash)
         // 再次复制同一张图时按内容哈希去重（移到顶部而不是新增一条）。
         let pasted = try #require(ClipboardImagePasteboard.pastedImage(pngData: makePNG(width: 14, height: 8)))
-        reader.recordImage(pasted, sourceApp: nil, sourceBundleID: nil)
+        await reader.recordImage(pasted, sourceApp: nil, sourceBundleID: nil)
+        reader.flushPersistence()
         #expect(reader.images.count == 2)
         #expect(reader.images.first?.id == newer.id)
     }
 
     @Test("测试隔离：未传 supportDirectory 时测试进程回退到临时目录，不触碰真实 clipboard.json")
-    func defaultSupportDirectoryIsolatedDuringTests() throws {
+    func defaultSupportDirectoryIsolatedDuringTests() async throws {
         #expect(ClipboardController.isRunningTests)
         let isolatedDefault = try #require(ClipboardController.defaultSupportDirectoryForCurrentProcess())
         #expect(isolatedDefault != ClipboardController.supportDirectoryURL)
@@ -171,7 +172,8 @@ struct ClipboardPersistenceTests {
         #expect(controller.supportDirectory != ClipboardController.supportDirectoryURL)
         #expect(controller.supportDirectory != nil)
         let pasted = try #require(ClipboardImagePasteboard.pastedImage(pngData: makePNG(width: 12, height: 8)))
-        controller.recordImage(pasted, sourceApp: nil, sourceBundleID: nil)
+        await controller.recordImage(pasted, sourceApp: nil, sourceBundleID: nil)
+        controller.flushPersistence()
 
         if let written = controller.supportDirectory?.appendingPathComponent("clipboard.json") {
             #expect(FileManager.default.fileExists(atPath: written.path))
@@ -180,5 +182,95 @@ struct ClipboardPersistenceTests {
         // 真实持久化文件保持不变（字节一致，包括不存在的情况）。
         let after = try? Data(contentsOf: realURL)
         #expect(after == before)
+    }
+
+    @Test("撤销期内重启不会恢复已删除的最后一张图")
+    func explicitEmptyListWins() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let writer = makeController(directory: directory)
+        let image = try #require(ClipboardImagePasteboard.pastedImage(pngData: makePNG(width: 6, height: 5)))
+        await writer.recordImage(image, sourceApp: nil, sourceBundleID: nil)
+        let item = try #require(writer.images.first)
+        writer.removeImage(item)
+        writer.flushPersistence()
+        let file = try #require(writer.imageStore.fileURL(for: item))
+        let pending = ClipboardImageStore.undoURL(for: file)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(FileManager.default.fileExists(atPath: pending.path))
+        #expect(makeController(directory: directory).images.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: pending.path))
+        writer.stop()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test("重复复制修复丢失文件并保留原 ID，撤销恢复后仍可读取")
+    func repairAndUndo() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let writer = makeController(directory: directory)
+        let image = try #require(ClipboardImagePasteboard.pastedImage(pngData: makePNG(width: 6, height: 5)))
+        await writer.recordImage(image, sourceApp: nil, sourceBundleID: nil)
+        let item = try #require(writer.images.first)
+        writer.imageStore.delete(item)
+        await writer.recordImage(image, sourceApp: nil, sourceBundleID: nil)
+        writer.removeImage(item)
+        writer.undoLastDelete()
+        writer.flushPersistence()
+        #expect(writer.images.map(\.id) == [item.id])
+        let file = try #require(writer.imageStore.fileURL(for: item))
+        #expect(try Data(contentsOf: file) == image.data)
+    }
+
+    @Test("损坏的元数据被备份，后续写入不覆盖原始字节")
+    func archivesBadMetadata() throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let bad = Data("invalid".utf8)
+        try bad.write(to: directory.appendingPathComponent("clipboard.json"))
+        let writer = makeController(directory: directory)
+        writer.persist()
+        writer.flushPersistence()
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let backup = try #require(files.first { $0.lastPathComponent.hasPrefix("clipboard-corrupt-") })
+        #expect(try Data(contentsOf: backup) == bad)
+    }
+
+    @Test("写入失败不删除旧图片")
+    func failedCommitPreservesFiles() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let writer = makeController(directory: directory)
+        let image = try #require(ClipboardImagePasteboard.pastedImage(pngData: makePNG(width: 5, height: 4)))
+        await writer.recordImage(image, sourceApp: nil, sourceBundleID: nil)
+        writer.flushPersistence()
+        let item = try #require(writer.images.first)
+        let file = try #require(writer.imageStore.fileURL(for: item))
+        let metadata = directory.appendingPathComponent("clipboard.json")
+        try FileManager.default.removeItem(at: metadata)
+        try FileManager.default.createDirectory(at: metadata, withIntermediateDirectories: false)
+        writer.clearImages()
+        writer.flushPersistence()
+        #expect(try Data(contentsOf: file) == image.data)
+    }
+
+    @Test("连续复制按提交顺序保存，清空取消尚未完成的记录")
+    func orderedImages() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let writer = makeController(directory: directory)
+        for width in [5, 7] {
+            writer.enqueueImage(png: makePNG(width: width, height: 4), tiff: nil, sourceApp: nil, sourceBundleID: nil)
+        }
+        await writer.imageTask?.value
+        #expect(writer.images.map(\.pixelWidth) == [7, 5])
+        writer.enqueueImage(png: makePNG(width: 9, height: 4), tiff: nil, sourceApp: nil, sourceBundleID: nil)
+        let pending = writer.imageTask
+        writer.clearImages()
+        await pending?.value
+        writer.flushPersistence()
+        #expect(writer.images.isEmpty)
+        #expect(makeController(directory: directory).images.isEmpty)
     }
 }

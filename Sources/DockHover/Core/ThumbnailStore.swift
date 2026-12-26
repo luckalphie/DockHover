@@ -3,7 +3,8 @@ import CoreGraphics
 import Foundation
 
 /// 窗口标识：优先用稳定的窗口号，极少数没有窗口号的窗口退回 AX 元素。
-enum WindowKey: Hashable {
+/// AX 引用和 AccessibleWindow 一样仅作为不可变标识在线程间传递。
+enum WindowKey: Hashable, @unchecked Sendable {
     case windowNumber(CGWindowID)
     case accessibility(AXUIElement)
 }
@@ -94,20 +95,13 @@ final class ThumbnailStore {
 
     /// 清理已关闭窗口的截图：按窗口号向 WindowServer 查询是否仍存在。
     /// 查询失败时保守返回，不误删；AX key 条目由应用退出通知清理。
-    func removeClosedWindows() {
+    func removeClosedWindows(query: ([CGWindowID]) -> Set<CGWindowID>? = ThumbnailStore.liveWindowIDs) {
         guard !entries.isEmpty else { return }
-        let ids = entries.keys.compactMap { key -> UnsafeRawPointer? in
-            guard case .windowNumber(let number) = key else { return nil }
-            return UnsafeRawPointer(bitPattern: UInt(number))
-        }.map { Optional($0) }
-        guard !ids.isEmpty else { return }
-        let array = ids.withUnsafeBufferPointer {
-            CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
+        let numbers = entries.keys.compactMap { key -> CGWindowID? in
+            guard case .windowNumber(let number) = key, number != 0 else { return nil }
+            return number
         }
-        guard let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]] else { return }
-        let live = Set(descriptions.compactMap { item -> CGWindowID? in
-            (item[kCGWindowNumber] as? NSNumber).map { CGWindowID($0.uint32Value) }
-        })
+        guard !numbers.isEmpty, let live = query(numbers) else { return }
         entries = entries.filter { key, _ in
             switch key {
             case .windowNumber(let number): return live.contains(number)
@@ -115,6 +109,17 @@ final class ThumbnailStore {
             }
         }
         prune()
+    }
+
+    nonisolated static func liveWindowIDs(_ numbers: [CGWindowID]) -> Set<CGWindowID>? {
+        let ids = numbers.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        let array = ids.withUnsafeBufferPointer {
+            CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
+        }
+        guard let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]] else { return nil }
+        return Set(descriptions.compactMap { item -> CGWindowID? in
+            (item[kCGWindowNumber] as? NSNumber).map { CGWindowID($0.uint32Value) }
+        })
     }
 
     private func touch(_ key: WindowKey) {

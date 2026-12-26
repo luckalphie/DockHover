@@ -1,3 +1,4 @@
+import os
 import Testing
 import Foundation
 @testable import DockHover
@@ -38,4 +39,48 @@ struct AppTrafficHistoryTests {
         history.reset()
         #expect(history.totals(at: 120 * 60).isEmpty)
     }
+}
+
+@Test("重置后丢弃旧基线，计数器回绕时不产生虚假流量")
+func samplerBaseline() throws {
+    let sampler = PerAppNetworkSampler()
+    let first = sampler.consume([1: .init(received: 20, sent: 15)], now: 1)
+    #expect(first == nil)
+    let second = try #require(sampler.consume([1: .init(received: 40, sent: 2)], now: 3))
+    #expect(second.rates[1]?.download == 10)
+    #expect(second.rates[1]?.upload == 0)
+    sampler.reset()
+    let third = sampler.consume([1: .init(received: 200, sent: 210)], now: 4)
+    #expect(third == nil)
+}
+
+@MainActor
+@Test("网速采样离开主线程，合并重入，重置后废弃旧结果")
+func networkSamplingIsolation() async throws {
+    let calls = OSAllocatedUnfairLock(initialState: 0)
+    let tracker = NetworkTrafficTracker {
+        #expect(!Thread.isMainThread)
+        let count = calls.withLock { value in
+            value += 1
+            return value
+        }
+        return [1: .init(received: UInt64(count * 10), sent: 0)]
+    }
+    func waitForPoll() async throws {
+        for _ in 0..<300 where tracker.inFlight {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(!tracker.inFlight)
+    }
+    tracker.pollIfDue(minimumInterval: 0, now: 1)
+    tracker.pollIfDue(minimumInterval: 0, now: 2)
+    tracker.reset()
+    try await waitForPoll()
+    #expect(calls.withLock { $0 } == 1)
+    tracker.pollIfDue(minimumInterval: 0, now: 3) { _ in Issue.record("旧快照被错误用作基线") }
+    try await waitForPoll()
+    var speed: Double?
+    tracker.pollIfDue(minimumInterval: 0, now: 5) { speed = $0[1]?.download }
+    try await waitForPoll()
+    #expect(speed == 5)
 }

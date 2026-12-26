@@ -15,12 +15,14 @@ let package = Package(
         .executableTarget(
             name: "DockHover",
             dependencies: ["LauncherShared", .product(name: "Sparkle", package: "Sparkle")],
-            resources: [.copy("Resources/en.json"), .copy("Resources/zh-CN.json")]
+            resources: [.copy("Resources/en.json"), .copy("Resources/zh-CN.json")],
+            swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
         ),
         .executableTarget(
             name: "DockHoverLauncher",
             dependencies: ["LauncherShared"],
-            resources: [.process("Resources")]
+            resources: [.process("Resources")],
+            swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
         ),
         .testTarget(name: "DockHoverTests", dependencies: ["DockHover", "LauncherShared"])
     ],

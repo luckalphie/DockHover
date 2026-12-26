@@ -1,10 +1,11 @@
 import Foundation
+import os
 
 /// 剪贴板历史的本地持久化（Application Support/DockHover/clipboard.json，权限 0600）。
 /// 图片本身以 PNG 文件保存在 Application Support/DockHover/ClipboardImages/，元数据随 clipboard.json 保存。
 @MainActor
 extension ClipboardController {
-    private struct StoredHistory: Codable {
+    private struct StoredHistory: Codable, Sendable {
         var items: [ClipboardItem]
         var pinned: [ClipboardItem]
         /// 旧版本文件没有该字段，解码为 nil。
@@ -22,6 +23,8 @@ extension ClipboardController {
     }
 
     struct PersistedClipboard {
+        var recoverImages = false
+        var writable = true
         var items: [ClipboardItem] = []
         var pinned: [ClipboardItem] = []
         var images: [ClipboardImageItem] = []
@@ -53,13 +56,21 @@ extension ClipboardController {
 
     /// 从指定目录加载；测试可注入临时目录。
     static func loadPersisted(from directory: URL?) -> PersistedClipboard {
-        guard let directory, let data = try? Data(contentsOf: directory.appendingPathComponent("clipboard.json")) else {
-            return PersistedClipboard()
+        guard let directory else { return PersistedClipboard(writable: false) }
+        let url = directory.appendingPathComponent("clipboard.json")
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return PersistedClipboard(recoverImages: true)
+        } catch {
+            storageLog.error("Clipboard metadata unreadable. Writes suspended for this session.")
+            return PersistedClipboard(writable: false)
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let stored = try? decoder.decode(StoredHistory.self, from: data) {
-            return PersistedClipboard(items: stored.items, pinned: stored.pinned, images: stored.images ?? [])
+            return PersistedClipboard(recoverImages: stored.images == nil, items: stored.items, pinned: stored.pinned, images: stored.images ?? [])
         }
         // 兼容旧版纯数组格式：旧置顶项迁入置顶列表，同时全部保留在剪贴板列表。
         if let legacy = try? decoder.decode([LegacyClipboardItem].self, from: data) {
@@ -73,33 +84,97 @@ extension ClipboardController {
                 return ClipboardItem(id: entry.id ?? UUID(), text: text, sourceApp: entry.sourceApp,
                                      sourceBundleID: entry.sourceBundleID, createdAt: entry.createdAt ?? Date())
             }
-            return PersistedClipboard(items: all, pinned: pinnedItems, images: [])
+            return PersistedClipboard(recoverImages: true, items: all, pinned: pinnedItems, images: [])
         }
-        return PersistedClipboard()
-    }
-
-    func persist() {
-        persist(to: supportDirectory)
-    }
-
-    func persist(to directory: URL?) {
-        guard let url = directory?.appendingPathComponent("clipboard.json") else { return }
+        // 解码失败时先保护原始数据。备份失败则不允许覆盖或清理任何文件。
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let backup = directory.appendingPathComponent("clipboard-corrupt-\(UUID()).json")
+            try FileManager.default.moveItem(at: url, to: backup)
+            storageLog.error("Invalid clipboard metadata archived.")
+            return PersistedClipboard(recoverImages: true)
+        } catch {
+            storageLog.error("Could not archive invalid clipboard metadata.")
+            return PersistedClipboard(writable: false)
+        }
+    }
+
+    nonisolated static let storageLog = Logger(subsystem: "com.luckalphie.dockhover", category: "ClipboardStorage")
+
+    /// 启动时仅在提交成功后清理超限文件，避免失败时再次读取或覆盖原始元数据。
+    func saveInitialHistory() -> Bool {
+        guard storageWritable, let directory = supportDirectory else { return false }
+        return Self.save(StoredHistory(items: items, pinned: pinned, images: images), in: directory)
+    }
+
+    /// 只将不可变快照送到串行队列，提交成功后才删除旧 PNG。
+    func persist(deferImage: ClipboardImageItem? = nil, restoreImage: ClipboardImageItem? = nil) {
+        guard storageWritable, let directory = supportDirectory else { return }
+        let snapshot = StoredHistory(items: items, pinned: pinned, images: images)
+        let obsolete = pendingDeletion
+        pendingDeletion.removeAll()
+        let deferred = deferImage.flatMap { imageStore.fileURL(for: $0) }
+        let restored = restoreImage.flatMap { imageStore.fileURL(for: $0) }
+        storageQueue.async {
+            // 暂存与恢复都在提交队列上执行，用户立即点击撤销也有确定顺序。
+            if let restored {
+                let pending = ClipboardImageStore.undoURL(for: restored)
+                if FileManager.default.fileExists(atPath: pending.path) {
+                    do { try FileManager.default.moveItem(at: pending, to: restored) }
+                    catch {
+                        Self.storageLog.error("Cannot restore clipboard PNG.")
+                        return
+                    }
+                }
+            }
+            guard Self.save(snapshot, in: directory) else { return }
+            if let deferred {
+                let pending = ClipboardImageStore.undoURL(for: deferred)
+                do {
+                    try FileManager.default.createDirectory(at: pending.deletingLastPathComponent(),
+                        withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                    try FileManager.default.moveItem(at: deferred, to: pending)
+                } catch {
+                    Self.storageLog.error("Cannot stage clipboard PNG for undo.")
+                }
+            }
+            for file in obsolete {
+                do { try FileManager.default.removeItem(at: file) }
+                catch CocoaError.fileNoSuchFile { continue }
+                catch { Self.storageLog.error("Clipboard image cleanup failed.") }
+            }
+        }
+    }
+
+    func flushPersistence() {
+        storageQueue.sync {}
+    }
+
+    nonisolated private static func save(_ snapshot: StoredHistory, in directory: URL) -> Bool {
+        let url = directory.appendingPathComponent("clipboard.json")
+        let temp = directory.appendingPathComponent(".clipboard.\(UUID()).tmp")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            let data = try encoder.encode(StoredHistory(items: items, pinned: pinned, images: images))
-            // 先把临时文件权限收紧到 0600，再原子替换目标文件，避免临时文件以默认权限短暂暴露剪贴板内容。
-            let tempURL = url.deletingLastPathComponent().appendingPathComponent(".clipboard.\(UUID().uuidString).tmp")
-            try data.write(to: tempURL, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tempURL.path)
-            if rename(tempURL.path, url.path) != 0 {
-                let code = errno
-                try? FileManager.default.removeItem(at: tempURL)
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            let data = try encoder.encode(snapshot)
+            guard FileManager.default.createFile(atPath: temp.path, contents: nil,
+                                                 attributes: [.posixPermissions: 0o600]) else {
+                storageLog.error("Could not create clipboard staging file.")
+                return false
             }
+            defer { try? FileManager.default.removeItem(at: temp) }
+            let handle = try FileHandle(forWritingTo: temp)
+            try handle.write(contentsOf: data)
+            try handle.close()
+            guard rename(temp.path, url.path) == 0 else {
+                storageLog.error("Clipboard commit failed, errno=\(errno)")
+                return false
+            }
+            return true
         } catch {
-            // 持久化失败不影响当前会话内的历史记录。
+            storageLog.error("Clipboard save failed, code=\((error as NSError).code)")
+            return false
         }
     }
 }

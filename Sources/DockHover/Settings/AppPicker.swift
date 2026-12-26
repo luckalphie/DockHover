@@ -12,7 +12,7 @@ enum AppPicker {
     }
 
     /// 弹出应用选择面板，返回所选应用的 bundle identifier。
-    static func chooseBundleIDs() -> [String] {
+    @MainActor static func chooseBundleIDs() -> [String] {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false

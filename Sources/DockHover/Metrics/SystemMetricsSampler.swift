@@ -88,7 +88,9 @@ final class SystemMetricsSampler {
             }
         }
         guard result == KERN_SUCCESS else { return nil }
-        let pageSize = UInt64(vm_kernel_page_size)
+        var hostPageSize: vm_size_t = 0
+        guard host_page_size(mach_host_self(), &hostPageSize) == KERN_SUCCESS else { return nil }
+        let pageSize = UInt64(hostPageSize)
         // 与活动监视器“已用内存”口径接近：活跃页 + 驻留（wired）页 + 已压缩页。
         let used = (UInt64(stats.active_count) + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)) * pageSize
         let total = ProcessInfo.processInfo.physicalMemory

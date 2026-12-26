@@ -6,7 +6,8 @@ struct ClipboardImageRow: View {
     let item: ClipboardImageItem
     let index: Int
     let selected: Bool
-    let thumbnail: NSImage?
+    let store: ClipboardImageStore
+    @State private var thumbnail: NSImage?
     let onCopy: () -> Void
     let onDelete: () -> Void
     /// 悬停状态变化：进入时安排大图预览，离开时收起。
@@ -38,6 +39,10 @@ struct ClipboardImageRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 16, alignment: .trailing)
             thumbnailView
+                .task(id: item.createdAt) {
+                    let image = await store.loadBitmap(item, preview: false)
+                    if !Task.isCancelled { thumbnail = image }
+                }
                 .frame(width: 72, height: 48)
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))

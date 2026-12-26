@@ -29,8 +29,7 @@ final class PerAppNetworkSampler {
 
     /// 拉取一份 nettop 快照并计算自上次快照以来的进程速率与字节增量。
     /// 第一次调用只建立基线并返回 nil。
-    func poll(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> PollResult? {
-        guard let snapshot = Self.readSnapshot() else { return nil }
+    func consume(_ snapshot: [pid_t: Counters], now: TimeInterval) -> PollResult? {
         defer {
             previous = snapshot
             previousAt = now
@@ -53,7 +52,7 @@ final class PerAppNetworkSampler {
 
     // MARK: - nettop
 
-    private static func readSnapshot() -> [pid_t: Counters]? {
+    static func readSnapshot() -> [pid_t: Counters]? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
         // -L 1：只输出一份 CSV 日志快照；-x 原始数字；-n 不解析主机名；-P 每进程汇总；
@@ -68,6 +67,16 @@ final class PerAppNetworkSampler {
         } catch {
             return nil
         }
+        // 读管道与等待退出都可能阻塞，超时处理必须运行在另一条队列。
+        let timeout = DispatchWorkItem {
+            guard process.isRunning else { return }
+            process.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2, execute: timeout)
+        defer { timeout.cancel() }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return nil }

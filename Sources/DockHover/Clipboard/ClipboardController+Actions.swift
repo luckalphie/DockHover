@@ -148,7 +148,8 @@ extension ClipboardController {
     /// 结束撤销窗口；`discardPendingFile` 为 true 时一并删除待撤销图片的 PNG 文件。
     func clearUndo(discardPendingFile: Bool = true) {
         if discardPendingFile, case .image(let item, _) = lastDeleted {
-            imageStore.delete(item)
+            stageDeletion(item)
+            persist()
         }
         undoTask?.cancel()
         undoTask = nil
@@ -159,6 +160,7 @@ extension ClipboardController {
     /// 撤销最近一次删除，按原位置放回所在列表。
     func undoLastDelete() {
         guard let entry = lastDeleted else { return }
+        var restored: ClipboardImageItem?
         switch entry {
         case .text(let item, let index, let isFavorite):
             if isFavorite {
@@ -173,16 +175,23 @@ extension ClipboardController {
                 items = list
             }
         case .image(let item, let index):
-            if !images.contains(where: { $0.id == item.id }) {
+            if images.contains(where: { $0.contentHash == item.contentHash && $0.id != item.id }) {
+                stageDeletion(item)
+            } else if !images.contains(where: { $0.id == item.id }) {
                 var list = images
                 list.insert(item, at: min(index, list.count))
                 // 超出上限被挤掉的条目由 applyImages 统一删文件。
                 applyImages(ClipboardImageHistoryLogic.trimmed(list, limit: options.maxImageItems))
+                if images.contains(where: { $0.id == item.id }) {
+                    restored = item
+                } else {
+                    stageDeletion(item)
+                }
             }
         }
         // 恢复图片时不删除其 PNG 文件。
         clearUndo(discardPendingFile: false)
-        persist()
+        persist(restoreImage: restored)
         resizePanelIfNeeded()
         clampSelectionToVisibleCount()
     }

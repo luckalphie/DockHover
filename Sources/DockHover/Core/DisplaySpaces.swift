@@ -69,17 +69,11 @@ enum DesktopIndicatorMenu {
 
 /// 读取 SkyLight 的显示器 Space 列表与桌面上的窗口所属应用。
 enum DisplaySpaces {
-    private static let cgsMainConnection = skyLightSymbol("CGSMainConnectionID", as: CGSMainConnectionIDFunction.self)
-    private static let cgsManagedDisplaySpaces = skyLightSymbol("CGSCopyManagedDisplaySpaces", as: CGSCopyManagedDisplaySpacesFunction.self)
-    private static let cgsWindowsWithOptions = skyLightSymbol("CGSCopyWindowsWithOptionsAndTags", as: CGSCopyWindowsWithOptionsFunction.self)
-    private static let slsSetCurrentSpace = skyLightSymbol("SLSManagedDisplaySetCurrentSpace", as: SLSManagedDisplaySetCurrentSpaceFunction.self)
-    private static let slsCopyDisplayForSpace = skyLightSymbol("SLSCopyManagedDisplayForSpace", as: SLSCopyManagedDisplayForSpaceFunction.self)
-
-    private static func skyLightSymbol<T>(_ name: String, as type: T.Type) -> T? {
-        guard let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW),
-              let symbol = dlsym(handle, name) else { return nil }
-        return unsafeBitCast(symbol, to: type)
-    }
+    private static let cgsMainConnection = SystemSymbols.skyLight.resolve("CGSMainConnectionID", as: CGSMainConnectionIDFunction.self)
+    private static let cgsManagedDisplaySpaces = SystemSymbols.skyLight.resolve("CGSCopyManagedDisplaySpaces", as: CGSCopyManagedDisplaySpacesFunction.self)
+    private static let cgsWindowsWithOptions = SystemSymbols.skyLight.resolve("CGSCopyWindowsWithOptionsAndTags", as: CGSCopyWindowsWithOptionsFunction.self)
+    private static let slsSetCurrentSpace = SystemSymbols.skyLight.resolve("SLSManagedDisplaySetCurrentSpace", as: SLSManagedDisplaySetCurrentSpaceFunction.self)
+    private static let slsCopyDisplayForSpace = SystemSymbols.skyLight.resolve("SLSCopyManagedDisplayForSpace", as: SLSCopyManagedDisplayForSpaceFunction.self)
 
     static func snapshots() -> [DisplaySpaceSnapshot] {
         guard let connection = cgsMainConnection?(),

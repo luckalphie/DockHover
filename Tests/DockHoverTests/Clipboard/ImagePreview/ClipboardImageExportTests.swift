@@ -162,7 +162,7 @@ struct ClipboardImageExportTests {
     }
 
     @Test("固定窗口从列表删除条目后仍可导出自己的 PNG 副本")
-    func pinnedWindowExportSurvivesListRemoval() throws {
+    func pinnedWindowExportSurvivesListRemoval() async throws {
         let (_, store, sourceDirectory) = makeItem()
         defer { try? FileManager.default.removeItem(at: sourceDirectory) }
         let suite = "DockHoverExportActionTests-\(UUID().uuidString)"
@@ -174,7 +174,7 @@ struct ClipboardImageExportTests {
                                              supportDirectory: sourceDirectory.appendingPathComponent("Support", isDirectory: true))
         // 走真实记录路径写入条目 PNG（applyImages 只切换列表，不会写文件）。
         let pasted = try #require(ClipboardImagePasteboard.pastedImage(pngData: makePNG(width: 40, height: 20)))
-        controller.recordImage(pasted, sourceApp: nil, sourceBundleID: nil)
+        await controller.recordImage(pasted, sourceApp: nil, sourceBundleID: nil)
         let recorded = try #require(controller.images.first)
 
         // 固定窗口：持有图片副本（与列表解耦），窗口模型持有条目快照与自己的 PNG 副本。
@@ -185,7 +185,8 @@ struct ClipboardImageExportTests {
         // 固定后新复制了一张图片：旧条目超出图片上限被淘汰（其 PNG 被删除），固定窗口仍能导出自己的副本。
         let another = try #require(ClipboardImagePasteboard.pastedImage(pngData: makePNG(width: 60, height: 30)))
         options.maxImageItems = 1
-        controller.recordImage(another, sourceApp: nil, sourceBundleID: nil)
+        await controller.recordImage(another, sourceApp: nil, sourceBundleID: nil)
+        controller.flushPersistence()
         #expect(!controller.images.contains(where: { $0.id == recorded.id }))
         #expect(!FileManager.default.fileExists(atPath: try #require(store.fileURL(for: recorded)).path))
         #expect(FileManager.default.fileExists(atPath: snapshotURL.path))

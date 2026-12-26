@@ -53,7 +53,7 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
                 lastMemoryRefresh = ProcessInfo.processInfo.systemUptime
                 refreshMemory()
             case .network:
-                beginNetworkSampling()
+                pollNetwork()
             }
         }
     }
@@ -96,7 +96,7 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
             refreshMemory()
             lastMemoryRefresh = ProcessInfo.processInfo.systemUptime
         case .network:
-            beginNetworkSampling()
+            pollNetwork()
         }
         let panel = ensurePanel()
         positionPanel(panel)
@@ -208,20 +208,11 @@ final class MetricsPanelController: NSObject, ObservableObject, NSWindowDelegate
         networkTrafficTotals = traffic.totals()
     }
 
-    /// 切到网速页时立即刷新一次：有后台基线时马上出速率，否则先建立基线，下一次 1 秒轮询出速率。
-    private func beginNetworkSampling() {
-        networkTrafficTotals = traffic.totals()
-        if let rates = traffic.poll() {
-            applyNetworkRates(rates)
-        }
-    }
-
     private func pollNetwork() {
-        if let rates = traffic.poll() {
+        networkTrafficTotals = traffic.totals()
+        traffic.pollIfDue(minimumInterval: 0) { [weak self] rates in
+            guard let self, panel?.isVisible == true, selectedTab == .network else { return }
             applyNetworkRates(rates)
-        } else {
-            networkTrafficTotals = traffic.totals()
         }
     }
-
 }

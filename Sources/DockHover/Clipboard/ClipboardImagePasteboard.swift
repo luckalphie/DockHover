@@ -19,7 +19,12 @@ enum ClipboardImagePasteboard {
         if let png = pasteboard.data(forType: .png), let image = pastedImage(pngData: png) {
             return image
         }
-        guard let tiff = pasteboard.data(forType: .tiff),
+        return convert(png: nil, tiff: pasteboard.data(forType: .tiff))
+    }
+
+    static func convert(png: Data?, tiff: Data?) -> PastedImage? {
+        if let png, let image = pastedImage(pngData: png) { return image }
+        guard let tiff,
               let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else { return nil }
         return pastedImage(pngData: png)

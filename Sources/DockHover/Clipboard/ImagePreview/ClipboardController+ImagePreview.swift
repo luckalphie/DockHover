@@ -18,7 +18,8 @@ extension ClipboardController {
         previewTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(280))
             guard !Task.isCancelled, let self else { return }
-            self.showImagePreview(item)
+            guard let image = await imageStore.loadBitmap(item, preview: true), !Task.isCancelled else { return }
+            self.showImagePreview(item, image: image)
         }
     }
 
@@ -66,11 +67,10 @@ extension ClipboardController {
         }
     }
 
-    private func showImagePreview(_ item: ClipboardImageItem) {
+    private func showImagePreview(_ item: ClipboardImageItem, image: NSImage) {
         guard panel?.isVisible == true,
               selectedTab == .images,
-              images.contains(where: { $0.id == item.id }),
-              let image = imageStore.previewImage(for: item) else { return }
+              images.contains(where: { $0.id == item.id }) else { return }
         let mouse = NSEvent.mouseLocation
         let listFrame = panel?.frame ?? .zero
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(listFrame) })

@@ -18,28 +18,69 @@ extension ClipboardController {
         }
         images = newImages
         for item in staleItems {
-            imageStore.delete(item)
+            stageDeletion(item)
         }
     }
 
-    func thumbnail(for item: ClipboardImageItem) -> NSImage? {
-        imageStore.thumbnail(for: item)
+    func stageDeletion(_ item: ClipboardImageItem) {
+        imageStore.invalidateCache(item)
+        if let url = imageStore.fileURL(for: item) {
+            pendingDeletion.append(url)
+            pendingDeletion.append(ClipboardImageStore.undoURL(for: url))
+        }
     }
 
-    // MARK: - Recording
+    func invalidatePendingImages() {
+        imageGeneration = UUID()
+        imageTask?.cancel()
+        imageTask = nil
+    }
 
-    /// 记录一张从剪贴板读到的图片：相同内容去重并移到最前，超出上限时淘汰最旧条目并删除其文件。
-    func recordImage(_ image: ClipboardImagePasteboard.PastedImage, sourceApp: String?, sourceBundleID: String?) {
+    // 依次提交，避免较大的第一张图片比第二张更晚出现在历史顶部。
+    func enqueueImage(png: Data?, tiff: Data?, sourceApp: String?, sourceBundleID: String?) {
+        let previous = imageTask
+        let token = imageGeneration
+        imageTask = Task { [weak self] in
+            await previous?.value
+            guard let self, token == imageGeneration else { return }
+            let image = await Task.detached(priority: .utility) {
+                ClipboardImagePasteboard.convert(png: png, tiff: tiff)
+            }.value
+            guard token == imageGeneration, let image else { return }
+            await recordImage(image, sourceApp: sourceApp, sourceBundleID: sourceBundleID)
+        }
+    }
+
+    /// 先写入 PNG，再将新记录发布给 UI。等待磁盘期间发生删除或重排时重新计算插入位置。
+    func recordImage(_ image: ClipboardImagePasteboard.PastedImage, sourceApp: String?, sourceBundleID: String?) async {
+        guard storageWritable else { return }
+        let token = imageGeneration
         let result = ClipboardImageHistoryLogic.inserting(images, contentHash: image.contentHash,
-                                                          pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight,
-                                                          byteCount: image.data.count, sourceApp: sourceApp,
-                                                          sourceBundleID: sourceBundleID, limit: options.maxImageItems)
-        if let newItem = result.storedItem {
-            // 写文件失败则放弃记录，保持列表与磁盘一致。
-            guard imageStore.write(image.data, for: newItem) else { return }
+            pixelWidth: image.pixelWidth, pixelHeight: image.pixelHeight, byteCount: image.data.count,
+            sourceApp: sourceApp, sourceBundleID: sourceBundleID, limit: options.maxImageItems)
+        guard let item = result.items.first, item.contentHash == image.contentHash else { return }
+        let saved = await withCheckedContinuation { continuation in
+            storageQueue.async { [imageStore] in
+                if result.storedItem == nil, let url = imageStore.fileURL(for: item),
+                   (try? Data(contentsOf: url)) == image.data {
+                    continuation.resume(returning: true)
+                } else {
+                    continuation.resume(returning: imageStore.write(image.data, for: item))
+                }
+            }
         }
-        // 新条目写入完毕后再切换列表；被淘汰条目（含去重截断挤掉的）由 applyImages 统一删文件。
-        applyImages(result.items)
+        guard saved else {
+            Self.storageLog.error("Failed to store clipboard image.")
+            return
+        }
+        guard token == imageGeneration, options.maxImageItems > 0,
+              result.storedItem != nil || images.contains(where: { $0.id == item.id }) else {
+            if result.storedItem != nil { imageStore.delete(item) }
+            return
+        }
+        // 写入期间撤销可能恢复同一内容，继续保持哈希唯一。
+        let updated = [item] + images.filter { $0.contentHash != item.contentHash }
+        applyImages(ClipboardImageHistoryLogic.trimmed(updated, limit: options.maxImageItems))
         persist()
         resizePanelIfNeeded()
         clampSelectionToVisibleCount()
@@ -71,13 +112,14 @@ extension ClipboardController {
         guard let index = images.firstIndex(where: { $0.id == item.id }) else { return }
         recordDeleted(.image(item, index: index))
         applyImages(ClipboardImageHistoryLogic.removing(images, id: item.id), deferringDeletionOf: item.id)
-        persist()
+        persist(deferImage: item)
         resizePanelIfNeeded()
         clampSelectionToVisibleCount()
     }
 
     /// 清空图片列表并删除所有 PNG 文件；文本与收藏列表不受影响。
     func clearImages() {
+        invalidatePendingImages()
         cancelTooltip()
         clearUndo()
         applyImages([])

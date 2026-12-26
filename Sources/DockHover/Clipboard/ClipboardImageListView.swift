@@ -13,7 +13,7 @@ struct ClipboardImageListView: View {
             ClipboardImageRow(item: item,
                               index: index + 1,
                               selected: index == controller.selectedIndex,
-                              thumbnail: controller.thumbnail(for: item),
+                              store: controller.imageStore,
                               onCopy: { controller.copyImage(item) },
                               onDelete: { controller.removeImage(item) },
                               onHoverChange: { inside in

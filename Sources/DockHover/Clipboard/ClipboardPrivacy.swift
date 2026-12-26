@@ -16,3 +16,21 @@ enum ClipboardPrivacy {
         }
     }
 }
+
+/// NSPasteboard 没有可靠的来源 PID。保留两次轮询之间所有前台应用，遇到被忽略应用时保守跳过。
+struct ClipboardSourceTracker {
+    private var candidates = Set<String>()
+
+    mutating func activated(_ id: String?) {
+        if let id { candidates.insert(id) }
+    }
+
+    mutating func finishInterval(current: String?, ignored: [String]) -> Bool {
+        activated(current)
+        defer {
+            candidates.removeAll(keepingCapacity: true)
+            activated(current)
+        }
+        return !candidates.isDisjoint(with: ignored) || (current == nil && !ignored.isEmpty)
+    }
+}

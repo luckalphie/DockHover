@@ -8,7 +8,7 @@ import os
 final class DockHoverController {
     let model = PreviewModel()
     private let preferences: AppPreferences
-    private let permissions: PermissionStore
+    let permissions: PermissionStore
     private let dock = DockObserver()
     private let providers: AppProviderRegistry
     let catalog: WindowCatalog
@@ -17,19 +17,17 @@ final class DockHoverController {
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Preview")
     private var panel: OverlayPanel!
     private var timer: Timer?
-    private var refreshTask: Task<Void, Never>?
     private var target: DockTarget?
-    private var windowOwner: WindowOwner?
+    private(set) var windowOwner: WindowOwner?
     private var subscriptions = Set<AnyCancellable>()
     private var lastPoint: CGPoint?
     private var lastDockTarget: DockTarget?
     private var nextHitTest: TimeInterval = 0
     private var nextRefresh: TimeInterval = 0
-    private var pageTask: Task<Void, Never>?
-    private var sources: [CGWindowID: SCWindow] = [:]
     private lazy var previewObserver = WindowFocusObserver { [weak self] _ in self?.windowsChanged() }
     var onPrivacyReset: (() -> Void)?
-    private var session = UUID()
+    var previewSession = PreviewSession()
+    var session: UUID { previewSession.id }
     private var hover = HoverIntent()
     private var eventMonitors: [Any] = []
     /// 为显示其它图标预览而合成 Esc 关闭 Dock 菜单后，等菜单真正消失再显示预览。
@@ -172,8 +170,12 @@ final class DockHoverController {
             hover.reset()
             return
         }
-        if let target, now >= nextRefresh, refreshTask == nil {
+        if let target, now >= nextRefresh, previewSession.refreshTask == nil {
             startRefreshing(target.application)
+        }
+        if panel.isVisible, permissions.screenCapture, !model.requiresScreenPermission, previewSession.pageTask == nil, !model.isOperating,
+           model.visibleWindows.contains(where: { !$0.isMinimized && previewSession.schedule.isDue($0.id, now: now) }) {
+            loadVisiblePage()
         }
         let point = NSEvent.mouseLocation
         if hover.suppressedUntilExit {
@@ -245,16 +247,16 @@ final class DockHoverController {
     }
 
     private func startRefreshing(_ application: NSRunningApplication) {
-        guard refreshTask == nil, !model.isOperating else { return }
+        guard previewSession.refreshTask == nil, !model.isOperating else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now >= messageExpiresAt else { return }
         nextRefresh = now + 6
         let currentSession = session
         let owner = providers.owner(for: application)
-        refreshTask = Task { [weak self] in
+        previewSession.refreshTask = Task { [weak self] in
             guard let self else { return }
             await refreshWindows(for: owner, session: currentSession)
-            if session == currentSession { refreshTask = nil }
+            if session == currentSession { previewSession.refreshTask = nil }
         }
     }
 
@@ -276,10 +278,10 @@ final class DockHoverController {
             do {
                 let shareable = try await capture.loadShareableWindows(for: pid)
                 guard session == currentSession, !Task.isCancelled else { return }
-                sources.removeAll(keepingCapacity: true)
+                previewSession.sources.removeAll(keepingCapacity: true)
                 for window in shareable where !discovery.rejected.contains(window.windowID) {
                     let id = Int(window.windowID)
-                    sources[window.windowID] = window
+                    previewSession.sources[window.windowID] = window
                     let location = byID[id]
                     let title = window.title.flatMap { $0.isEmpty ? nil : $0 } ?? location?.title ?? ""
                     descriptors[id] = WindowDescriptor(id: id, title: title, frame: window.frame, windowNumber: window.windowID,
@@ -292,7 +294,7 @@ final class DockHoverController {
                 guard session == currentSession, !Task.isCancelled else { return }
                 capture.logPreviewResult(for: application, stage: "windowList", result: "unavailable", error: error)
                 unavailable = true
-                sources.removeAll()
+                previewSession.sources.removeAll()
                 permissions.refresh()
             }
         }
@@ -314,10 +316,11 @@ final class DockHoverController {
         scoped = await catalog.restoreElements(for: scoped, pid: pid)
         let grouped = await catalog.groupedWindows(WindowCatalog.orderedByCreation(scoped), for: application, locations: locations)
         guard session == currentSession, !Task.isCancelled, !model.isOperating else { return }
-        model.requiresScreenPermission = !permissions.screenCapture
-        model.captureSourceListUnavailable = unavailable
         // 仅前台 App 的焦点窗口算全局激活窗口；后台 App 在每个 Dock 悬停时都有自己的 AX 焦点窗口，不能都高亮。
         let focused = application.isActive ? await catalog.focusedWindow(for: application)?.0 : nil
+        guard session == currentSession, !Task.isCancelled, !model.isOperating, !application.isTerminated else { return }
+        model.requiresScreenPermission = !permissions.screenCapture
+        model.captureSourceListUnavailable = unavailable
         model.focusedWindowNumber = PreviewModel.globalActiveWindowNumber(applicationIsActive: application.isActive,
                                                                          focused: focused)
         model.windows = grouped
@@ -325,48 +328,12 @@ final class DockHoverController {
         model.page = min(model.page, model.pageCount - 1)
         model.message = nil
         let live = Set(grouped.map(\.id))
+        previewSession.schedule.retain(live)
         model.thumbnails = model.thumbnails.filter { live.contains($0.key) }
         guard !grouped.isEmpty else { panel.orderOut(nil); return }
         positionPanel()
         if !panel.isVisible { panel.orderFrontRegardless() }
         loadVisiblePage()
-    }
-
-    private func loadVisiblePage() {
-        guard pageTask == nil, let owner = windowOwner, permissions.screenCapture else { return }
-        let application = owner.application
-        let currentSession = session
-        let generation = foregroundCache.thumbnailStore.generation
-        pageTask = Task { [weak self] in
-            guard let self else { return }
-            defer { if session == currentSession { pageTask = nil } }
-            while session == currentSession, !Task.isCancelled, !model.isOperating, permissions.screenCapture,
-                  generation == foregroundCache.thumbnailStore.generation, !application.isTerminated,
-                  let window = model.visibleWindows.first(where: { self.model.thumbnails[$0.id] == nil && !$0.isMinimized }) {
-                guard let number = window.windowNumber else {
-                    model.thumbnails[window.id] = Thumbnail(image: nil, state: .unavailable)
-                    continue
-                }
-                let cached = foregroundCache.thumbnail(pid: application.processIdentifier, windowID: number)
-                let thumbnail = await capture.capturePreview(window, source: sources[number], cached: cached,
-                                                             catalog: catalog, application: application)
-                guard session == currentSession, !Task.isCancelled, generation == foregroundCache.thumbnailStore.generation,
-                      !application.isTerminated else { return }
-                guard thumbnail.state != .permissionRequired, CGPreflightScreenCaptureAccess() else {
-                    permissions.refresh()
-                    if session == currentSession {
-                        foregroundCache.clear()
-                        onPrivacyReset?()
-                        model.requiresScreenPermission = true
-                        model.thumbnails = [:]
-                    }
-                    return
-                }
-                guard model.windows.contains(where: { $0.id == window.id }) else { continue }
-                foregroundCache.store(thumbnail, pid: application.processIdentifier, windowID: number)
-                model.thumbnails[window.id] = thumbnail
-            }
-        }
     }
 
     private func positionPanel() {
@@ -384,12 +351,7 @@ final class DockHoverController {
     func dismiss(suppress: Bool = false) {
         if suppress { hover.suppressUntilExit() }
         guard target != nil || panel.isVisible else { return }
-        session = UUID()
-        refreshTask?.cancel()
-        refreshTask = nil
-        pageTask?.cancel()
-        pageTask = nil
-        sources.removeAll()
+        previewSession.reset()
         previewObserver.stop()
         target = nil
         windowOwner = nil
@@ -414,7 +376,9 @@ final class DockHoverController {
         for _ in 0..<15 {
             try await Task.sleep(for: .milliseconds(100))
             guard session == actionSession, !Task.isCancelled else { return }
-            if await catalog.isWindowPresent(window, application: application) == false {
+            let present = await catalog.isWindowPresent(window, application: application)
+            guard session == actionSession, !Task.isCancelled else { return }
+            if !present {
                 removeClosedCard(window)
                 return
             }

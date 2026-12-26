@@ -12,33 +12,52 @@ final class NetworkTrafficTracker {
     private let resourceSampler = AppResourceSampler()
     private var lastPollAt: TimeInterval?
 
+    typealias Rates = [pid_t: (upload: Double, download: Double)]
+    typealias Reader = @Sendable () -> [pid_t: PerAppNetworkSampler.Counters]?
+    private let queue = DispatchQueue(label: "DockHover.nettop", qos: .utility)
+    private let read: Reader
+    private var generation = UUID()
+    private(set) var inFlight = false
+
+    init(read: @escaping Reader = { PerAppNetworkSampler.readSnapshot() }) {
+        self.read = read
+    }
+
     /// 清空历史与速率基线（停用系统监控时调用）。
     func reset() {
-        sampler.reset()
+        resetBaseline()
         history.reset()
-        lastPollAt = nil
     }
 
     /// 只重置速率基线、保留历史（睡眠 / 唤醒后调用）。
     func resetBaseline() {
+        generation = UUID()
         sampler.reset()
         lastPollAt = nil
     }
 
     /// 距离上次采样不足 `minimumInterval` 时跳过；面板打开时的高频采样会自然替代后台采样。
     func pollIfDue(minimumInterval: TimeInterval = backgroundInterval,
-                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [pid_t: (upload: Double, download: Double)]? {
-        if let lastPollAt, now - lastPollAt < minimumInterval { return nil }
-        return poll(now: now)
-    }
-
-    /// 拉取一次快照。第一次只建立基线并返回 nil。
-    func poll(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [pid_t: (upload: Double, download: Double)]? {
+                   now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                   completion: (@MainActor @Sendable (Rates) -> Void)? = nil) {
+        guard !inFlight else { return }
+        if let lastPollAt, now - lastPollAt < minimumInterval { return }
         lastPollAt = now
-        guard let result = sampler.poll(now: now) else { return nil }
-        let appBytes = resourceSampler.networkTraffic(from: result.byteDeltas)
-        history.record(appBytes, at: now)
-        return result.rates
+        inFlight = true
+        let token = generation
+        queue.async { [weak self, read] in
+            let snapshot = read()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.inFlight = false
+                // 睡眠或禁用后，旧快照不能成为下次采样的基线。
+                guard token == self.generation, let snapshot,
+                      let result = self.sampler.consume(snapshot, now: now) else { return }
+                let bytes = self.resourceSampler.networkTraffic(from: result.byteDeltas)
+                self.history.record(bytes, at: now)
+                completion?(result.rates)
+            }
+        }
     }
 
     func totals(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [String: UInt64] {

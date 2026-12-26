@@ -5,15 +5,14 @@ import os
 /// 记录空标题 / undefined 标题窗口的出现情况（同窗口只记一次），便于后续决定如何处理。
 private enum WindowTitleLog {
     static let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "WindowAdmission")
-    private static let lock = NSLock()
-    private static var logged = Set<String>()
+    private static let entries = OSAllocatedUnfairLock(initialState: Set<String>())
 
     static func record(pid: pid_t, number: CGWindowID?, frame: CGRect, reason: String) {
         let key = "\(pid)-\(number ?? 0)-\(reason)"
-        lock.lock()
-        if logged.count >= 512 { logged.removeAll(keepingCapacity: true) }
-        let first = logged.insert(key).inserted
-        lock.unlock()
+        let first = entries.withLock { logged in
+            if logged.count >= 512 { logged.removeAll(keepingCapacity: true) }
+            return logged.insert(key).inserted
+        }
         guard first else { return }
         logger.notice("window title fallback pid=\(pid, privacy: .public) number=\(number ?? 0, privacy: .public) reason=\(reason, privacy: .public) size=\(Int(frame.width), privacy: .public)x\(Int(frame.height), privacy: .public)")
     }

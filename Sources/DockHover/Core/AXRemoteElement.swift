@@ -28,17 +28,9 @@ enum AXRemoteElement {
     private typealias CreateWithRemoteToken = @convention(c) (CFData) -> Unmanaged<AXUIElement>?
     private typealias GetWindowID = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
 
-    private static let createWithRemoteToken: CreateWithRemoteToken? = {
-        guard let handle = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_NOW),
-              let symbol = dlsym(handle, "_AXUIElementCreateWithRemoteToken") else { return nil }
-        return unsafeBitCast(symbol, to: CreateWithRemoteToken.self)
-    }()
+    private static let createWithRemoteToken: CreateWithRemoteToken? = SystemSymbols.accessibility.resolve("_AXUIElementCreateWithRemoteToken", as: CreateWithRemoteToken.self)
 
-    private static let getWindowID: GetWindowID? = {
-        guard let handle = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_NOW),
-              let symbol = dlsym(handle, "_AXUIElementGetWindow") else { return nil }
-        return unsafeBitCast(symbol, to: GetWindowID.self)
-    }()
+    private static let getWindowID: GetWindowID? = SystemSymbols.accessibility.resolve("_AXUIElementGetWindow", as: GetWindowID.self)
 
     /// 构造远程 token（纯函数，便于单测字节布局）。
     static func token(pid: pid_t, elementID: UInt64) -> Data {

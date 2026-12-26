@@ -157,7 +157,27 @@ struct ClipboardImageHistoryTests {
         #expect(ClipboardImagePasteboard.pastedImage(pngData: Data([0x01, 0x02, 0x03])) == nil)
     }
 
-    @Test("从剪贴板读取 TIFF 图片并转成 PNG 记录")
+    @Test("TIFF 与 PNG 可离线往返转换")
+    func bitmapConversion() throws {
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 6, pixelsHigh: 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let tiff = try #require(rep.representation(using: .tiff, properties: [:]))
+        let image = try #require(ClipboardImagePasteboard.convert(png: nil, tiff: tiff))
+        #expect(image.pixelWidth == 6)
+        #expect(image.pixelHeight == 2)
+        let restored = try #require(ClipboardImagePasteboard.tiffData(fromPNG: image.data))
+        #expect(NSBitmapImageRep(data: restored)?.pixelsWide == 6)
+    }
+
+    private static var pasteboardAvailable: Bool {
+        let probe = NSPasteboard.withUniqueName()
+        defer { probe.releaseGlobally() }
+        probe.clearContents()
+        return probe.setString("probe", forType: .string) && probe.string(forType: .string) == "probe"
+    }
+
+    @Test("从剪贴板读取 TIFF 图片并转成 PNG 记录", .enabled(if: pasteboardAvailable, "需要系统剪贴板服务"))
     func readsImageFromPasteboard() {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -178,7 +198,7 @@ struct ClipboardImageHistoryTests {
         }
     }
 
-    @Test("写回剪贴板：PNG 立即可读，TIFF 在读取时按需转换")
+    @Test("写回剪贴板：PNG 立即可读，TIFF 在读取时按需转换", .enabled(if: pasteboardAvailable, "需要系统剪贴板服务"))
     func pasteboardItemProvidesPNGAndLazyTIFF() {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
@@ -200,4 +220,14 @@ struct ClipboardImageHistoryTests {
         #expect(decoded.pixelsWide == 8)
         #expect(decoded.pixelsHigh == 5)
     }
+}
+
+@Test("两次轮询之间短暂激活被忽略应用也跳过，下一轮恢复")
+func clipboardSwitchPrivacy() {
+    var tracker = ClipboardSourceTracker()
+    tracker.activated("secret")
+    tracker.activated("browser")
+    #expect(tracker.finishInterval(current: "editor", ignored: ["secret"]) == true)
+    #expect(!tracker.finishInterval(current: "editor", ignored: ["secret"]) == true)
+    #expect(tracker.finishInterval(current: nil, ignored: ["secret"]) == true)
 }

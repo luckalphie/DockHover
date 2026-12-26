@@ -11,17 +11,9 @@ enum WindowServerFront {
     /// 用户操作级的窗口前置模式。
     private static let userGeneratedWindowMode: UInt32 = 0x200
 
-    private static let setFrontProcessWindowFunction: SetFrontProcessWindowFunction? = {
-        guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-              let symbol = dlsym(skyLight, "_SLPSSetFrontProcessWithOptions") else { return nil }
-        return unsafeBitCast(symbol, to: SetFrontProcessWindowFunction.self)
-    }()
+    private static let setFrontProcessWindowFunction: SetFrontProcessWindowFunction? = SystemSymbols.skyLight.resolve("_SLPSSetFrontProcessWithOptions", as: SetFrontProcessWindowFunction.self)
 
-    private static let postEventRecordFunction: PostEventRecordFunction? = {
-        guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY),
-              let symbol = dlsym(skyLight, "SLPSPostEventRecordTo") else { return nil }
-        return unsafeBitCast(symbol, to: PostEventRecordFunction.self)
-    }()
+    private static let postEventRecordFunction: PostEventRecordFunction? = SystemSymbols.skyLight.resolve("SLPSPostEventRecordTo", as: PostEventRecordFunction.self)
 
     /// 前置调用的结果，供调用方记录诊断日志。
     struct Outcome {

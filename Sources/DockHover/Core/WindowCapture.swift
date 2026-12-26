@@ -17,12 +17,6 @@ private typealias SLSWindowIteratorGetAlphaFunction = @convention(c) (CFTypeRef)
 private let stageManagerSurfaceTags: UInt64 = 0x3 << 56
 private let legacyStageManagerSurfaceTag: UInt64 = 1 << 60
 
-private func skyLightSymbol<T>(_ name: String, as type: T.Type) -> T? {
-    guard let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW),
-          let symbol = dlsym(handle, name) else { return nil }
-    return unsafeBitCast(symbol, to: type)
-}
-
 enum ThumbnailState: Equatable {
     case loading, ready, corrected, cached, minimized, unavailable, permissionRequired
 
@@ -48,16 +42,16 @@ final class WindowCapture: @unchecked Sendable {
     private let perspective = StageManagerPerspective()
     private static let thumbnailBounds = CGSize(width: 720, height: 480)
 
-    private static let cgsMainConnection = skyLightSymbol("CGSMainConnectionID", as: CGSMainConnectionFunction.self)
-    private static let cgsCaptureWindowList = skyLightSymbol("CGSHWCaptureWindowList", as: CGSHWCaptureWindowListFunction.self)
-    private static let slsQueryWindows = skyLightSymbol("SLSWindowQueryWindows", as: SLSWindowQueryWindowsFunction.self)
-    private static let slsCopyWindows = skyLightSymbol("SLSWindowQueryResultCopyWindows", as: SLSWindowQueryResultCopyWindowsFunction.self)
-    private static let slsAdvance = skyLightSymbol("SLSWindowIteratorAdvance", as: SLSWindowIteratorAdvanceFunction.self)
-    private static let slsWindowID = skyLightSymbol("SLSWindowIteratorGetWindowID", as: SLSWindowIteratorGetWindowIDFunction.self)
-    private static let slsAttributes = skyLightSymbol("SLSWindowIteratorGetAttributes", as: SLSWindowIteratorGetAttributesFunction.self)
-    private static let slsTags = skyLightSymbol("SLSWindowIteratorGetTags", as: SLSWindowIteratorGetTagsFunction.self)
-    private static let slsParentID = skyLightSymbol("SLSWindowIteratorGetParentID", as: SLSWindowIteratorGetParentIDFunction.self)
-    private static let slsAlpha = skyLightSymbol("SLSWindowIteratorGetAlpha", as: SLSWindowIteratorGetAlphaFunction.self)
+    private static let cgsMainConnection = SystemSymbols.skyLight.resolve("CGSMainConnectionID", as: CGSMainConnectionFunction.self)
+    private static let cgsCaptureWindowList = SystemSymbols.skyLight.resolve("CGSHWCaptureWindowList", as: CGSHWCaptureWindowListFunction.self)
+    private static let slsQueryWindows = SystemSymbols.skyLight.resolve("SLSWindowQueryWindows", as: SLSWindowQueryWindowsFunction.self)
+    private static let slsCopyWindows = SystemSymbols.skyLight.resolve("SLSWindowQueryResultCopyWindows", as: SLSWindowQueryResultCopyWindowsFunction.self)
+    private static let slsAdvance = SystemSymbols.skyLight.resolve("SLSWindowIteratorAdvance", as: SLSWindowIteratorAdvanceFunction.self)
+    private static let slsWindowID = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetWindowID", as: SLSWindowIteratorGetWindowIDFunction.self)
+    private static let slsAttributes = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetAttributes", as: SLSWindowIteratorGetAttributesFunction.self)
+    private static let slsTags = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetTags", as: SLSWindowIteratorGetTagsFunction.self)
+    private static let slsParentID = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetParentID", as: SLSWindowIteratorGetParentIDFunction.self)
+    private static let slsAlpha = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetAlpha", as: SLSWindowIteratorGetAlphaFunction.self)
 
     func loadShareableWindows(for pid: pid_t) async throws -> [SCWindow] {
         try await loadShareableWindows(for: Set([pid]))

@@ -76,7 +76,7 @@ A separate menu bar item refreshes every second with CPU usage, memory, temperat
 A separate menu bar icon records recently copied plain text (up to 100 items, stored locally) and copied images (10 by default, configurable), with search, Recent, Favorites and Images tabs, and click-to-copy.
 
 - **Quick actions**: Right-click to favorite or delete (five-second undo); ⌘F favorites the selection and ⌘⌫ deletes it. Images live in their own list with click-to-copy, right-click delete and clear, and no favorites.
-- **Privacy filters**: Passwords and concealed pasteboard content are skipped automatically; maximum item length and ignored apps are configurable.
+- **Privacy filters**: DockHover skips recognized sensitive pasteboard types. Plain text passwords may still be recorded. Ignored apps are inferred from foreground activity and cannot cover every background copy; maximum item length and ignored apps are configurable.
 - **Easy browsing**: The panel grows up to half the screen height, hovering a long item shows its full text, and every reopen returns to Recent.
 
 ## Documentation

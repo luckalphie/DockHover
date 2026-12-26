@@ -61,6 +61,12 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     var preferenceSink: AnyCancellable?
     var optionSinks = Set<AnyCancellable>()
     var timer: Timer?
+    let storageQueue = DispatchQueue(label: "DockHover.clipboard.storage", qos: .utility)
+    var storageWritable = true
+    var pendingDeletion: [URL] = []
+    var imageGeneration = UUID()
+    var imageTask: Task<Void, Never>?
+    private var sourceTracker = ClipboardSourceTracker()
     var lastChangeCount = NSPasteboard.general.changeCount
     var isEnabled = false
     var lastHiddenAt = Date.distantPast
@@ -159,9 +165,9 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         self.preferences = preferences
         let resolvedOptions = options ?? ClipboardOptions()
         self.options = resolvedOptions
-        let resolvedStore = imageStore ?? ClipboardImageStore()
-        self.imageStore = resolvedStore
         let resolvedDirectory = supportDirectory ?? Self.defaultSupportDirectoryForCurrentProcess()
+        let resolvedStore = imageStore ?? ClipboardImageStore(directory: resolvedDirectory?.appendingPathComponent("ClipboardImages"))
+        self.imageStore = resolvedStore
         self.supportDirectory = resolvedDirectory
         super.init()
         let stored = Self.loadPersisted(from: resolvedDirectory)
@@ -170,28 +176,17 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         // 图片列表按持久化的元数据原样恢复（按上限截断），不因 PNG 文件暂时缺失而丢弃条目：
         // 文件缺失时条目仍保留（行内显示占位图），避免重启时被静默清空且随后被 persist 覆盖写回。
         images = ClipboardImageHistoryLogic.trimmed(stored.images, limit: resolvedOptions.maxImageItems)
-        if stored.images.isEmpty {
-            // 自愈：持久化元数据为空但图片目录里还留着 PNG（例如上次异常退出时元数据被写空/写坏）。
-            // 必须在残留清理之前尝试，否则这些 PNG 会被当成无主文件删掉。
-            // 按文件名里的条目 ID 与文件创建时间重建元数据，尺寸与字节数从 PNG 读取；无法读取的文件跳过。
-            let recovered = resolvedStore.recoverOrphanItems()
-            if !recovered.isEmpty {
-                images = ClipboardImageHistoryLogic.trimmed(recovered, limit: resolvedOptions.maxImageItems)
-                persist()
-                resolvedStore.removeOrphans(keeping: images)
-            } else {
-                resolvedStore.removeOrphans(keeping: stored.images)
-            }
-        } else {
-            // 启动清理：只删除不再被任何已记录条目引用的残留 PNG（包括超出上限的旧条目文件）。
-            // 这里用完整持久化列表而不是截断后的 `images`，避免把超限条目的 PNG 误删成无主文件。
-            resolvedStore.removeOrphans(keeping: stored.images)
-            if images != stored.images {
-                // 截断（例如用户调小了图片上限）是启动期间唯一允许改动持久化列表的时机：
-                // 立刻写回，避免后续任何一次 persist（复制文本、删除条目等）把截断结果以外的东西覆盖回去。
-                persist()
-                // 被截断条目的 PNG 此时已不再被持久化列表引用，按残留文件一并清理（先写回再删，避免中途崩溃留下悬空引用）。
-                resolvedStore.removeOrphans(keeping: images)
+        storageWritable = stored.writable
+        // 明确写入的空数组代表用户已经删除全部图片。只有缺失记录或损坏时才重建。
+        if stored.recoverImages {
+            images = ClipboardImageHistoryLogic.trimmed(resolvedStore.recoverOrphanItems(), limit: resolvedOptions.maxImageItems)
+        }
+        if stored.writable {
+            resolvedStore.removeExpiredUndoFiles()
+            if images == stored.images || saveInitialHistory() {
+                if !stored.recoverImages || !images.isEmpty {
+                    resolvedStore.removeOrphans(keeping: images)
+                }
             }
         }
         observeOptions()
@@ -212,6 +207,8 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
     func stop() {
         closeAllPinnedImages()
         setEnabled(false)
+        clearUndo()
+        flushPersistence()
         preferenceSink?.cancel()
         preferenceSink = nil
     }
@@ -310,6 +307,10 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
 
     private func startMonitoring() {
         guard timer == nil else { return }
+        sourceTracker = ClipboardSourceTracker()
+        sourceTracker.activated(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sourceActivated(_:)),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.pollPasteboard() }
         }
@@ -317,26 +318,33 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
         self.timer = timer
     }
 
+    @objc private func sourceActivated(_ event: Notification) {
+        let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        sourceTracker.activated(app?.bundleIdentifier)
+    }
+
     private func stopMonitoring() {
+        NSWorkspace.shared.notificationCenter.removeObserver(self, name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        invalidatePendingImages()
         timer?.invalidate()
         timer = nil
     }
 
     private func pollPasteboard() {
+        guard isEnabled else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        let ignored = sourceTracker.finishInterval(current: front?.bundleIdentifier, ignored: options.ignoredBundleIDs)
         let pasteboard = NSPasteboard.general
         let changeCount = pasteboard.changeCount
         guard changeCount != lastChangeCount else { return }
         lastChangeCount = changeCount
         let types = (pasteboard.types ?? []).map(\.rawValue)
         guard !ClipboardPrivacy.shouldIgnore(types: types) else { return }
-        let front = NSWorkspace.shared.frontmostApplication
-        guard front?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
-        // 忽略指定应用：来自这些应用的复制不记录。
-        if let bundleID = front?.bundleIdentifier, options.ignoredBundleIDs.contains(bundleID) { return }
+        guard !ignored, front?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         // 文本优先：带文本的内容（例如表格单元格）仍按文本记录；纯图片（截图、网页图片）记录到图片列表。
         if let text = pasteboard.string(forType: .string) {
             // 记录时清除两端的空白字符（含换行）；超过单条最大长度的文本不记录。
-            guard let trimmed = ClipboardHistoryLogic.normalized(text, maxLength: options.maxItemLength) else { return }
+            guard pasteboard.changeCount == changeCount, let trimmed = ClipboardHistoryLogic.normalized(text, maxLength: options.maxItemLength) else { return }
             items = ClipboardHistoryLogic.inserting(items, text: trimmed, sourceApp: front?.localizedName,
                                                     sourceBundleID: front?.bundleIdentifier,
                                                     limit: options.maxHistoryItems,
@@ -345,8 +353,9 @@ final class ClipboardController: NSObject, ObservableObject, NSWindowDelegate {
             resizePanelIfNeeded()
             return
         }
-        if let image = ClipboardImagePasteboard.pastedImage(from: pasteboard) {
-            recordImage(image, sourceApp: front?.localizedName, sourceBundleID: front?.bundleIdentifier)
-        }
+        let png = pasteboard.data(forType: .png).flatMap { ClipboardImagePasteboard.pixelSize(of: $0) == nil ? nil : $0 }
+        let tiff = png == nil ? pasteboard.data(forType: .tiff) : nil
+        guard pasteboard.changeCount == changeCount, png != nil || tiff != nil else { return }
+        enqueueImage(png: png, tiff: tiff, sourceApp: front?.localizedName, sourceBundleID: front?.bundleIdentifier)
     }
 }

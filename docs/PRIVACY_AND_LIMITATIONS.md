@@ -11,7 +11,7 @@
 | Window titles and thumbnails | Kept in memory for preview and switcher; never uploaded or saved to disk. Excluded apps are skipped. |
 | Keyboard input | Not saved. |
 | Thumbnail cache | Shared in-memory history of up to 30 normal images or 40 MiB, whichever comes first; cleared on lock, sleep, pause, disabling caching, changing exclusions, or losing permission. Reusing an image does not extend its 60-second freshness window. |
-| Clipboard History | Recently copied plain text (up to 100 items) stored in `clipboard.json` and copied images (10 by default, configurable) saved as PNG files under `Application Support/DockHover/ClipboardImages/`, all local. Passwords and concealed pasteboard content are skipped automatically. |
+| Clipboard History | Recently copied plain text (up to 100 items) stored in `clipboard.json` and copied images (10 by default, configurable) saved as PNG files under `Application Support/DockHover/ClipboardImages/`, all local. DockHover skips recognized sensitive pasteboard types. Plain text passwords may still be recorded. Ignored apps are inferred from foreground activity and cannot cover every background copy. |
 | System Monitor | Reads CPU, memory, process list, and network statistics locally; needs no extra permission, sends no data, and writes nothing to disk. Sampling stops when the monitor is off. |
 | Updates | Manual checks contact GitHub Releases through Sparkle. |
 

@@ -77,6 +77,12 @@ struct ThumbnailStoreTests {
         #expect(store.count == 1)
     }
 
+    @Test("WindowServer 集成：排除无效窗口号",
+          .enabled(if: CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) != nil, "需要 WindowServer"))
+    func windowServerQuery() {
+        #expect(ThumbnailStore.liveWindowIDs([0xFFFF_FFFE]) == [])
+    }
+
     @Test("清理已关闭窗口时保留 AX key 条目")
     func removesClosedWindowsKeepsAccessibilityKeys() {
         let store = ThumbnailStore()
@@ -85,7 +91,12 @@ struct ThumbnailStoreTests {
         store.store(image: sampleImage(), key: closed, pid: 13, at: 100)
         store.store(image: sampleImage(), key: axKey, pid: 13, at: 100)
 
-        store.removeClosedWindows()
+        store.removeClosedWindows { _ in nil }
+        #expect(store.entry(for: closed, pid: 13) != nil)
+        store.removeClosedWindows { numbers in
+            #expect(numbers == [0xFFFF_FFFE])
+            return []
+        }
         #expect(store.entry(for: closed, pid: 13) == nil)
         #expect(store.entry(for: axKey, pid: 13) != nil)
     }

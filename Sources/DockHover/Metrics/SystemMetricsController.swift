@@ -82,7 +82,7 @@ final class SystemMetricsController: NSObject {
             installStatusItem()
             sampler.reset()
             traffic.reset()
-            _ = traffic.pollIfDue(minimumInterval: 0)
+            traffic.pollIfDue(minimumInterval: 0)
             refresh()
             startTimer()
         } else {
@@ -131,7 +131,7 @@ final class SystemMetricsController: NSObject {
         guard isEnabled else { return }
         metricsPanel?.handleTimerTick()
         // 面板关闭时每 30 秒采一次后台流量；面板网速页打开时每秒采样会自然替代它。
-        _ = traffic.pollIfDue()
+        traffic.pollIfDue()
         guard displayOptions.hasAnyMetric else { return }
         snapshot = sampler.sample(options: displayOptions)
         refreshImage()
