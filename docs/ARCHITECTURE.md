@@ -28,7 +28,7 @@ docs/
                                 Acceptance checklist
 ```
 
-`Package.swift` defines two executable targets (`DockHover`, `DockHoverLauncher`) and two library-ish targets (`LauncherShared`, and the `DockHoverTests` test target). The Swift language mode is 5, while `swift-tools-version` is 6.0.
+`Package.swift` defines two executable targets (`DockHover`, `DockHoverLauncher`), a shared library (`LauncherShared`), and a test target (`DockHoverTests`). All four use Swift 6 language mode with Swift tools 6.2 or later.
 
 ## Source modules inside `Sources/DockHover`
 
@@ -197,11 +197,18 @@ The switcher enumerates real windows by process, so it does not use `WindowOwner
 
 ## Concurrency model
 
-- **`WindowCatalog` is an `actor`**: window caches, grouping, restore and focus orchestration are serialized. Long scans (`AXRemoteElement.windowElements`) run on `Task.detached`; callers `await recoverRemoteElements`.
-- **Controllers are `@MainActor`** (or main-thread confined): `DockHoverController`, `SwitcherController`, their SwiftUI views and timers operate on the main thread.
-- **`AppProviderRegistry` is thread-safe**: entries and compiled snapshots are protected by `OSAllocatedUnfairLock`; `objectWillChange` is forwarded to the main queue when registration happens off the main thread.
-- **`NavigationIntent`** is a lock-protected UUID token; asynchronous focus/activation loops check `isCurrent(_:)` and abort with `CancellationError` when a new navigation action starts.
+- `WindowCatalog` serializes cache updates and coordinates focus. `AXRemoteElement.windowElements` runs on the concurrent executor and transfers the results to the catalog with `sending`. Cancellation stops the scan without caching partial misses.
+- After discovery, the main actor owns the ScreenCaptureKit window references. Shareable window enumeration, pixel checks for new captures, and synchronous SkyLight capture use `@concurrent`.
+- UI controllers, keyboard taps and launcher directory callbacks use the main actor. Their run loop or dispatch queue must remain on the main thread wherever a callback uses `MainActor.assumeIsolated`.
+- `ClipboardImageStore` keeps NSImage caches on the main actor. Background workers write files and downsample bitmaps using immutable configuration.
+- `NavigationIntent` protects a UUID token with a lock. Asynchronous focus and activation loops check `isCurrent(_:)` and abort with `CancellationError` when a new navigation action starts.
 - **`HoverIntent`** is a value-type state machine mutated only from the preview timer on the main thread.
+
+Four types still require manual review when their stored properties change because they use `@unchecked Sendable`.
+
+- `AppProviderRegistry` protects entries and compiled snapshots with `OSAllocatedUnfairLock` and delivers Combine change notifications on the main queue.
+- `SystemSymbols` retains a read-only handle for the lifetime of the process. Loaded function pointers rely on that lifetime.
+- `WindowKey` and `AccessibleWindow` carry opaque AX references. Passing these values across actors does not transfer ownership of the underlying system windows. Keep mutable state in the catalog or in local copies.
 
 ## Tests and build
 

@@ -9,13 +9,13 @@ import CoreGraphics
 enum WindowDiscovery {
     /// AX 读取到的单个窗口；`admitted == nil` 表示该元素未通过统一准入。
     /// 保留未准入元素，让调用方维护自己的已验证缓存（预览侧需要清除失效记录）。
-    struct DiscoveredAXWindow: @unchecked Sendable {
+    struct DiscoveredAXWindow {
         let element: AXUIElement
         let admitted: WindowAdmission.AdmittedWindow?
         let rejectedNumber: CGWindowID?
     }
 
-    enum AXDiscoveryResult: @unchecked Sendable {
+    enum AXDiscoveryResult {
         /// AX 读取成功，数组可能为空。
         case read([DiscoveredAXWindow])
         /// 无辅助功能权限，或 AX 读取失败。

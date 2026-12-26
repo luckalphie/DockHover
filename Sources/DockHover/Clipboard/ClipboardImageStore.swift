@@ -3,10 +3,10 @@ import ImageIO
 
 /// 剪贴板图片的本地存储：PNG 文件读写、残留文件清理与缩略图缓存。
 /// 目录通过初始化注入（默认 Application Support/DockHover/ClipboardImages），便于单元测试。
-// 配置不可变；缓存使用线程安全的 NSCache，文件更新由控制器的串行队列排序。
-final class ClipboardImageStore: @unchecked Sendable {
+/// NSImage 和缓存仅在主执行器使用，文件写入和位图降采样只访问不可变配置。
+@MainActor
+final class ClipboardImageStore {
     let directory: URL?
-    private let fileManager: FileManager
     private let thumbnailMaxPixelSize: CGFloat
     private let thumbnailCache = NSCache<NSString, NSImage>()
     private let previewCache = NSCache<NSString, NSImage>()
@@ -16,10 +16,9 @@ final class ClipboardImageStore: @unchecked Sendable {
     /// 悬停大图预览的最大像素边长（足够覆盖 2x 屏上的大尺寸展示，又不至于解码整张原图）。
     static let defaultPreviewMaxPixelSize: CGFloat = 1600
 
-    init(directory: URL?, fileManager: FileManager = .default,
+    init(directory: URL?,
          thumbnailMaxPixelSize: CGFloat = ClipboardImageStore.defaultThumbnailMaxPixelSize) {
         self.directory = directory
-        self.fileManager = fileManager
         self.thumbnailMaxPixelSize = thumbnailMaxPixelSize
         // 限制内存缓存上限，避免图片上限调大后缓存无限增长。
         thumbnailCache.countLimit = 64
@@ -38,11 +37,11 @@ final class ClipboardImageStore: @unchecked Sendable {
             .appendingPathComponent("ClipboardImages", isDirectory: true)
     }
 
-    func fileURL(for item: ClipboardImageItem) -> URL? {
+    nonisolated func fileURL(for item: ClipboardImageItem) -> URL? {
         directory?.appendingPathComponent("\(item.id.uuidString).png")
     }
 
-    static func undoURL(for file: URL) -> URL {
+    nonisolated static func undoURL(for file: URL) -> URL {
         file.deletingLastPathComponent().appendingPathComponent(".undo", isDirectory: true)
             .appendingPathComponent(file.lastPathComponent)
     }
@@ -50,21 +49,21 @@ final class ClipboardImageStore: @unchecked Sendable {
     func removeExpiredUndoFiles() {
         guard let directory else { return }
         let pending = directory.appendingPathComponent(".undo", isDirectory: true)
-        guard let files = try? fileManager.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil) else { return }
+        guard let files = try? FileManager.default.contentsOfDirectory(at: pending, includingPropertiesForKeys: nil) else { return }
         for file in files where file.pathExtension == "png" && UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil {
-            try? fileManager.removeItem(at: file)
+            try? FileManager.default.removeItem(at: file)
         }
     }
 
     /// 写入 PNG 文件（目录 0700、文件 0600）；失败返回 false，调用方应放弃记录该条目。
     @discardableResult
-    func write(_ data: Data, for item: ClipboardImageItem) -> Bool {
+    nonisolated func write(_ data: Data, for item: ClipboardImageItem) -> Bool {
         guard let directory, let url = fileURL(for: item) else { return false }
         do {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true,
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                             attributes: [.posixPermissions: 0o700])
             try data.write(to: url, options: .atomic)
-            try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             return true
         } catch {
             return false
@@ -80,16 +79,16 @@ final class ClipboardImageStore: @unchecked Sendable {
     func delete(_ item: ClipboardImageItem) {
         invalidateCache(item)
         guard let url = fileURL(for: item) else { return }
-        try? fileManager.removeItem(at: url)
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// 清理图片目录中不再被任何条目引用的残留 PNG 文件。
     func removeOrphans(keeping items: [ClipboardImageItem]) {
         guard let directory,
-              let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
         let referenced = Set(items.map { "\($0.id.uuidString).png" })
         for file in files where file.pathExtension.lowercased() == "png" && !referenced.contains(file.lastPathComponent) {
-            try? fileManager.removeItem(at: file)
+            try? FileManager.default.removeItem(at: file)
         }
     }
 
@@ -98,7 +97,7 @@ final class ClipboardImageStore: @unchecked Sendable {
     /// 按创建时间从新到旧排序，保证恢复后的列表顺序与淘汰顺序正确。无法解析的文件跳过。
     func recoverOrphanItems() -> [ClipboardImageItem] {
         guard let directory,
-              let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [
                   .creationDateKey, .contentModificationDateKey, .fileSizeKey,
               ]) else { return [] }
         var recovered: [ClipboardImageItem] = []
@@ -117,7 +116,6 @@ final class ClipboardImageStore: @unchecked Sendable {
         return recovered.sorted { $0.createdAt > $1.createdAt }
     }
 
-    @MainActor
     func loadBitmap(_ item: ClipboardImageItem, preview: Bool) async -> NSImage? {
         let cache = preview ? previewCache : thumbnailCache
         let key = item.id.uuidString as NSString
@@ -160,7 +158,7 @@ final class ClipboardImageStore: @unchecked Sendable {
         return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
     }
 
-    private func bitmap(_ item: ClipboardImageItem, maxPixelSize: CGFloat) -> CGImage? {
+    nonisolated private func bitmap(_ item: ClipboardImageItem, maxPixelSize: CGFloat) -> CGImage? {
         guard let url = fileURL(for: item),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [

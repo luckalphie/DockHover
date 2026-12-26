@@ -2,6 +2,7 @@ import AppKit
 import Testing
 @testable import DockHover
 
+@MainActor
 @Suite("剪贴板图片本地存储")
 struct ClipboardImageStoreTests {
     private func makeStore() -> (store: ClipboardImageStore, directory: URL) {

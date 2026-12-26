@@ -160,7 +160,7 @@ final class WindowFocusObserver {
         }
     }
 
-    nonisolated private func subscribe(pid: pid_t) async -> AXObserver? {
+    nonisolated private func subscribe(pid: pid_t) async -> sending AXObserver? {
         var observer: AXObserver?
         let callback: AXObserverCallback = { _, element, name, context in
             guard let context else { return }
@@ -219,11 +219,5 @@ final class WindowFocusObserver {
         }
     }
 
-    deinit {
-        for token in workspaceTokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
-        // deinit 非隔离上下文，直接解绑 RunLoop source，不调用 @MainActor 方法。
-        for observer in observers.values {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-        }
-    }
+    isolated deinit { stop() }
 }

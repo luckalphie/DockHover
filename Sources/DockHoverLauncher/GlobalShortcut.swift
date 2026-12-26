@@ -26,6 +26,7 @@ extension LauncherShortcutPreset {
 
 /// Carbon 只用于注册系统快捷键，无需“辅助功能”或“输入监控”权限。
 /// EventHotKeyRef 相当于系统返回的注册句柄，切换设置/销毁对象时必须注销。
+@MainActor
 final class GlobalShortcut {
     var action: (() -> Void)?
     private var hotKey: EventHotKeyRef?
@@ -50,7 +51,7 @@ final class GlobalShortcut {
         return RegisterEventHotKey(UInt32(kVK_Space), preset.modifiers, identifier, GetApplicationEventTarget(), 0, &hotKey) == noErr
     }
 
-    deinit {
+    isolated deinit {
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
     }

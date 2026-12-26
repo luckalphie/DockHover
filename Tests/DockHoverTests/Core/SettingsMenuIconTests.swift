@@ -1,6 +1,7 @@
 import Testing
 @testable import DockHover
 
+@MainActor
 @Suite("设置页图标")
 struct SettingsMenuIconTests {
     @Test("窗口预览设置页图标与主菜单栏图标保持一致，窗口切换器使用叠窗口图标")

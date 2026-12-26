@@ -25,10 +25,7 @@ final class PinnedImageCloseKeyMonitor {
 
     var isInstalled: Bool { tap != nil || localMonitor != nil }
 
-    deinit {
-        // tap 与 source 由 install/uninstall 在主线程成对管理；这里只做兜底关闭。
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-    }
+    isolated deinit { uninstall() }
 
     /// 安装监听。优先使用会话级 CGEvent tap（DockHover 未激活、鼠标悬停固定窗时也能拦截）；
     /// 没有辅助功能权限时退回本地监听（DockHover 自身成为前台时生效）。
@@ -45,7 +42,9 @@ final class PinnedImageCloseKeyMonitor {
             callback: { _, type, event, refcon in
                 guard let refcon else { return Unmanaged.passUnretained(event) }
                 let monitor = Unmanaged<PinnedImageCloseKeyMonitor>.fromOpaque(refcon).takeUnretainedValue()
-                return MainActor.assumeIsolated { monitor.handle(type: type, event: event) }
+                // tap 安装在主 RunLoop，只有吞键决定需要从隔离区返回。
+                let consume = MainActor.assumeIsolated { monitor.handle(type: type, event: event) }
+                return consume ? nil : Unmanaged.passUnretained(event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) {
@@ -122,10 +121,10 @@ final class PinnedImageCloseKeyMonitor {
         }
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handle(type: CGEventType, event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return Unmanaged.passUnretained(event)
+            return false
         }
         let kind: KeyKind = switch type {
         case .keyDown: .keyDown
@@ -136,6 +135,6 @@ final class PinnedImageCloseKeyMonitor {
         let isAutorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         let consume = handle(keyKind: kind, keyCode: keyCode, flags: event.flags,
                              isAutorepeat: isAutorepeat, mouseLocation: NSEvent.mouseLocation)
-        return consume ? nil : Unmanaged.passUnretained(event)
+        return consume
     }
 }

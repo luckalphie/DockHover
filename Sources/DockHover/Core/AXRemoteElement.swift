@@ -45,13 +45,12 @@ enum AXRemoteElement {
     }
 
     /// 为同一进程的多个窗口一次性扫描：找到所有仍缺元素的目标窗口。
-    /// 扫描放在独立任务上执行，避免阻塞调用方的 actor 或主线程。
+    /// 非隔离异步函数在通用执行器扫描，结果一次性交给调用方，保留任务取消信号。
+    @concurrent
     static func windowElements(pid: pid_t, windowIDs: Set<CGWindowID>,
-                               configuration: Configuration = .default) async -> [CGWindowID: AXUIElement] {
+                               configuration: Configuration = .default) async -> sending [CGWindowID: AXUIElement] {
         guard !windowIDs.isEmpty else { return [:] }
-        return await Task.detached(priority: .userInitiated) {
-            scan(pid: pid, windowIDs: windowIDs, configuration: configuration)
-        }.value
+        return scan(pid: pid, windowIDs: windowIDs, configuration: configuration)
     }
 
     private static func scan(pid: pid_t, windowIDs: Set<CGWindowID>,
@@ -64,7 +63,7 @@ enum AXRemoteElement {
         let buffer = NSMutableData(bytes: tokenBytes, length: TokenLayout.size)
         let bytes = buffer.mutableBytes
         var elementID: UInt64 = 0
-        while elementID < configuration.maximumElementID, !remaining.isEmpty, Date() < deadline {
+        while !Task.isCancelled, elementID < configuration.maximumElementID, !remaining.isEmpty, Date() < deadline {
             var id = elementID
             memcpy(bytes.advanced(by: TokenLayout.elementIDOffset), &id, MemoryLayout<UInt64>.size)
             elementID += 1

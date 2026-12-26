@@ -244,4 +244,4 @@ Use a fresh `AppProviderRegistry()` in every test; avoid shared global state. Fo
 - **Sendable**: capability protocols require `Sendable`; providers should be stateless value types or immutable.
 - **Scope limits**: registration is in-process only; there is no external plugin/dylib loading. Built-in providers are still listed explicitly in `AppProviderComposition`. `WindowOwnerProviding` is consumed by preview only, while `WindowTitleProviding` is consumed by both preview and switcher.
 - **Provider matching is exact**: title rules are keyed by exact bundle ID with no version checks; `WebHubProvider` uses the first running non-terminated host process; formatting/parsing is synchronous and side-effect free.
-- **Build settings**: the package uses Swift 5 language mode; provider protocols already require `Sendable`, so keep new provider state immutable.
+- **Build settings**: All targets use Swift 6 language mode. Provider protocols require `Sendable`. Keep new provider state immutable.

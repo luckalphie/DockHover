@@ -153,7 +153,8 @@ final class PermissionStore: ObservableObject {
     }
 
     func requestAccessibility() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        // SDK 将此常量导入为可变 C 全局变量。使用相同的 AX 选项键，避免跨隔离域读取。
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         openPrivacyPane("Privacy_Accessibility")
     }

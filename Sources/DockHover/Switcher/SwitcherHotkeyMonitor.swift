@@ -78,7 +78,9 @@ final class SwitcherHotkeyMonitor {
             callback: { _, type, event, refcon in
                 guard let refcon else { return Unmanaged.passUnretained(event) }
                 let monitor = Unmanaged<SwitcherHotkeyMonitor>.fromOpaque(refcon).takeUnretainedValue()
-                return MainActor.assumeIsolated { monitor.handle(type: type, event: event) }
+                // tap 安装在主 RunLoop，只有吞键决定需要从隔离区返回。
+                let consume = MainActor.assumeIsolated { monitor.handle(type: type, event: event) }
+                return consume ? nil : Unmanaged.passUnretained(event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return false }
@@ -98,17 +100,17 @@ final class SwitcherHotkeyMonitor {
         source = nil
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handle(type: CGEventType, event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             onTapDisabled?()
-            return Unmanaged.passUnretained(event)
+            return false
         }
         if type == .leftMouseDown || type == .rightMouseDown {
             onClick?()
-            return Unmanaged.passUnretained(event)
+            return false
         }
         let swallow = onEvent?(type, event) ?? false
-        return swallow ? nil : Unmanaged.passUnretained(event)
+        return swallow
     }
 }

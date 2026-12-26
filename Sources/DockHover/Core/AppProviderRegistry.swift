@@ -19,7 +19,7 @@ final class AppProviderRegistry: ObservableObject, @unchecked Sendable {
         let provider: any AppProviding
     }
 
-    private struct State: @unchecked Sendable {
+    private struct State: Sendable {
         var entries: [Entry] = []
         var titleFormatter = WindowTitleFormatter(rules: [])
         var ownerResolver = WindowOwnerResolver()

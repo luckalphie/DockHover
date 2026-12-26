@@ -274,6 +274,7 @@ final class ApplicationIcons {
 }
 
 /// FSEvents 递归监听目录，覆盖浏览器网页应用及其他子文件夹；扫描仍由 Model 做防抖。
+@MainActor
 final class ApplicationDirectoryWatcher {
     private let roots: [String]
     private let didChange: () -> Void
@@ -302,24 +303,27 @@ final class ApplicationDirectoryWatcher {
             guard let info else { return }
             let watcher = Unmanaged<ApplicationDirectoryWatcher>.fromOpaque(info).takeUnretainedValue()
             let paths = Unmanaged<CFArray>.fromOpaque(rawPaths).takeUnretainedValue() as NSArray
-            var relevant = false
-            var restart = false
-            for index in 0..<count {
-                guard let path = paths[index] as? String else { continue }
-                let eventFlags = flags[index]
-                if eventFlags & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped) != 0 { relevant = true }
-                for rootPath in watcher.roots {
-                    if path == rootPath || path.hasPrefix(rootPath + "/") || rootPath.hasPrefix(path + "/") {
-                        relevant = true
-                        if eventFlags & UInt32(kFSEventStreamEventFlagRootChanged) != 0 ||
-                            (path == rootPath && !watcher.watchedPaths.contains(rootPath) && FileManager.default.fileExists(atPath: rootPath)) { restart = true }
+            // FSEventStreamSetDispatchQueue 指定了主队列，回调参数只在本次调用中有效。
+            MainActor.assumeIsolated {
+                var relevant = false
+                var restart = false
+                for index in 0..<count {
+                    guard let path = paths[index] as? String else { continue }
+                    let eventFlags = flags[index]
+                    if eventFlags & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped) != 0 { relevant = true }
+                    for rootPath in watcher.roots {
+                        if path == rootPath || path.hasPrefix(rootPath + "/") || rootPath.hasPrefix(path + "/") {
+                            relevant = true
+                            if eventFlags & UInt32(kFSEventStreamEventFlagRootChanged) != 0 ||
+                                (path == rootPath && !watcher.watchedPaths.contains(rootPath) && FileManager.default.fileExists(atPath: rootPath)) { restart = true }
+                        }
                     }
                 }
-            }
-            if relevant { watcher.didChange() }
-            if restart {
-                // 不在回调中释放当前流；等回调结束后重新选择存在的监听目录。
-                DispatchQueue.main.async { [weak watcher] in watcher?.restartWatching() }
+                if relevant { watcher.didChange() }
+                if restart {
+                    // 不在回调中释放当前流；等回调结束后重新选择存在的监听目录。
+                    DispatchQueue.main.async { [weak watcher] in watcher?.restartWatching() }
+                }
             }
         }, &context, Array(paths) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
            UInt32(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)) else { return }
@@ -354,5 +358,5 @@ final class ApplicationDirectoryWatcher {
         return (canonicalPath(parent) as NSString).appendingPathComponent((path as NSString).lastPathComponent)
     }
 
-    deinit { stopWatching() }
+    isolated deinit { stopWatching() }
 }

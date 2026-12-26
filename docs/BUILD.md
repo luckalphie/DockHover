@@ -4,7 +4,7 @@
 
 - macOS 14 or later. macOS 27 is the primary target; compatibility with every macOS 14+ release has not been verified yet.
 - Apple Silicon (arm64). `build-app.sh` builds an arm64 app with the currently selected Xcode toolchain and does not change the SDK.
-- Xcode command line tools selected through `xcode-select`.
+- Select an Xcode toolchain with Swift 6.2 or later through `xcode-select`. All four targets use Swift 6 language mode.
 - Network access on the first build so SwiftPM can fetch the Sparkle 2.9.6 dependency (and for publishing with `gh`).
 - For publishing updates, the local Sparkle signing key `cn.webhub.updates` in the Keychain. Back it up: losing it prevents signing updates for existing installations.
 

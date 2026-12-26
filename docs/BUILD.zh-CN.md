@@ -4,7 +4,7 @@
 
 - macOS 14 或更高版本。主要面向 macOS 27 进行开发，尚未在所有 macOS 14+ 系统上完成兼容性验收。
 - Apple Silicon（arm64）。`build-app.sh` 使用当前 `xcode-select` 指定的工具链构建 arm64 应用，不自动更换 SDK。
-- 通过 `xcode-select` 选好的 Xcode 命令行工具。
+- 通过 `xcode-select` 选择包含 Swift 6.2 或更高版本的 Xcode 工具链。四个 Target 均使用 Swift 6 语言模式。
 - 首次构建需要联网，以便 SwiftPM 拉取 Sparkle 2.9.6 依赖；使用 `gh` 发布时也需要联网。
 - 发布更新需要 Keychain 中已有的本机 Sparkle 签名密钥 `cn.webhub.updates`，请妥善备份：丢失后将无法为已安装版本签发更新。
 

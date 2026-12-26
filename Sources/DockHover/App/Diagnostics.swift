@@ -30,12 +30,14 @@ enum Diagnostics {
                             guard case .read(let windows) = WindowDiscovery.enumerateAX(pid: pid) else { return }
                             let admitted = windows.filter { $0.admitted != nil }.count
                             let rejected = windows.filter { $0.rejectedNumber != nil }.count
+                            let elementCount = windows.count
+                            let numbers = windows.compactMap { $0.admitted?.windowNumber ?? $0.rejectedNumber }
                             counts.withLock {
                                 $0.read += 1
-                                $0.elements += windows.count
+                                $0.elements += elementCount
                                 $0.admitted += admitted
                                 $0.rejected += rejected
-                                $0.known.formUnion(windows.compactMap { $0.admitted?.windowNumber ?? $0.rejectedNumber })
+                                $0.known.formUnion(numbers)
                             }
                         }
                     }

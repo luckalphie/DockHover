@@ -37,7 +37,7 @@ struct Thumbnail {
     let state: ThumbnailState
 }
 
-final class WindowCapture: @unchecked Sendable {
+final class WindowCapture: Sendable {
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Capture")
     private let perspective = StageManagerPerspective()
     private static let thumbnailBounds = CGSize(width: 720, height: 480)
@@ -53,11 +53,12 @@ final class WindowCapture: @unchecked Sendable {
     private static let slsParentID = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetParentID", as: SLSWindowIteratorGetParentIDFunction.self)
     private static let slsAlpha = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetAlpha", as: SLSWindowIteratorGetAlphaFunction.self)
 
-    func loadShareableWindows(for pid: pid_t) async throws -> [SCWindow] {
+    func loadShareableWindows(for pid: pid_t) async throws -> sending [SCWindow] {
         try await loadShareableWindows(for: Set([pid]))
     }
 
-    func loadShareableWindows(for pids: Set<pid_t>) async throws -> [SCWindow] {
+    @concurrent
+    func loadShareableWindows(for pids: Set<pid_t>) async throws -> sending [SCWindow] {
         guard !pids.isEmpty else { return [] }
         try Task.checkCancellation()
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
@@ -176,6 +177,7 @@ final class WindowCapture: @unchecked Sendable {
         return thumbnail
     }
 
+    @MainActor
     func capture(_ window: SCWindow) async throws -> CGImage {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         // 捕获独立窗口，使用捕获源尺寸，不用台前调度侧栏里的屏幕投影尺寸。
@@ -195,6 +197,7 @@ final class WindowCapture: @unchecked Sendable {
         return image
     }
 
+    @MainActor
     func capturePreview(_ window: AccessibleWindow, source: SCWindow?, cached: Thumbnail?,
                         catalog: WindowCatalog, application: NSRunningApplication) async -> Thumbnail {
         let unavailable = Thumbnail(image: nil, state: .unavailable)
@@ -204,9 +207,9 @@ final class WindowCapture: @unchecked Sendable {
         if let source {
             do {
                 let raw = try await capture(source)
-                if !Self.isLikelyBlank(raw) {
-                    return await makePreviewThumbnail(raw, capturedFrame: source.frame, cached: cached,
-                                                      window: window, application: application)
+                if let result = await prepareCapture(raw, frame: source.frame, cached: cached,
+                                                     window: window, application: application) {
+                    return result
                 }
                 logPreviewResult(for: application, window: window, stage: "screenCaptureKit", result: "blankRetrySkyLight")
             } catch {
@@ -223,6 +226,25 @@ final class WindowCapture: @unchecked Sendable {
                 guard retry else { return cached ?? unavailable }
             }
         }
+        return await captureFallback(window, number: windowNumber, retry: source != nil,
+                                     cached: cached, catalog: catalog, application: application)
+    }
+
+    // SCWindow 留在主执行器，像素检查和图像校正只接收独立图像和几何快照。
+    @concurrent
+    private func prepareCapture(_ raw: CGImage, frame: CGRect, cached: Thumbnail?,
+                                window: AccessibleWindow, application: NSRunningApplication) async -> Thumbnail? {
+        guard !Self.isLikelyBlank(raw) else { return nil }
+        return await makePreviewThumbnail(raw, capturedFrame: frame, cached: cached,
+                                          window: window, application: application)
+    }
+
+    // SkyLight 同步截屏和缩放留在主线程之外。
+    @concurrent
+    private func captureFallback(_ window: AccessibleWindow, number windowNumber: CGWindowID, retry: Bool,
+                                 cached: Thumbnail?, catalog: WindowCatalog, application: NSRunningApplication) async -> Thumbnail {
+        let unavailable = Thumbnail(image: nil, state: .unavailable)
+        let permissionRequired = Thumbnail(image: nil, state: .permissionRequired)
         if window.element != nil, !(await catalog.confirmsCaptureWindow(window, number: windowNumber)) {
             return cached ?? unavailable
         }
@@ -243,7 +265,7 @@ final class WindowCapture: @unchecked Sendable {
             }
             let frame = (description[kCGWindowBounds] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
             let thumbnail = await makePreviewThumbnail(raw, capturedFrame: frame, cached: cached, window: window, application: application)
-            if !Task.isCancelled, source != nil {
+            if !Task.isCancelled, retry {
                 let result = thumbnail.image == nil ? "unavailable" : "recovered"
                 logPreviewResult(for: application, window: window, stage: "skyLight", result: result)
             }

@@ -199,6 +199,8 @@ actor WindowCatalog {
             return [:]
         }
         let found = await AXRemoteElement.windowElements(pid: pid, windowIDs: eligible)
+        // 取消的扫描只有部分结果，未扫描到的窗口不能记为未命中。
+        guard !Task.isCancelled else { return [:] }
         var misses = activeMisses
         for id in eligible {
             if found[id] != nil {

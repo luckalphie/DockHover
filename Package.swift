@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -15,16 +15,14 @@ let package = Package(
         .executableTarget(
             name: "DockHover",
             dependencies: ["LauncherShared", .product(name: "Sparkle", package: "Sparkle")],
-            resources: [.copy("Resources/en.json"), .copy("Resources/zh-CN.json")],
-            swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
+            resources: [.copy("Resources/en.json"), .copy("Resources/zh-CN.json")]
         ),
         .executableTarget(
             name: "DockHoverLauncher",
             dependencies: ["LauncherShared"],
-            resources: [.process("Resources")],
-            swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
+            resources: [.process("Resources")]
         ),
         .testTarget(name: "DockHoverTests", dependencies: ["DockHover", "LauncherShared"])
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

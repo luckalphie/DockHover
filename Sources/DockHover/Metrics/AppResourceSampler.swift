@@ -258,8 +258,9 @@ final class AppResourceSampler {
     private static func executablePath(pid: pid_t, buffer: inout [CChar]) -> String? {
         let length = Int(proc_pidpath(pid, &buffer, UInt32(buffer.count)))
         guard length > 0, length < buffer.count else { return nil }
-        // 缓冲区复用时清掉上一轮残留，保证以 NUL 结尾。
-        buffer[length] = 0
-        return String(cString: buffer)
+        // 只解码本次返回的字节，忽略结尾 NUL 和上次复用缓冲区留下的内容。
+        return buffer.withUnsafeBytes { bytes in
+            String(decoding: bytes.prefix(Int(length)).prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
     }
 }
