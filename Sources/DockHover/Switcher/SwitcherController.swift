@@ -311,6 +311,7 @@ final class SwitcherController {
         model.pageSize = pageSize
         model.displayMode = preferences.switcherDisplayMode
         model.maxListHeight = max(160, (sessionScreen?.visibleFrame.height ?? 600) - 80)
+        model.thumbnailsDisabled = !preferences.switcherShowsThumbnails
         model.showsThumbnails = preferences.switcherDisplayMode == .preview &&
             preferences.switcherShowsThumbnails && permissions.screenCapture
         model.items = orderedItems
@@ -376,6 +377,7 @@ final class SwitcherController {
         model.selectedIndex = selectedIndex
         model.displayMode = preferences.switcherDisplayMode
         model.maxListHeight = max(160, (sessionScreen?.visibleFrame.height ?? 600) - 80)
+        model.thumbnailsDisabled = !preferences.switcherShowsThumbnails
         model.showsThumbnails = preferences.switcherDisplayMode == .preview &&
             preferences.switcherShowsThumbnails && permissions.screenCapture
         positionPanel()

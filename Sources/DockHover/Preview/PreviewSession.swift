@@ -8,7 +8,7 @@ struct PreviewSession {
     var refreshTask: Task<Void, Never>?
     var pageTask: Task<Void, Never>?
     var sources: [CGWindowID: SCWindow] = [:]
-    var schedule = PreviewRefreshSchedule()
+    var schedule = ThumbnailRefreshSchedule<UUID>()
 
     mutating func reset() {
         refreshTask?.cancel()

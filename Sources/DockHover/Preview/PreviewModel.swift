@@ -104,13 +104,8 @@ final class PreviewModel: ObservableObject {
     }
 
     func thumbnail(for window: AccessibleWindow) -> Thumbnail {
-        if requiresScreenPermission { return Thumbnail(image: nil, state: .permissionRequired) }
-        let saved = thumbnails[window.id]
-        if window.isMinimized {
-            let image = saved?.image
-            return Thumbnail(image: image, state: image == nil ? .minimized : .cached)
-        }
-        return saved ?? Thumbnail(image: nil, state: captureSourceListUnavailable ? .unavailable : .loading)
+        Thumbnail.display(thumbnails[window.id], minimized: window.isMinimized,
+                          requiresPermission: requiresScreenPermission, unavailable: captureSourceListUnavailable)
     }
 
     func reset() {

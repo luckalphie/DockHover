@@ -4,7 +4,7 @@ import Testing
 
 @Test("截图按窗口限频，连续失败两次重试后停止，窗口移除时清理状态")
 func previewRefreshPolicy() {
-    var schedule = PreviewRefreshSchedule()
+    var schedule = ThumbnailRefreshSchedule<UUID>()
     let key = UUID()
     schedule.record(key, success: true, now: 0)
     #expect(!schedule.isDue(key, now: 4))
