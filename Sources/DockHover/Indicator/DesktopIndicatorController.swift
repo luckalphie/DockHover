@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import os
 
 /// 菜单项携带的桌面目标信息，供点击时调用 SkyLight 切换。
 private final class DesktopSpaceTarget: NSObject {
@@ -22,7 +23,8 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     }
 
     private let preferences: AppPreferences
-    private let catalog: WindowCatalog
+    private let navigation: NavigationIntent
+    private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "DesktopIndicator")
     private let badgeRenderer = DesktopBadgeRenderer()
     private var statusItem: NSStatusItem?
     private var menu: NSMenu?
@@ -45,9 +47,9 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     /// 系统是否开启「根据最近使用情况自动重新排列空间」，开启时菜单与悬停提示引导用户关闭。
     private var autoRearrangesSpaces = false
 
-    init(preferences: AppPreferences, catalog: WindowCatalog) {
+    init(preferences: AppPreferences, navigation: NavigationIntent) {
         self.preferences = preferences
-        self.catalog = catalog
+        self.navigation = navigation
     }
 
     func start() {
@@ -406,9 +408,9 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
                 item.toolTip = DockHoverLanguage.format("Desktop %d", Int32(number))
                 menu.addItem(item)
             case let .fullScreen(spaceID):
-                // 全屏 App 不参与桌面编号：只列出有可显示应用的 Space，用应用图标 + 名称标识。
+                // 全屏 Space 即使没有可展示的 App 也可选择，其他特殊 Space 保留原筛选。
                 let apps = eligibleApps(onSpace: spaceID, excludedBundleIDs: excluded)
-                guard !apps.isEmpty else { continue }
+                guard !apps.isEmpty || snapshot.spaces.contains(where: { $0.id == spaceID && $0.type == 4 }) else { continue }
                 addedAny = true
                 let name = apps.first?.localizedName.flatMap { $0.isEmpty ? nil : $0 }
                     ?? DockHoverLanguage.text("Full Screen")
@@ -481,31 +483,19 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     @objc private func selectDesktop(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? DesktopSpaceTarget else { return }
         selectionTask?.cancel()
-        let intent = catalog.navigation.begin()
+        let intent = navigation.begin()
         selectionTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            guard let self, self.isEnabled, self.catalog.navigation.isCurrent(intent) else { return }
-            await self.navigate(to: target, intent: intent)
+            guard let self, isEnabled, navigation.isCurrent(intent) else { return }
+            let result = await DesktopNavigation.switchSpace(
+                displayID: target.displayID, spaceID: target.spaceID,
+                isCurrent: { self.navigation.isCurrent(intent) }
+            )
+            guard isEnabled, navigation.isCurrent(intent) else { return }
+            selectionTask = nil
+            if result == .unavailable || result == .timedOut {
+                logger.error("Desktop switch failed: \(String(describing: result), privacy: .public)")
+            }
+            refresh()
         }
-    }
-
-    private func navigate(to target: DesktopSpaceTarget, intent: UUID) async {
-        guard let source = currentSpace(for: target), source != target.spaceID else { return }
-        let activePIDs = Set(DisplaySpaces.appPIDs(onSpace: source))
-        let windows = DisplaySpaces.spaceWindows(onSpace: target.spaceID)
-        let preferred = windows.first { !activePIDs.contains($0.pid) } ?? windows.first
-        if let window = preferred, await catalog.revealSpace(spaceID: target.spaceID, displayID: target.displayID,
-                                                             window: window, intent: intent) {
-            // `revealSpace` 已通过统一 focus 流程确认桌面切换成功；这里只做最终状态检查。
-            guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
-        }
-        guard isEnabled, catalog.navigation.isCurrent(intent), currentSpace(for: target) == source else { return }
-        DisplaySpaces.activateSpace(target.spaceID, onDisplay: target.displayID)
-    }
-
-    private func currentSpace(for target: DesktopSpaceTarget) -> UInt64? {
-        guard let display = DisplaySpaces.snapshots().first(where: { $0.displayID == target.displayID }),
-              display.spaces.contains(where: { $0.id == target.spaceID }) else { return nil }
-        return display.currentSpaceID
     }
 }

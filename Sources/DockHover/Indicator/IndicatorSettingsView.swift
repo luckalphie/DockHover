@@ -44,7 +44,7 @@ struct IndicatorSettingsView: SettingsPane {
                         Text(DockHoverLanguage.text("When a full-screen app is active, the menu bar item keeps the last desktop number; corner badges are hidden."))
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         Divider().opacity(0.5)
-                        Text(DockHoverLanguage.text("Clicking a desktop or full-screen app activates its window to trigger the native sliding animation; empty desktops switch instantly."))
+                        Text(DockHoverLanguage.text("Switch directly to any desktop or full-screen space, even when no app windows are open."))
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }

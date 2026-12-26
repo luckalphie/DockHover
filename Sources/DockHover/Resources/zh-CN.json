@@ -146,7 +146,7 @@
   "How it works": "工作方式",
   "Each display numbers its own desktops independently. The menu bar item follows the display under the pointer, while corner badges show each display's own number.": "每个显示器独立编号自己的桌面、互不影响。菜单栏图标跟随鼠标所在显示器；右下角角标则分别显示各显示器自己的桌面编号。",
   "When a full-screen app is active, the menu bar item keeps the last desktop number; corner badges are hidden.": "全屏应用激活时，菜单栏图标保持上一个普通桌面的编号；右下角角标隐藏。",
-  "Clicking a desktop or full-screen app activates its window to trigger the native sliding animation; empty desktops switch instantly.": "点击桌面或全屏 App 会激活其中的窗口，以触发系统原生滑动动画；空桌面则瞬时切换。",
+  "Switch directly to any desktop or full-screen space, even when no app windows are open.": "点击菜单项即可直接切换到对应的桌面或全屏空间，空桌面也可以切换。",
   "No desktops available": "没有可用的桌面",
   "Desktop numbers may change with use": "桌面编号可能随使用顺序变化",
   "macOS is set to rearrange Spaces based on most recent use. After you switch desktops, macOS may change their order, so desktop numbers and the menu list can change suddenly. Turn off “Rearrange Spaces based on most recent use” in Mission Control settings to keep desktop numbers fixed.": "系统开启了「根据最近使用情况自动重新排列空间」。切换桌面后，macOS 会自动调整桌面顺序，导致桌面编号和菜单列表突然变化。在调度中心设置中关闭「根据最近使用情况自动重新排列空间」，即可让桌面编号保持固定。",

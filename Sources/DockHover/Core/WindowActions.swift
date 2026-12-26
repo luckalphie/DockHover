@@ -13,7 +13,7 @@ enum WindowActionError: LocalizedError {
     }
 }
 
-/// 窗口动作（关闭、最小化、是否存在）与桌面指示器入口。
+/// 窗口动作（关闭、最小化、是否存在）。
 /// 窗口激活（focus / 前置）在 `WindowCatalog+Focus.swift`；这里不涉及预览面板、悬停或切换器 UI。
 extension WindowCatalog {
     /// 校验窗口仍属于目标应用；无 AX 元素时只要求还有窗口号。
@@ -27,42 +27,6 @@ extension WindowCatalog {
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.15)
         guard AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains(where: { CFEqual($0, element) }) else { throw WindowActionError.disappeared }
-    }
-
-    /// 桌面指示器：激活目标桌面或全屏 Space 上的一个窗口，复用统一的 `focus` 激活流程。
-    func revealSpace(spaceID: UInt64, displayID: String, window: DisplaySpaces.SpaceWindow, intent: UUID) async -> Bool {
-        guard navigation.isCurrent(intent), AXIsProcessTrusted(),
-              let application = NSRunningApplication(processIdentifier: window.pid),
-              !application.isTerminated else { return false }
-        let target = spaceWindowTarget(spaceID: spaceID, displayID: displayID, window: window)
-        do {
-            try await focus(target, application: application, intent: intent)
-            actionLogger.notice("reveal-space pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) space=\(spaceID, privacy: .public)")
-            return true
-        } catch {
-            actionLogger.notice("reveal-space failed pid=\(window.pid, privacy: .public) wid=\(window.windowID, privacy: .public) error=\(String(describing: error), privacy: .public)")
-            return false
-        }
-    }
-
-    /// 把 Space 窗口描述转成 `focus` 需要的 `AccessibleWindow`（跨桌面窗口没有 AX element）。
-    private func spaceWindowTarget(spaceID: UInt64, displayID: String, window: DisplaySpaces.SpaceWindow) -> AccessibleWindow {
-        let cached = verifiedWindows[window.pid]?[window.windowID]
-        var target = AccessibleWindow(
-            id: cached?.id ?? UUID(),
-            element: cached?.element,
-            title: cached?.title ?? "",
-            frame: cached?.frame ?? .zero,
-            windowNumber: window.windowID,
-            isMinimized: cached?.isMinimized ?? false,
-            canClose: cached?.canClose ?? false,
-            canMinimize: cached?.canMinimize ?? false
-        )
-        target.isOnCurrentDesktop = false
-        target.locationSpaceID = spaceID
-        target.locationDisplayID = displayID
-        target.ownerPID = window.pid
-        return target
     }
 
     /// 窗口是否仍然存在，用于关闭动作后的结果确认。

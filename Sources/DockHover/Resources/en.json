@@ -146,7 +146,7 @@
   "How it works": "How it works",
   "Each display numbers its own desktops independently. The menu bar item follows the display under the pointer, while corner badges show each display's own number.": "Each display numbers its own desktops independently. The menu bar item follows the display under the pointer, while corner badges show each display's own number.",
   "When a full-screen app is active, the menu bar item keeps the last desktop number; corner badges are hidden.": "When a full-screen app is active, the menu bar item keeps the last desktop number; corner badges are hidden.",
-  "Clicking a desktop or full-screen app activates its window to trigger the native sliding animation; empty desktops switch instantly.": "Clicking a desktop or full-screen app activates its window to trigger the native sliding animation; empty desktops switch instantly.",
+  "Switch directly to any desktop or full-screen space, even when no app windows are open.": "Switch directly to any desktop or full-screen space, even when no app windows are open.",
   "No desktops available": "No desktops available",
   "Desktop numbers may change with use": "Desktop numbers may change with use",
   "macOS is set to rearrange Spaces based on most recent use. After you switch desktops, macOS may change their order, so desktop numbers and the menu list can change suddenly. Turn off “Rearrange Spaces based on most recent use” in Mission Control settings to keep desktop numbers fixed.": "macOS is set to rearrange Spaces based on most recent use. After you switch desktops, macOS may change their order, so desktop numbers and the menu list can change suddenly. Turn off “Rearrange Spaces based on most recent use” in Mission Control settings to keep desktop numbers fixed.",

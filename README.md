@@ -53,11 +53,11 @@ A bundled helper app, DockHover Launcher, adds a Dock icon that opens a full-scr
 
 ![Desktop Indicator](docs/images/indicator-en.jpg)
 
-The optional Desktop Indicator numbers each display's desktops independently in the menu bar and optional bottom-right badges; click a desktop to switch with the native animation when possible.
+The optional Desktop Indicator numbers each display's desktops independently in the menu bar and optional bottom-right badges; click a desktop to switch directly.
 
 - **Two locations**: The menu bar item follows the display under the pointer; bottom-right badges appear on every display's normal desktops. Both can be enabled at once.
 - **Full-screen aware**: The menu bar keeps the last desktop number during full screen; bottom-right badges hide in full screen or when the Dock auto-hides.
-- **Animated switching**: Selecting a desktop requests a native animated switch through a window on it, falling back to direct switching for empty or unconfirmed desktops.
+- **Direct switching** — Select any desktop or full-screen space. DockHover does not activate or restore an app window to switch spaces.
 
 ### System Monitor
 
