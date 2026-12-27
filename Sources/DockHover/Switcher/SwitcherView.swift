@@ -32,7 +32,12 @@ struct SwitcherView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(model.items.indices), id: \.self) { index in
-                            SwitcherListRow(item: model.items[index], titleFormatter: providers.titleFormatter, selected: index == model.selectedIndex) {
+                            let item = model.items[index]
+                            SwitcherListRow(item: item, titleFormatter: providers.titleFormatter,
+                                            selected: index == model.selectedIndex,
+                                            closing: model.closingWindowIDs.contains(item.id),
+                                            onMinimize: { model.minimizeWindow?(item) },
+                                            onClose: { model.closeWindow?(item) }) {
                                 onSelect(index)
                             }
                             .id(index)
@@ -131,28 +136,46 @@ private struct SwitcherListRow: View {
     let item: SwitcherWindow
     let titleFormatter: WindowTitleFormatter
     let selected: Bool
+    let closing: Bool
+    let onMinimize: () -> Void
+    let onClose: () -> Void
     let action: () -> Void
     @State private var isHovered = false
 
     private var displayTitle: String { titleFormatter.displayTitle(item.title, bundleID: item.application.bundleIdentifier) }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 30, height: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.appName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Text(displayTitle).font(.system(size: 13)).lineLimit(1)
+        // 与缩略图卡片一致：操作按钮与整行按钮平级放在行尾，避免点击被外层 Button 吞掉。
+        ZStack(alignment: .trailing) {
+            Button(action: action) {
+                HStack(spacing: 12) {
+                    Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.appName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(displayTitle).font(.system(size: 13)).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    // 选中行的 ⌘⇥ 提示让位给悬停时出现的操作按钮。
+                    if selected && !isHovered { Text("⌘⇥").font(.caption2).foregroundStyle(.secondary) }
                 }
-                Spacer(minLength: 4)
-                if selected { Text("⌘⇥").font(.caption2).foregroundStyle(.secondary) }
+                .padding(.vertical, 5)
+                .padding(.leading, 8)
+                .padding(.trailing, isHovered ? 62 : 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .background(rowBackground, in: RoundedRectangle(cornerRadius: 7))
             }
-            .padding(.vertical, 5).padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .background(rowBackground, in: RoundedRectangle(cornerRadius: 7))
+            .buttonStyle(.plain)
+
+            if isHovered {
+                if closing {
+                    ProgressView().controlSize(.small).padding(.trailing, 14)
+                } else {
+                    WindowActionButtons(window: item.window, onMinimize: onMinimize, onClose: onClose)
+                        .padding(.trailing, 8)
+                }
+            }
         }
-        .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.08), value: isHovered)
         .accessibilityLabel(DockHoverLanguage.format("Switch to %@", displayTitle))

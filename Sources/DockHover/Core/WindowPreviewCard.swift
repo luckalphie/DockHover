@@ -167,7 +167,31 @@ struct WindowCardButton: View {
     }
 }
 
-/// 卡片悬停时显示在右上角的最小化 / 关闭按钮；Dock 预览与切换器卡片共用。
+/// 最小化 / 关闭按钮组本身，不负责定位：Dock 预览、切换器缩略图卡片与切换器列表行共用，
+/// 由各自的容器决定摆放在右上角还是行尾。
+struct WindowActionButtons: View {
+    let window: AccessibleWindow
+    let onMinimize: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 1) {
+            if window.canMinimize || window.isMinimized {
+                WindowActionIconButton(symbol: window.isMinimized ? "arrow.up.left.and.arrow.down.right" : "minus",
+                                       title: window.isMinimized ? DockHoverLanguage.text("Restore window") : DockHoverLanguage.text("Minimize window")) {
+                    onMinimize()
+                }
+            }
+            if window.canClose {
+                WindowActionIconButton(symbol: "xmark", title: DockHoverLanguage.text("Close window"), destructive: true) {
+                    onClose()
+                }
+            }
+        }
+    }
+}
+
+/// 卡片右上角的操作按钮组：把 `WindowActionButtons` 定位到卡片头部右侧。
 struct WindowCardActionButtons: View {
     let window: AccessibleWindow
     let inset: CGFloat
@@ -176,26 +200,14 @@ struct WindowCardActionButtons: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 1) {
-            if window.canMinimize || window.isMinimized {
-                CardAction(symbol: window.isMinimized ? "arrow.up.left.and.arrow.down.right" : "minus",
-                           title: window.isMinimized ? DockHoverLanguage.text("Restore window") : DockHoverLanguage.text("Minimize window")) {
-                    onMinimize()
-                }
-            }
-            if window.canClose {
-                CardAction(symbol: "xmark", title: DockHoverLanguage.text("Close window"), destructive: true) {
-                    onClose()
-                }
-            }
-        }
-        .padding(.trailing, 4 + inset)
-        .padding(.top, inset)
-        .frame(height: headerHeight)
+        WindowActionButtons(window: window, onMinimize: onMinimize, onClose: onClose)
+            .padding(.trailing, 4 + inset)
+            .padding(.top, inset)
+            .frame(height: headerHeight)
     }
 }
 
-private struct CardAction: View {
+private struct WindowActionIconButton: View {
     let symbol: String
     let title: String
     var destructive = false
