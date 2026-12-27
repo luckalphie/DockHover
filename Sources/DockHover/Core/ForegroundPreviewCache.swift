@@ -94,7 +94,15 @@ final class ForegroundPreviewCache {
             let next = Focus(key: Key(pid: app.processIdentifier, windowID: windowID), size: frame.size)
             let now = ProcessInfo.processInfo.systemUptime
             // 长时间停留在同一窗口时低频更新，避免切到侧栏后一直看到旧内容。
-            guard focus != next || now - lastCaptureAttemptAt >= 15 else { return }
+            let key = WindowKey.windowNumber(windowID)
+            if let entry = thumbnailStore.entry(for: key, pid: next.key.pid),
+               thumbnailStore.isFresh(entry, now: now, size: next.size) {
+                if focus != next { cancelPending() }
+                focus = next
+                lastCaptureAttemptAt = entry.capturedAt
+                return
+            }
+            guard focus != next || now - lastCaptureAttemptAt >= thumbnailStore.ttl else { return }
             cancelPending()
             focus = next
             lastCaptureAttemptAt = now
@@ -127,27 +135,30 @@ final class ForegroundPreviewCache {
 
     private func captureFocused(_ app: NSRunningApplication, focus next: Focus, frame: CGRect,
                                 generation currentGeneration: UUID, storeGeneration: UUID) async {
-        do { try await Task.sleep(for: .milliseconds(900)) }
+        do { try await Task.sleep(for: .milliseconds(500)) }
         catch { return }
         guard enabled, generation == currentGeneration, thumbnailStore.generation == storeGeneration,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               let (focusedID, focusedFrame) = await focusedWindow(for: app, refresh: true),
               !Task.isCancelled, generation == currentGeneration, enabled, focusedID == next.key.windowID, focusedFrame.size == frame.size else { return }
-        do {
-            let windows = try await capture.loadShareableWindows(for: app.processIdentifier)
-            guard !Task.isCancelled, enabled, generation == currentGeneration, CGPreflightScreenCaptureAccess(),
-                  let window = windows.first(where: { $0.windowID == next.key.windowID }),
-                  window.isOnScreen, !WindowCapture.isStageManagerProxy(capturedFrame: window.frame, accessibilityFrame: frame) else { return }
-            let image = try await capture.capture(window)
-            let result = await capture.prepareThumbnail(image, capturedFrame: window.frame, accessibilityFrame: frame)
-            guard !Task.isCancelled, enabled, generation == currentGeneration, focus == next,
-                  thumbnailStore.generation == storeGeneration,
+        let key = WindowKey.windowNumber(focusedID)
+        if let entry = thumbnailStore.entry(for: key, pid: next.key.pid),
+           thumbnailStore.isFresh(entry, now: ProcessInfo.processInfo.systemUptime, size: next.size) { return }
+        let result = await thumbnailStore.captureOnce(key: key, pid: next.key.pid, size: next.size) { [capture] in
+            let unavailable = Thumbnail(image: nil, state: .unavailable)
+            guard let windows = try? await capture.loadShareableWindows(for: app.processIdentifier),
+                  !Task.isCancelled, CGPreflightScreenCaptureAccess(), !app.isTerminated,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
-                  CGPreflightScreenCaptureAccess(), !app.isTerminated, case .straight(let straight) = result else { return }
-            thumbnailStore.store(image: straight, key: .windowNumber(next.key.windowID), pid: next.key.pid)
-        } catch {
-            // 窗口切换和关闭期间截图可能失败，保留已有画面。
+                  let window = windows.first(where: { $0.windowID == next.key.windowID }),
+                  window.isOnScreen, !WindowCapture.isStageManagerProxy(capturedFrame: window.frame, accessibilityFrame: frame),
+                  let image = try? await capture.capture(window) else { return unavailable }
+            let prepared = await capture.prepareThumbnail(image, capturedFrame: window.frame, accessibilityFrame: frame)
+            return WindowCapture.preferredThumbnail(prepared, cached: nil)
         }
+        guard let result, !Task.isCancelled, enabled, generation == currentGeneration, focus == next,
+              thumbnailStore.generation == storeGeneration, CGPreflightScreenCaptureAccess(), !app.isTerminated,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+        thumbnailStore.store(result, key: key, pid: next.key.pid, size: next.size)
     }
 
     func thumbnail(pid: pid_t, windowID: CGWindowID) -> Thumbnail? {
@@ -155,9 +166,9 @@ final class ForegroundPreviewCache {
         return thumbnailStore.thumbnail(for: .windowNumber(windowID), pid: pid)
     }
 
-    func store(_ thumbnail: Thumbnail, pid: pid_t, windowID: CGWindowID) {
+    func store(_ thumbnail: Thumbnail, pid: pid_t, windowID: CGWindowID, size: CGSize? = nil) {
         guard enabled else { return }
-        thumbnailStore.store(thumbnail, key: .windowNumber(windowID), pid: pid)
+        thumbnailStore.store(thumbnail, key: .windowNumber(windowID), pid: pid, size: size)
     }
 
     private func cancelPending() {

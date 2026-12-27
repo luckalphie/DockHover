@@ -12,7 +12,7 @@ extension DockHoverController {
             let prepared = previewSession.schedule.prepare(
                 window.id, minimized: window.isMinimized, saved: saved,
                 store: foregroundCache.enabled ? foregroundCache.thumbnailStore : nil,
-                key: window.windowNumber.map(WindowKey.windowNumber), pid: application.processIdentifier)
+                key: window.windowNumber.map(WindowKey.windowNumber), pid: application.processIdentifier, size: window.frame.size)
             if let prepared, saved?.image !== prepared.image || saved?.state != prepared.state {
                 model.thumbnails[window.id] = prepared
             }
@@ -29,8 +29,12 @@ extension DockHoverController {
                     continue
                 }
                 let cached = model.thumbnails[window.id]?.fallback
-                let thumbnail = await capture.capturePreview(window, source: previewSession.sources[number], cached: cached,
-                                                             catalog: catalog, application: application)
+                let source = previewSession.sources[number]
+                let size = window.frame.size
+                guard let thumbnail = await foregroundCache.thumbnailStore.captureOnce(
+                    key: .windowNumber(number), pid: application.processIdentifier, size: size, capture: { [capture, catalog] in
+                        await capture.capturePreview(window, source: source, cached: cached, catalog: catalog, application: application)
+                    }) else { return }
                 guard session == currentSession, !Task.isCancelled, generation == foregroundCache.thumbnailStore.generation,
                       !application.isTerminated else { return }
                 guard thumbnail.state != .permissionRequired, CGPreflightScreenCaptureAccess() else {
@@ -43,8 +47,8 @@ extension DockHoverController {
                     }
                     return
                 }
-                guard model.windows.contains(where: { $0.id == window.id && !$0.isMinimized }) else { continue }
-                foregroundCache.store(thumbnail, pid: application.processIdentifier, windowID: number)
+                guard model.windows.contains(where: { $0.id == window.id && !$0.isMinimized && $0.windowNumber == number && $0.frame.size == size }) else { return }
+                foregroundCache.store(thumbnail, pid: application.processIdentifier, windowID: number, size: size)
                 model.thumbnails[window.id] = previewSession.schedule.finish(window.id, result: thumbnail,
                                                                              previous: model.thumbnails[window.id])
             }

@@ -14,8 +14,10 @@ final class SwitcherThumbnails {
         let key: WindowKey
         let pid: pid_t
         let minimized: Bool
+        let size: CGSize
     }
     private var keys: [Request] = []
+    private var schedule = ThumbnailRefreshSchedule<WindowKey>()
 
     init(store: ThumbnailStore, model: SwitcherModel, capture: WindowCapture, catalog: WindowCatalog,
          permissions: PermissionStore, preferences: AppPreferences) {
@@ -31,6 +33,7 @@ final class SwitcherThumbnails {
         task?.cancel()
         task = nil
         keys = []
+        schedule = ThumbnailRefreshSchedule()
         model.thumbnails = [:]
     }
 
@@ -47,22 +50,30 @@ final class SwitcherThumbnails {
             return
         }
         let visible = model.visibleItems.filter { !preferences.isExcluded($0.application.bundleIdentifier) }
-        let requested = visible.map { Request(key: $0.key, pid: $0.pid, minimized: $0.window.isMinimized) }
+        let requested = visible.map { Request(key: $0.key, pid: $0.pid, minimized: $0.window.isMinimized, size: $0.window.frame.size) }
         guard requested != keys else { return }
-        cancel()
+        task?.cancel()
+        let previous = Dictionary(keys.map { ($0.key, $0.pid) }, uniquingKeysWith: { first, _ in first })
+        let retained = Set(requested.filter { previous[$0.key] == $0.pid }.map(\.key))
+        schedule.retain(retained)
         keys = requested
+        var images: [WindowKey: Thumbnail] = [:]
+        for item in visible {
+            let saved = retained.contains(item.key) ? model.thumbnails[item.key] : nil
+            images[item.key] = schedule.prepare(item.key, minimized: item.window.isMinimized, saved: saved,
+                                                store: store, key: item.key, pid: item.pid, size: item.window.frame.size)
+        }
+        model.thumbnails = images
         let generation = store.generation
         task = Task { [weak self] in
-            var schedule = ThumbnailRefreshSchedule<WindowKey>()
-            while !Task.isCancelled, let next = await self?.refresh(visible, generation: generation, schedule: &schedule) {
+            while !Task.isCancelled, let next = await self?.refresh(visible, generation: generation) {
                 let delay = max(0, next - ProcessInfo.processInfo.systemUptime)
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             }
         }
     }
 
-    private func refresh(_ visible: [SwitcherWindow], generation: UUID,
-                         schedule: inout ThumbnailRefreshSchedule<WindowKey>) async -> TimeInterval? {
+    private func refresh(_ visible: [SwitcherWindow], generation: UUID) async -> TimeInterval? {
         func valid() -> Bool { !Task.isCancelled && allowed && generation == store.generation }
         func eligible(_ item: SwitcherWindow) -> Bool {
             !item.application.isTerminated && !preferences.isExcluded(item.application.bundleIdentifier)
@@ -77,7 +88,7 @@ final class SwitcherThumbnails {
         for item in visible where eligible(item) {
             let saved = model.thumbnails[item.key]
             let prepared = schedule.prepare(item.key, minimized: item.window.isMinimized, saved: saved,
-                                            store: store, key: item.key, pid: item.pid, now: now)
+                                            store: store, key: item.key, pid: item.pid, size: item.window.frame.size, now: now)
             if let prepared, saved?.image !== prepared.image || saved?.state != prepared.state {
                 model.thumbnails[item.key] = prepared
             }
@@ -98,15 +109,22 @@ final class SwitcherThumbnails {
                 guard eligible(item) else { continue }
                 let source = item.window.windowNumber.flatMap { sources[$0] }.flatMap { $0.owningApplication?.processID == item.pid ? $0 : nil }
                 let cached = model.thumbnails[item.key]?.fallback
-                let thumbnail = await capture.capturePreview(item.window, source: source, cached: cached,
-                                                             catalog: catalog, application: item.application)
+                let size = item.window.frame.size
+                guard let thumbnail = await store.captureOnce(key: item.key, pid: item.pid, size: size, capture: { [capture, catalog] in
+                    await capture.capturePreview(item.window, source: source, cached: cached,
+                                                 catalog: catalog, application: item.application)
+                }) else {
+                    guard valid() else { return nil }
+                    schedule.record(item.key, success: false)
+                    continue
+                }
                 guard valid() else { return nil }
                 guard thumbnail.state != .permissionRequired, CGPreflightScreenCaptureAccess() else {
                     resetPermission()
                     return nil
                 }
                 guard eligible(item) else { continue }
-                store.store(thumbnail, key: item.key, pid: item.pid)
+                store.store(thumbnail, key: item.key, pid: item.pid, size: size)
                 model.thumbnails[item.key] = schedule.finish(item.key, result: thumbnail, previous: cached)
             }
         }

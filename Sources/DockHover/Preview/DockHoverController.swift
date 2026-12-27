@@ -115,6 +115,7 @@ final class DockHoverController {
 
     private func resetCapture() {
         catalog.navigation.begin()
+        previewObserver.stop()
         foregroundCache.setEnabled(false)
         foregroundCache.clear()
         nextObservationAt = 0
@@ -162,6 +163,13 @@ final class DockHoverController {
             permissions.accessibility && permissions.screenCapture
         foregroundCache.setEnabled(cacheEnabled)
         if cacheEnabled && target == nil && !switcherActive && now >= nextObservationAt {
+            if !preferences.switcherEnabled {
+                if let front = NSWorkspace.shared.frontmostApplication, !preferences.isExcluded(front.bundleIdentifier) {
+                    previewObserver.watchOnly(front)
+                } else {
+                    previewObserver.stop()
+                }
+            }
             nextObservationAt = now + 4
             foregroundCache.observe { [preferences] in preferences.isExcluded($0) }
         }
@@ -323,17 +331,18 @@ final class DockHoverController {
         model.captureSourceListUnavailable = unavailable
         model.focusedWindowNumber = PreviewModel.globalActiveWindowNumber(applicationIsActive: application.isActive,
                                                                          focused: focused)
+        let previousSizes = Dictionary(model.windows.map { ($0.id, $0.frame.size) }, uniquingKeysWith: { _, last in last })
         model.windows = grouped
         model.applySavedOrder()
         model.page = min(model.page, model.pageCount - 1)
         model.message = nil
         let live = Set(grouped.map(\.id))
-        previewSession.schedule.retain(Set(grouped.filter { !$0.isMinimized }.map(\.id)))
+        previewSession.schedule.retain(Set(grouped.filter { !$0.isMinimized && !ThumbnailStore.sizeChanged(previousSizes[$0.id], $0.frame.size) }.map(\.id)))
         model.thumbnails = model.thumbnails.filter { live.contains($0.key) }
         guard !grouped.isEmpty else { panel.orderOut(nil); return }
         positionPanel()
-        if !panel.isVisible { panel.orderFrontRegardless() }
         loadVisiblePage()
+        if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
     private func positionPanel() {
@@ -353,6 +362,7 @@ final class DockHoverController {
         guard target != nil || panel.isVisible else { return }
         previewSession.reset()
         previewObserver.stop()
+        nextObservationAt = 0
         target = nil
         windowOwner = nil
         messageExpiresAt = 0

@@ -15,6 +15,8 @@ final class WindowFocusObserver {
 
     private(set) var latest: (pid: pid_t, key: WindowKey, fullscreen: Bool?)?
     private var running = false
+    private var watchedPID: pid_t?
+    private var resizeTask: Task<Void, Never>?
     private var registrations: [pid_t: Task<Void, Never>] = [:]
     private var retries: [pid_t: Task<Void, Never>] = [:]
 
@@ -24,6 +26,9 @@ final class WindowFocusObserver {
 
     func stop() {
         running = false
+        watchedPID = nil
+        resizeTask?.cancel()
+        resizeTask = nil
         refreshTask?.cancel()
         refreshTask = nil
         invalidateReads()
@@ -38,7 +43,10 @@ final class WindowFocusObserver {
     }
 
     func watchOnly(_ app: NSRunningApplication) {
+        let pid = app.processIdentifier
+        if watchedPID == pid, observers[pid] != nil || registrations[pid] != nil || retries[pid] != nil { return }
         stop()
+        watchedPID = pid
         running = true
         observe(app)
     }
@@ -172,7 +180,9 @@ final class WindowFocusObserver {
                 guard owner.running, owner.observers[pid] != nil else { return }
                 if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
                     owner.scheduleRead(pid)
-                } else {
+                } else if name == kAXWindowResizedNotification {
+                    owner.scheduleResize()
+                } else if name != kAXWindowMovedNotification || owner.resizeTask == nil {
                     owner.scheduleRefresh()
                 }
             }
@@ -194,6 +204,17 @@ final class WindowFocusObserver {
     }
 
     /// 拖动和缩放会连续触发通知，合并为一次后台扫描。
+    private func scheduleResize() {
+        refreshTask?.cancel()
+        resizeTask?.cancel()
+        resizeTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard let self, running else { return }
+            resizeTask = nil
+            onWindowsChanged?()
+        }
+    }
+
     private func scheduleRefresh() {
         refreshTask?.cancel()
         let work = DispatchWorkItem { [weak self] in

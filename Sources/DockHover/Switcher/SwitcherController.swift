@@ -201,7 +201,20 @@ final class SwitcherController {
             cancelSession()
             return
         }
-        guard remaining.ids.count != orderedItems.count else { return }
+        var changed = remaining.ids.count != orderedItems.count
+        for index in orderedItems.indices {
+            let item = orderedItems[index]
+            guard live.contains(item.key), let updated = candidates.items[item.key]?.window,
+                  updated.isMinimized != item.window.isMinimized || ThumbnailStore.sizeChanged(item.window.frame.size, updated.frame.size) else { continue }
+            var window = updated
+            window.isOnCurrentDesktop = item.window.isOnCurrentDesktop
+            window.locationLabel = item.window.locationLabel
+            window.locationDisplayID = item.window.locationDisplayID
+            window.locationSpaceID = item.window.locationSpaceID
+            orderedItems[index].window = window
+            changed = true
+        }
+        guard changed else { return }
         orderedItems.removeAll { !live.contains($0.key) }
         selectedIndex = remaining.index
         model.items = orderedItems
@@ -381,8 +394,8 @@ final class SwitcherController {
         model.showsThumbnails = preferences.switcherDisplayMode == .preview &&
             preferences.switcherShowsThumbnails && permissions.screenCapture
         positionPanel()
-        panel.orderFrontRegardless()
         loadThumbnailsForVisiblePage()
+        panel.orderFrontRegardless()
     }
 
     private func cycleSelection(reverse: Bool) {

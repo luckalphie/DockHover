@@ -15,7 +15,7 @@
 | System Monitor | Reads CPU, memory, process list, and network statistics locally; needs no extra permission, sends no data, and writes nothing to disk. Sampling stops when the monitor is off. |
 | Updates | Manual checks contact GitHub Releases through Sparkle. |
 
-Hover previews keep one result per window for the session, including when paging. **Settings → Window Preview → Cache foreground window images** captures a settled foreground window between previews. A stable window is refreshed at most once every 15 seconds. Hover and switcher share the in-memory history described above. Locking, sleeping, pausing, disabling caching, changing exclusions or losing permission clears history. The switcher can still capture on demand when foreground caching is off.
+Hover previews and the switcher reuse normal captures for 60 seconds. When an image expires or the window changes size, the previous image is marked “Last preview” while a replacement loads. Minimized windows only show existing images. **Settings → Window Preview → Cache foreground window images** also refreshes the foreground window after it settles. Turning it off clears history. The switcher can still cache on demand.
 
 Hover detection first uses the system hit-test result, then falls back to Dock accessibility elements and icon geometry. A mouse transit area between the Dock and preview panel keeps the panel open while the pointer moves slowly toward it.
 

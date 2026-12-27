@@ -14,7 +14,7 @@ extension Thumbnail {
 /// 每个面板独立计时，共用缓存和重试规则。缓存的有效期从实际抓取时间算起。
 struct ThumbnailRefreshSchedule<Key: Hashable> {
     private var attempts: [Key: (next: TimeInterval, failures: Int)] = [:]
-    private var refreshInterval: TimeInterval { 5 }
+    private var sizes: [Key: CGSize] = [:]
 
     func isDue(_ id: Key, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         now >= (attempts[id]?.next ?? 0)
@@ -27,16 +27,17 @@ struct ThumbnailRefreshSchedule<Key: Hashable> {
 
     @MainActor
     mutating func prepare(_ id: Key, minimized: Bool, saved: Thumbnail?, store: ThumbnailStore?,
-                          key: WindowKey?, pid: pid_t, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Thumbnail? {
-        if minimized { attempts.removeValue(forKey: id) }
-        guard isDue(id, now: now), let store, let key, let entry = store.entry(for: key, pid: pid) else { return saved }
-        let cached = Thumbnail(image: entry.image, state: .cached)
-        let next = entry.capturedAt + min(refreshInterval, store.ttl)
-        if !minimized, store.isFresh(entry, now: now), next > now {
+                          key: WindowKey?, pid: pid_t, size: CGSize? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Thumbnail? {
+        if minimized || ThumbnailStore.sizeChanged(sizes[id], size) { attempts.removeValue(forKey: id) }
+        if !minimized, let size { sizes[id] = size }
+        guard isDue(id, now: now) else { return saved }
+        guard let store, let key, let entry = store.entry(for: key, pid: pid) else { return saved?.fallback ?? saved }
+        let next = entry.capturedAt + store.ttl
+        if !minimized, store.isFresh(entry, now: now, size: size), next > now {
             attempts[id] = (next, 0)
-            return cached
+            return Thumbnail(image: entry.image, state: .ready)
         }
-        return saved?.image != nil ? saved : cached
+        return saved?.fallback ?? Thumbnail(image: entry.image, state: .cached)
     }
 
     func shouldCapture(_ id: Key, minimized: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
@@ -45,7 +46,7 @@ struct ThumbnailRefreshSchedule<Key: Hashable> {
 
     mutating func record(_ id: Key, success: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let failures = success ? 0 : (attempts[id]?.failures ?? 0) + 1
-        let delay: TimeInterval = success ? refreshInterval : (failures > 2 ? .infinity : Double(failures))
+        let delay: TimeInterval = success ? ThumbnailStore.lifetime : (failures > 2 ? .infinity : Double(failures))
         attempts[id] = (now + delay, failures)
     }
 
@@ -57,6 +58,7 @@ struct ThumbnailRefreshSchedule<Key: Hashable> {
     }
 
     mutating func retain(_ ids: Set<Key>) {
+        sizes = sizes.filter { ids.contains($0.key) }
         attempts = attempts.filter { ids.contains($0.key) }
     }
 }

@@ -55,13 +55,97 @@ struct ThumbnailStoreTests {
 
         var schedule = ThumbnailRefreshSchedule<WindowKey>()
         let seeded = schedule.prepare(first, minimized: false, saved: nil, store: store, key: first, pid: 9, now: 104)
-        #expect(seeded?.state == .cached)
+        #expect(seeded?.state == .ready)
+        #expect(seeded?.state.label == "")
         #expect(!schedule.shouldCapture(first, minimized: false, now: 104))
-        #expect(schedule.shouldCapture(first, minimized: false, now: 105))
+        #expect(!schedule.shouldCapture(first, minimized: false, now: 105))
+        #expect(schedule.nextRefresh(for: first) == 160)
         #expect(schedule.prepare(second, minimized: false, saved: nil, store: store, key: second, pid: 10, now: 104) == nil)
         let stale = schedule.prepare(first, minimized: false, saved: nil, store: store, key: first, pid: 9, now: 160)
         #expect(stale?.state == .cached)
         #expect(schedule.shouldCapture(first, minimized: false, now: 160))
+    }
+
+    @Test("两个面板重复打开共用实际截图时间，移动不刷新，尺寸变化保留旧图并重新截图")
+    func sharedLifetimeAndResize() {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(10)
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let image = sampleImage()
+        store.store(image: image, key: key, pid: 42, size: frame.size, at: 100)
+        for now in [105.0, 120, 159.99, 160] {
+            var schedule = ThumbnailRefreshSchedule<UUID>()
+            let id = UUID()
+            let result = schedule.prepare(id, minimized: false, saved: nil, store: store, key: key, pid: 42,
+                                          size: frame.offsetBy(dx: 120, dy: 0).size, now: now)
+            #expect(result?.image === image)
+            #expect(result?.state == (now < 160 ? .ready : .cached))
+            #expect(schedule.shouldCapture(id, minimized: false, now: now) == (now >= 160))
+        }
+        var schedule = ThumbnailRefreshSchedule<WindowKey>()
+        let first = schedule.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 42, size: frame.size, now: 101)
+        let resized = schedule.prepare(key, minimized: false, saved: first, store: store, key: key, pid: 42,
+                                       size: CGSize(width: 850, height: 600), now: 102)
+        #expect(resized?.state == .cached)
+        #expect(resized?.image === image)
+        #expect(schedule.shouldCapture(key, minimized: false, now: 102))
+        #expect(store.entry(for: key, pid: 42)?.capturedAt == 100)
+    }
+
+    @Test("同一进程窗口只截一次，另一个进程独立截图，清空后旧结果失效")
+    func sharedCapture() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(21)
+        let image = sampleImage()
+        var calls = 0
+        var resume: CheckedContinuation<Void, Never>?
+        let first = Task {
+            await store.captureOnce(key: key, pid: 42, size: nil) {
+                calls += 1
+                await withCheckedContinuation { resume = $0 }
+                return Thumbnail(image: image, state: .ready)
+            }
+        }
+        while resume == nil { await Task.yield() }
+        let other = await store.captureOnce(key: key, pid: 43, size: nil) {
+            calls += 1
+            return Thumbnail(image: nil, state: .unavailable)
+        }
+        #expect(other?.state == .unavailable)
+        Task { @MainActor in resume?.resume() }
+        let joined = await store.captureOnce(key: key, pid: 42, size: nil) {
+            calls += 1
+            return Thumbnail(image: nil, state: .unavailable)
+        }
+        #expect(await first.value?.image === image)
+        #expect(joined?.image === image)
+        #expect(calls == 2)
+        let cleared = await store.captureOnce(key: key, pid: 42, size: nil) {
+            store.removeAll()
+            return Thumbnail(image: image, state: .ready)
+        }
+        #expect(cleared == nil)
+    }
+
+    @Test("缩放前的截图晚到，不能覆盖新尺寸的结果")
+    func lateCaptureAfterResize() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(21)
+        let image = sampleImage()
+        var resume: CheckedContinuation<Void, Never>?
+        let pending = Task {
+            await store.captureOnce(key: key, pid: 42, size: CGSize(width: 800, height: 600)) {
+                await withCheckedContinuation { resume = $0 }
+                return Thumbnail(image: image, state: .ready)
+            }
+        }
+        while resume == nil { await Task.yield() }
+        let replacement = await store.captureOnce(key: key, pid: 42, size: CGSize(width: 900, height: 600)) {
+            Thumbnail(image: image, state: .ready)
+        }
+        resume?.resume()
+        #expect(replacement?.state == .ready)
+        #expect(await pending.value == nil)
     }
 
     @Test("最小化只显示缓存，恢复后重新判断，权限优先于缓存")
