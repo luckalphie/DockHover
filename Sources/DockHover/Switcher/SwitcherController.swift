@@ -97,6 +97,10 @@ final class SwitcherController {
             self?.onWindowsChanged?()
             self?.scheduleRefresh(after: 0.08)
         }
+        focusObserver.onWindowMutation = { [weak self] pid in
+            guard let self else { return }
+            Task { await self.catalog.invalidateWindowSnapshot(for: pid) }
+        }
         permissions.$screenCapture.combineLatest(preferences.$switcherShowsThumbnails, preferences.$switcherDisplayMode)
             .dropFirst()
             .sink { [weak self] _, _, _ in self?.cancelSessionFromSystem() }
