@@ -214,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // 退出。
-        quitItem = NSMenuItem(title: DockHoverLanguage.text("Quit DockHover"), action: #selector(quitApplication), keyEquivalent: "q")
+        quitItem = NSMenuItem(title: DockHoverLanguage.text("Quit DockHover"), action: #selector(quitImmediately), keyEquivalent: "")
         quitItem.target = self
         menu.addItem(quitItem)
         statusItem.menu = menu
@@ -374,6 +374,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let response = alert.runModal()
         isConfirmingQuit = false
         guard response == .alertFirstButtonReturn else { return }
+        NSApp.terminate(nil)
+    }
+
+    @objc private func quitImmediately() {
         NSApp.terminate(nil)
     }
 
