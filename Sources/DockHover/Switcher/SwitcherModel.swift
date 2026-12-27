@@ -13,6 +13,11 @@ final class SwitcherModel: ObservableObject {
     @Published var thumbnailsDisabled = false
     @Published var displayMode: SwitcherDisplayMode = .list
     @Published var maxListHeight: CGFloat = 480
+    /// 正在执行关闭 / 最小化动作的窗口：期间忽略重复点击并显示卡片上的关闭中遮罩。
+    @Published var isOperating = false
+    @Published var closingWindowIDs: Set<WindowKey> = []
+    var minimizeWindow: ((SwitcherWindow) -> Void)?
+    var closeWindow: ((SwitcherWindow) -> Void)?
 
     // 缩略图卡片布局
     let cardWidth: CGFloat = 196
@@ -90,5 +95,7 @@ final class SwitcherModel: ObservableObject {
         items = []
         selectedIndex = 0
         thumbnails = [:]
+        isOperating = false
+        closingWindowIDs = []
     }
 }

@@ -70,7 +70,10 @@ struct SwitcherView: View {
                         SwitcherCard(item: item, thumbnail: model.thumbnail(for: item), titleFormatter: providers.titleFormatter,
                                      selected: index == model.selectedIndex,
                                      cardWidth: model.cardWidth, cardHeight: model.cardHeight,
-                                     imageHeight: model.imageHeight, disabledCaption: model.thumbnailsDisabled ? item.appName : nil) {
+                                     imageHeight: model.imageHeight, disabledCaption: model.thumbnailsDisabled ? item.appName : nil,
+                                     closing: model.closingWindowIDs.contains(item.id),
+                                     onMinimize: { model.minimizeWindow?(item) },
+                                     onClose: { model.closeWindow?(item) }) {
                             onSelect(index)
                         }
                     }
@@ -173,20 +176,18 @@ private struct SwitcherCard: View {
     let cardHeight: CGFloat
     let imageHeight: CGFloat
     let disabledCaption: String?
+    let closing: Bool
+    let onMinimize: () -> Void
+    let onClose: () -> Void
     let action: () -> Void
-    @State private var isHovered = false
 
     private var displayTitle: String { titleFormatter.displayTitle(item.title, bundleID: item.application.bundleIdentifier) }
 
     var body: some View {
-        Button(action: action) {
-            WindowPreviewCard(window: item.window, icon: item.icon, title: displayTitle, thumbnail: thumbnail,
-                              width: cardWidth, imageHeight: imageHeight, headerHeight: cardHeight - imageHeight - 8,
-                              inset: 8, emphasis: selected ? .selected : .normal, hovering: isHovered,
-                              disabledCaption: disabledCaption)
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.1), value: isHovered)
+        WindowCardButton(window: item.window, icon: item.icon, title: displayTitle, thumbnail: thumbnail,
+                         width: cardWidth, imageHeight: imageHeight, headerHeight: cardHeight - imageHeight - 8,
+                         inset: 8, emphasis: selected ? .focused : .normal, closing: closing,
+                         disabledCaption: disabledCaption,
+                         action: action, onMinimize: onMinimize, onClose: onClose)
     }
 }

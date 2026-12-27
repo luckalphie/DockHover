@@ -109,68 +109,22 @@ private struct WindowCard: View {
     let thumbnail: Thumbnail
     @ObservedObject var model: PreviewModel
     let titleFormatter: WindowTitleFormatter
-    @State private var hovering = false
 
     private var title: String {
         let raw = window.title.isEmpty ? model.applicationName : window.title
         return titleFormatter.displayTitle(raw, bundleID: model.applicationBundleID)
     }
     var body: some View {
-        // 操作按钮与聚焦按钮平级放置：嵌套在 Button 内的 Button 点击会被外层吞掉，
-        // 导致关闭 / 最小化按钮无效（点下去反而聚焦窗口）。
-        ZStack(alignment: .topTrailing) {
-            Button {
-                guard !model.shouldSuppressFocus(now: ProcessInfo.processInfo.systemUptime) else { return }
-                model.focusWindow?(window)
-            } label: {
-                WindowPreviewCard(window: window, icon: model.applicationIcon, title: title,
-                                  thumbnail: thumbnail, width: model.width(for: window), imageHeight: model.imageHeight,
-                                  headerHeight: PreviewGeometry.headerHeight, inset: PreviewGeometry.inset,
-                                  emphasis: model.isActiveWindow(window) ? .active : .normal, hovering: hovering,
-                                  reservesActions: hovering, closing: model.closingWindowIDs.contains(window.id))
-            }
-            .buttonStyle(.plain)
-
-            if hovering {
-                HStack(spacing: 1) {
-                    if window.canMinimize || window.isMinimized {
-                        CardAction(symbol: window.isMinimized ? "arrow.up.left.and.arrow.down.right" : "minus",
-                                   title: window.isMinimized ? DockHoverLanguage.text("Restore window") : DockHoverLanguage.text("Minimize window")) {
-                            model.minimizeWindow?(window)
-                        }
-                    }
-                    if window.canClose {
-                        CardAction(symbol: "xmark", title: DockHoverLanguage.text("Close window"), destructive: true) {
-                            model.closeWindow?(window)
-                        }
-                    }
-                }
-                .padding(.trailing, 4 + PreviewGeometry.inset)
-                .padding(.top, PreviewGeometry.inset)
-                .frame(height: PreviewGeometry.headerHeight)
-            }
-        }
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.1), value: hovering)
-    }
-}
-
-private struct CardAction: View {
-    let symbol: String
-    let title: String
-    var destructive = false
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
-                .frame(width: 26, height: 24).contentShape(Rectangle())
-                .foregroundStyle(hovering && destructive ? Color.white : Color.primary)
-                .background(hovering ? (destructive ? Color.red : Color.primary.opacity(0.12)) : .clear,
-                            in: RoundedRectangle(cornerRadius: 5))
-        }
-        .onHover { hovering = $0 }
-        .help(title).accessibilityLabel(title)
+        WindowCardButton(window: window, icon: model.applicationIcon, title: title, thumbnail: thumbnail,
+                         width: model.width(for: window), imageHeight: model.imageHeight,
+                         headerHeight: PreviewGeometry.headerHeight, inset: PreviewGeometry.inset,
+                         emphasis: model.isActiveWindow(window) ? .focused : .normal,
+                         closing: model.closingWindowIDs.contains(window.id),
+                         action: {
+                             guard !model.shouldSuppressFocus(now: ProcessInfo.processInfo.systemUptime) else { return }
+                             model.focusWindow?(window)
+                         },
+                         onMinimize: { model.minimizeWindow?(window) },
+                         onClose: { model.closeWindow?(window) })
     }
 }

@@ -32,6 +32,7 @@ final class SwitcherController {
     private var selectedIndex = 0
     private var overlayTimer: Timer?
     private var refreshTask: Task<Void, Never>?
+    private var actionTask: Task<Void, Never>?
     private lazy var thumbnails = SwitcherThumbnails(store: thumbnailStore, model: model, capture: capture, catalog: catalog, permissions: permissions, preferences: preferences)
     private var lastRefreshAt: TimeInterval = 0
     private var pageSize = 6
@@ -438,6 +439,8 @@ final class SwitcherController {
         overlayTimer = nil
         stopSecureKeyPolling()
         thumbnails.cancel()
+        actionTask?.cancel()
+        actionTask = nil
         panel?.orderOut(nil)
         let target: SwitcherWindow? = activate && orderedItems.indices.contains(selectedIndex) ? orderedItems[selectedIndex] : nil
         model.reset()
@@ -516,6 +519,64 @@ final class SwitcherController {
         cancelSession()
     }
 
+    // MARK: - Card actions
+
+    /// 缩略图卡片的最小化 / 关闭按钮：动作完成后再更新列表，关闭时轮询确认窗口确实消失。
+    private func perform(_ action: WindowCardActionRunner.Action, item: SwitcherWindow) {
+        guard state.sessionActive, !model.isOperating else { return }
+        model.isOperating = true
+        actionTask?.cancel()
+        let intent = catalog.navigation.begin()
+        actionTask = Task { [weak self] in
+            guard let self else { return }
+            if action == .close { model.closingWindowIDs.insert(item.id) }
+            do {
+                let outcome = try await WindowCardActionRunner.run(action, window: item.window, application: item.application,
+                                                                   catalog: catalog, intent: intent)
+                guard !Task.isCancelled, state.sessionActive else { return }
+                switch outcome {
+                case .minimized(let wasMinimized):
+                    // 恢复最小化窗口后面板里不该继续留着它，直接结束本次切换器会话。
+                    if wasMinimized {
+                        cancelSession()
+                    } else {
+                        removeItem(item)
+                    }
+                case .closed:
+                    removeItem(item)
+                case .closeTimedOut:
+                    logger.error("close confirmation timeout pid=\(item.pid, privacy: .public)")
+                    model.isOperating = false
+                    model.closingWindowIDs.remove(item.id)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                logger.error("window action failed pid=\(item.pid, privacy: .public)")
+                guard !Task.isCancelled else { return }
+                model.isOperating = false
+                model.closingWindowIDs.remove(item.id)
+            }
+        }
+    }
+
+    /// 动作完成后从切换器列表移除条目；列表为空时直接结束本次切换器会话。
+    private func removeItem(_ item: SwitcherWindow) {
+        guard let index = orderedItems.firstIndex(where: { $0.id == item.id }) else { return }
+        orderedItems.remove(at: index)
+        model.items = orderedItems
+        model.isOperating = false
+        model.closingWindowIDs.remove(item.id)
+        guard !orderedItems.isEmpty else {
+            cancelSession()
+            return
+        }
+        selectedIndex = min(selectedIndex, orderedItems.count - 1)
+        model.selectedIndex = selectedIndex
+        positionPanel()
+        loadThumbnailsForVisiblePage()
+    }
+
     private func selectFromMouse(_ index: Int) {
         guard state.sessionActive, orderedItems.indices.contains(index) else { return }
         selectedIndex = index
@@ -544,6 +605,8 @@ final class SwitcherController {
         host.sizingOptions = []
         panel.contentView = host
         self.panel = panel
+        model.minimizeWindow = { [weak self] item in self?.perform(.minimize, item: item) }
+        model.closeWindow = { [weak self] item in self?.perform(.close, item: item) }
     }
 
     private func currentScreen() -> NSScreen? {

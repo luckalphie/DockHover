@@ -2,7 +2,15 @@ import SwiftUI
 
 /// 外层负责布局和交互，卡片只绘制窗口及其状态。
 struct WindowPreviewCard: View {
-    enum Emphasis { case normal, active, selected }
+    /// 焦点态统一由切换器选中卡片和 Dock 预览激活窗口共用，避免两处蓝色强调强度不一致。
+    enum Emphasis { case normal, focused }
+
+    private enum FocusStyle {
+        static let backgroundOpacity: CGFloat = 0.18
+        static let hoverBackgroundOpacity: CGFloat = 0.26
+        static let borderOpacity: CGFloat = 1.0
+        static let borderWidth: CGFloat = 2
+    }
 
     let window: AccessibleWindow
     let icon: NSImage?
@@ -25,16 +33,14 @@ struct WindowPreviewCard: View {
     private var backgroundColor: Color {
         switch emphasis {
         case .normal: Color.primary.opacity(hovering ? 0.11 : 0.025)
-        case .active: Color.accentColor.opacity(hovering ? 0.16 : 0.09)
-        case .selected: Color.accentColor.opacity(hovering ? 0.26 : 0.18)
+        case .focused: Color.accentColor.opacity(hovering ? FocusStyle.hoverBackgroundOpacity : FocusStyle.backgroundOpacity)
         }
     }
 
     private var borderColor: Color {
         switch emphasis {
         case .normal: hovering ? Color.primary.opacity(0.25) : .clear
-        case .active: Color.accentColor.opacity(0.36)
-        case .selected: .accentColor
+        case .focused: Color.accentColor.opacity(FocusStyle.borderOpacity)
         }
     }
 
@@ -45,7 +51,7 @@ struct WindowPreviewCard: View {
                 if let icon {
                     Image(nsImage: icon).resizable().scaledToFit().frame(width: 17, height: 17)
                 }
-                Text(title).font(.system(size: 12, weight: emphasis == .selected ? .semibold : .regular))
+                Text(title).font(.system(size: 12, weight: emphasis == .focused ? .semibold : .regular))
                     .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(location == nil ? Color.primary : Color.secondary)
                 Spacer(minLength: 0)
@@ -58,7 +64,7 @@ struct WindowPreviewCard: View {
         .padding([.horizontal, .bottom], inset)
         .frame(width: width)
         .background(backgroundColor, in: shape)
-        .overlay(shape.strokeBorder(borderColor, lineWidth: emphasis == .selected ? 2 : 1))
+        .overlay(shape.strokeBorder(borderColor, lineWidth: emphasis == .focused ? FocusStyle.borderWidth : 1))
         .contentShape(Rectangle())
         .accessibilityLabel(DockHoverLanguage.format("Switch to %@", title) + (location.map { DockHoverLanguage.format(" at %@", $0) } ?? ""))
         .help(location.map { "\(title) · \($0)" } ?? title)
@@ -116,5 +122,96 @@ struct WindowPreviewCard: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: closing)
+    }
+}
+
+/// 可点击的窗口卡片：Dock 预览与切换器缩略图共用。
+/// 负责悬停高亮、悬停时在右上角显示最小化 / 关闭按钮，以及卡片本身的点击动作。
+/// 操作按钮与卡片按钮平级放置：嵌套在 Button 内的 Button 点击会被外层吞掉，
+/// 导致关闭 / 最小化按钮无效（点下去反而聚焦窗口）。
+struct WindowCardButton: View {
+    let window: AccessibleWindow
+    let icon: NSImage?
+    let title: String
+    let thumbnail: Thumbnail
+    let width: CGFloat
+    let imageHeight: CGFloat
+    let headerHeight: CGFloat
+    let inset: CGFloat
+    let emphasis: WindowPreviewCard.Emphasis
+    let closing: Bool
+    var disabledCaption: String? = nil
+    let action: () -> Void
+    let onMinimize: () -> Void
+    let onClose: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Button(action: action) {
+                WindowPreviewCard(window: window, icon: icon, title: title, thumbnail: thumbnail,
+                                  width: width, imageHeight: imageHeight, headerHeight: headerHeight,
+                                  inset: inset, emphasis: emphasis, hovering: hovering,
+                                  reservesActions: hovering, closing: closing,
+                                  disabledCaption: disabledCaption)
+            }
+            .buttonStyle(.plain)
+
+            if hovering {
+                WindowCardActionButtons(window: window, inset: inset, headerHeight: headerHeight,
+                                        onMinimize: onMinimize, onClose: onClose)
+            }
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.1), value: hovering)
+    }
+}
+
+/// 卡片悬停时显示在右上角的最小化 / 关闭按钮；Dock 预览与切换器卡片共用。
+struct WindowCardActionButtons: View {
+    let window: AccessibleWindow
+    let inset: CGFloat
+    let headerHeight: CGFloat
+    let onMinimize: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 1) {
+            if window.canMinimize || window.isMinimized {
+                CardAction(symbol: window.isMinimized ? "arrow.up.left.and.arrow.down.right" : "minus",
+                           title: window.isMinimized ? DockHoverLanguage.text("Restore window") : DockHoverLanguage.text("Minimize window")) {
+                    onMinimize()
+                }
+            }
+            if window.canClose {
+                CardAction(symbol: "xmark", title: DockHoverLanguage.text("Close window"), destructive: true) {
+                    onClose()
+                }
+            }
+        }
+        .padding(.trailing, 4 + inset)
+        .padding(.top, inset)
+        .frame(height: headerHeight)
+    }
+}
+
+private struct CardAction: View {
+    let symbol: String
+    let title: String
+    var destructive = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+                .frame(width: 26, height: 24).contentShape(Rectangle())
+                .foregroundStyle(hovering && destructive ? Color.white : Color.primary)
+                .background(hovering ? (destructive ? Color.red : Color.primary.opacity(0.12)) : .clear,
+                            in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(title).accessibilityLabel(title)
     }
 }
