@@ -65,7 +65,7 @@ These checks require permissions. An unchecked item does not mean it passed.
 - [ ] Starting a switcher session dismisses any hover preview, and hover preview stays paused while the switcher is active.
 - [ ] With the switcher disabled or Accessibility revoked, the system Cmd+Tab switcher works normally.
 - [ ] During secure input (password fields), behavior matches the documented limitation: Cmd+Tab may open the system switcher, and arrow keys / Escape rely on best-effort key-state polling; check remote clients separately.
-- [ ] The default switcher is a text list (app name + window title); choosing the thumbnail style shows a card grid and still works without Screen Recording.
+- [ ] The default switcher is a thumbnail card grid; choosing the text list style shows app names and window titles, and both modes work without Screen Recording.
 - [ ] The switcher lists only windows on the current desktop by default; enabling the other-displays / other-desktops switches widens the scope accordingly.
 - [ ] Switcher thumbnails match the selected windows; without Screen Recording authorization it falls back to app icons and titles.
 - [ ] In the switcher text list, the scroll bar appears only while scrolling and sits close to the panel's right edge; it is hidden when the content fits.

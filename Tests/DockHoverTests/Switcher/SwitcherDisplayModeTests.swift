@@ -4,10 +4,10 @@ import AppKit
 @testable import DockHover
 
 @MainActor
-@Test("切换器默认展示方式为列表")
-func defaultDisplayModeIsList() {
+@Test("切换器默认展示方式为缩略图")
+func defaultDisplayModeIsPreview() {
     let prefs = AppPreferences(defaults: UserDefaults(suiteName: "SwitcherModeDefault")!)
-    #expect(prefs.switcherDisplayMode == .list)
+    #expect(prefs.switcherDisplayMode == .preview)
     #expect(SwitcherDisplayMode(rawValue: "preview") == .preview)
     #expect(SwitcherDisplayMode(rawValue: "bogus") == nil)
 }

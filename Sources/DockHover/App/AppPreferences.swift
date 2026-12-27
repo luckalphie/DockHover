@@ -73,7 +73,7 @@ final class AppPreferences: ObservableObject {
         metricsShowSensor = defaults.object(forKey: "metricsShowSensor") as? Bool ?? true
         metricsShowNetwork = defaults.object(forKey: "metricsShowNetwork") as? Bool ?? true
         metricsMemoryDisplay = MetricsMemoryDisplay(rawValue: defaults.string(forKey: "metricsMemoryDisplay") ?? "") ?? .percent
-        switcherDisplayMode = SwitcherDisplayMode(rawValue: defaults.string(forKey: "switcherDisplayMode") ?? "") ?? .list
+        switcherDisplayMode = SwitcherDisplayMode(rawValue: defaults.string(forKey: "switcherDisplayMode") ?? "") ?? .preview
         switcherShowsThumbnails = defaults.object(forKey: "switcherShowsThumbnails") as? Bool ?? true
         switcherShowsOtherDisplays = defaults.object(forKey: "switcherShowsOtherDisplays") as? Bool ?? false
         switcherShowsOtherDesktops = defaults.object(forKey: "switcherShowsOtherDesktops") as? Bool ?? false

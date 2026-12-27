@@ -34,7 +34,7 @@ Hover a running app in the Dock to see every window as a titled, aspect-fit thum
 
 Hold Command and press Tab to cycle eligible windows in recent-use order; add Shift to reverse, release Command to switch, or press Escape to cancel. Enable it independently in Settings.
 
-- **List and thumbnail modes**: Compact text list by default; thumbnail mode loads only the visible page.
+- **List and thumbnail modes**: Thumbnail mode by default; only the visible page loads screenshots, with a compact text list available in Settings.
 - **Stable session**: The first Tab fixes the display under the pointer and the ordering for that session; closed windows drop out and new windows join the next session.
 - **Opt-in scope**: Defaults to the current desktop on that display; other displays and other desktops can be enabled separately.
 - **Consistent titles**: Chrome window titles use the same profile-first format as the preview.
