@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         permissions.startObserving()
         controller.start()
         switcher.start()
-        desktopIndicator = DesktopIndicatorController(preferences: preferences, navigation: controller.catalog.navigation)
+        desktopIndicator = DesktopIndicatorController(preferences: preferences, catalog: controller.catalog)
         desktopIndicator.start()
         clipboard = ClipboardController(preferences: preferences)
         clipboard.start()

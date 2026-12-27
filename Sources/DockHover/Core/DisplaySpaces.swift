@@ -6,7 +6,7 @@ private typealias CGSMainConnectionIDFunction = @convention(c) () -> UInt32
 private typealias CGSCopyManagedDisplaySpacesFunction = @convention(c) (UInt32) -> Unmanaged<CFArray>
 private typealias CGSCopyWindowsWithOptionsFunction = @convention(c) (UInt32, Int, CFArray, Int, UnsafeMutablePointer<Int>, UnsafeMutablePointer<Int>) -> Unmanaged<CFArray>
 private typealias SLSManagedDisplaySetCurrentSpaceFunction = @convention(c) (UInt32, CFString, UInt64) -> Void
-private typealias SLSCopyManagedDisplayForSpaceFunction = @convention(c) (UInt32, UInt64) -> Unmanaged<CFString>?
+private typealias SLSCopyManagedDisplayForSpaceFunction = @convention(c) (UInt32, UInt64) -> Unmanaged<CFString>
 
 /// 显示器上的单个 Space：`type == 0` 为普通桌面，全屏 App 等其他类型不参与桌面编号。
 struct DisplaySpace: Equatable, Sendable {
@@ -95,7 +95,19 @@ enum DisplaySpaces {
         }
     }
 
-    /// 返回 Space 的窗口号，供窗口发现与位置标注使用。
+    /// 指定 Space 上的一个普通窗口（进程 + 窗口号），用于跨桌面激活以触发系统切换动画。
+    struct SpaceWindow: Sendable {
+        let pid: pid_t
+        let windowID: CGWindowID
+    }
+
+    /// 指定 Space 上拥有普通窗口的进程，按窗口顺序去重。
+    @MainActor
+    static func appPIDs(onSpace spaceID: UInt64) -> [pid_t] {
+        spaceWindows(onSpace: spaceID).map(\.pid)
+    }
+
+    /// 指定 Space 上的普通窗口列表，按窗口顺序去重到每个进程一个窗口。
     static func windowIDs(onSpace spaceID: UInt64) -> [CGWindowID] {
         guard let connection = cgsMainConnection?(),
               let copyWindows = cgsWindowsWithOptions else { return [] }
@@ -106,7 +118,7 @@ enum DisplaySpaces {
     }
 
     @MainActor
-    static func appPIDs(onSpace spaceID: UInt64) -> [pid_t] {
+    static func spaceWindows(onSpace spaceID: UInt64) -> [SpaceWindow] {
         let windowIDs = windowIDs(onSpace: spaceID)
         guard !windowIDs.isEmpty else { return [] }
         let rawIDs = windowIDs.map { UnsafeRawPointer(bitPattern: UInt($0)) }
@@ -116,22 +128,23 @@ enum DisplaySpaces {
         let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]] ?? []
         let ownPID = ProcessInfo.processInfo.processIdentifier
         var seen = Set<pid_t>()
-        var pids = [pid_t]()
+        var windows = [SpaceWindow]()
         for item in descriptions {
             guard (item[kCGWindowLayer] as? NSNumber)?.intValue == 0,
                   let ownerPID = (item[kCGWindowOwnerPID] as? NSNumber)?.int32Value,
                   ownerPID != ownPID,
+                  let windowID = item[kCGWindowNumber] as? CGWindowID,
                   let bounds = item[kCGWindowBounds] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds),
                   frame.width >= 60, frame.height >= 40 else { continue }
             if seen.insert(ownerPID).inserted {
-                pids.append(ownerPID)
+                windows.append(SpaceWindow(pid: ownerPID, windowID: windowID))
             }
         }
-        return pids
+        return windows
     }
 
-    /// 只表示已发出切换请求。实际结果需要重新读取目标显示器的当前 Space。
+    /// 切换到指定的普通桌面 Space。优先用 spaceID 反查 display UUID，取不到时退回传入的显示器 ID。
     @MainActor
     @discardableResult
     static func activateSpace(_ spaceID: UInt64, onDisplay fallbackDisplayID: String) -> Bool {
@@ -139,8 +152,8 @@ enum DisplaySpaces {
               let setCurrent = slsSetCurrentSpace else { return false }
         let displayID: CFString
         if let copyDisplay = slsCopyDisplayForSpace,
-           let id = copyDisplay(connection, spaceID)?.takeRetainedValue() {
-            displayID = id
+           let uuid = copyDisplay(connection, spaceID).takeRetainedValue() as String? {
+            displayID = uuid as CFString
         } else {
             displayID = fallbackDisplayID as CFString
         }
