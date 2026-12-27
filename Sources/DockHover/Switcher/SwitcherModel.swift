@@ -10,6 +10,7 @@ final class SwitcherModel: ObservableObject {
     /// 缩略图网格列数，由控制器按屏幕可用宽度计算；至少 1。
     @Published var columns = 6
     @Published var showsThumbnails = true
+    @Published var thumbnailsDisabled = false
     @Published var displayMode: SwitcherDisplayMode = .list
     @Published var maxListHeight: CGFloat = 480
 
@@ -81,8 +82,8 @@ final class SwitcherModel: ObservableObject {
     }
 
     func thumbnail(for item: SwitcherWindow) -> Thumbnail {
-        guard showsThumbnails else { return Thumbnail(image: nil, state: .unavailable) }
-        return thumbnails[item.key] ?? Thumbnail(image: nil, state: .loading)
+        if thumbnailsDisabled { return Thumbnail(image: nil, state: .unavailable) }
+        return Thumbnail.display(thumbnails[item.key], minimized: item.window.isMinimized, requiresPermission: !showsThumbnails)
     }
 
     func reset() {

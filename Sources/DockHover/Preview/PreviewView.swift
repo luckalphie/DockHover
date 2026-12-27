@@ -115,10 +115,6 @@ private struct WindowCard: View {
         let raw = window.title.isEmpty ? model.applicationName : window.title
         return titleFormatter.displayTitle(raw, bundleID: model.applicationBundleID)
     }
-    private var isOtherLocation: Bool { !window.isOnCurrentDesktop }
-    private var isActive: Bool { model.isActiveWindow(window) }
-    private var locationLabel: String { window.locationLabel ?? DockHoverLanguage.text("Other location") }
-
     var body: some View {
         // 操作按钮与聚焦按钮平级放置：嵌套在 Button 内的 Button 点击会被外层吞掉，
         // 导致关闭 / 最小化按钮无效（点下去反而聚焦窗口）。
@@ -127,35 +123,13 @@ private struct WindowCard: View {
                 guard !model.shouldSuppressFocus(now: ProcessInfo.processInfo.systemUptime) else { return }
                 model.focusWindow?(window)
             } label: {
-                VStack(spacing: 0) {
-                    HStack(spacing: 6) {
-                        if let icon = model.applicationIcon {
-                            Image(nsImage: icon).resizable().scaledToFit().frame(width: 17, height: 17)
-                        }
-                        Text(title).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
-                            .foregroundStyle(isOtherLocation ? Color.secondary : Color.primary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.leading, 3)
-                    .padding(.trailing, hovering ? 54 : 4)
-                    .frame(height: PreviewGeometry.headerHeight)
-                    previewImage
-                }
-                .padding([.horizontal, .bottom], PreviewGeometry.inset)
-                .frame(width: model.width(for: window))
-                // 沿用此前「其他桌面卡片」的克制强调：淡蓝底色 + 0.36 透明度细边，不改标题色、不额外描边截图。
-                .background(
-                    isActive
-                        ? Color.accentColor.opacity(hovering ? 0.16 : 0.09)
-                        : Color.primary.opacity(hovering ? 0.11 : 0.025),
-                    in: RoundedRectangle(cornerRadius: 10)
-                )
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isActive ? Color.accentColor.opacity(0.36) : .clear))
-                .contentShape(Rectangle())
+                WindowPreviewCard(window: window, icon: model.applicationIcon, title: title,
+                                  thumbnail: thumbnail, width: model.width(for: window), imageHeight: model.imageHeight,
+                                  headerHeight: PreviewGeometry.headerHeight, inset: PreviewGeometry.inset,
+                                  emphasis: model.isActiveWindow(window) ? .active : .normal, hovering: hovering,
+                                  reservesActions: hovering, closing: model.closingWindowIDs.contains(window.id))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(DockHoverLanguage.format("Switch to %@", title) + (isOtherLocation ? DockHoverLanguage.format(" at %@", locationLabel) : ""))
-            .help(isOtherLocation ? "\(title) · \(locationLabel)" : title)
 
             if hovering {
                 HStack(spacing: 1) {
@@ -178,56 +152,6 @@ private struct WindowCard: View {
         }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.1), value: hovering)
-    }
-
-    private var previewImage: some View {
-        ZStack {
-            Color.primary.opacity(0.055)
-            if let image = thumbnail.image {
-                // 台前调度切换时 AX 和捕获源尺寸可能不同，画面只按实际像素比例缩放。
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
-                if !thumbnail.state.label.isEmpty {
-                    Text(thumbnail.state.label).font(.system(size: 10, weight: .medium))
-                        .padding(.horizontal, 8).padding(.vertical, 4).background(.regularMaterial, in: Capsule())
-                        .padding(6).frame(maxHeight: .infinity, alignment: .bottom)
-                }
-            } else {
-                VStack(spacing: 8) {
-                    if thumbnail.state == .loading {
-                        ProgressView().controlSize(.small)
-                    } else if let icon = model.applicationIcon {
-                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 36, height: 36)
-                    }
-                    Text(thumbnail.state.label).font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .frame(width: model.width(for: window) - 2 * PreviewGeometry.inset, height: model.imageHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.09)))
-        .opacity(isOtherLocation ? 0.68 : 1)
-        .saturation(isOtherLocation ? 0.72 : 1)
-        .overlay(alignment: .bottomLeading) {
-            if isOtherLocation {
-                Label(locationLabel, systemImage: "rectangle.stack")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.82))
-                    .padding(.horizontal, 7).padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.18), in: Capsule())
-                    .padding(6)
-            }
-        }
-        .overlay {
-            if model.closingWindowIDs.contains(window.id) {
-                ZStack {
-                    Color.black.opacity(0.35)
-                    ProgressView().controlSize(.large).tint(.white)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .transition(.opacity)
-            }
-        }
-        .animation(.easeOut(duration: 0.12), value: model.closingWindowIDs.contains(window.id))
     }
 }
 

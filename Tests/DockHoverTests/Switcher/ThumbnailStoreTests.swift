@@ -53,14 +53,49 @@ struct ThumbnailStoreTests {
         store.store(image: sampleImage(), key: first, pid: 9, at: 100)
         store.store(image: sampleImage(), key: second, pid: 9, at: 100)
 
-        let seeded = store.seed(for: [(key: first, pid: 9), (key: second, pid: 10)], now: 159)
-        #expect(seeded.images.count == 1)
-        #expect(seeded.images[first]?.state == .cached)
-        #expect(seeded.images[second] == nil)
-        #expect(seeded.fresh == [first])
-        let stale = store.seed(for: [(first, 9)], now: 160)
-        #expect(stale.images[first]?.state == .cached)
-        #expect(stale.fresh.isEmpty)
+        var schedule = ThumbnailRefreshSchedule<WindowKey>()
+        let seeded = schedule.prepare(first, minimized: false, saved: nil, store: store, key: first, pid: 9, now: 104)
+        #expect(seeded?.state == .cached)
+        #expect(!schedule.shouldCapture(first, minimized: false, now: 104))
+        #expect(schedule.shouldCapture(first, minimized: false, now: 105))
+        #expect(schedule.prepare(second, minimized: false, saved: nil, store: store, key: second, pid: 10, now: 104) == nil)
+        let stale = schedule.prepare(first, minimized: false, saved: nil, store: store, key: first, pid: 9, now: 160)
+        #expect(stale?.state == .cached)
+        #expect(schedule.shouldCapture(first, minimized: false, now: 160))
+    }
+
+    @Test("最小化只显示缓存，恢复后重新判断，权限优先于缓存")
+    func minimizedAndPermission() {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(12)
+        let id = UUID()
+        store.store(image: sampleImage(), key: key, pid: 8, at: 100)
+        var schedule = ThumbnailRefreshSchedule<UUID>()
+        schedule.record(id, success: true, now: 105)
+        let cached = schedule.prepare(id, minimized: true, saved: nil, store: store, key: key, pid: 8, now: 106)
+        #expect(!schedule.shouldCapture(id, minimized: true, now: 106))
+        #expect(schedule.nextRefresh(for: id) == nil)
+        #expect(schedule.shouldCapture(id, minimized: false, now: 106))
+        #expect(Thumbnail.display(cached, minimized: true, requiresPermission: false).state == .cached)
+        #expect(Thumbnail.display(nil, minimized: true, requiresPermission: false).state == .minimized)
+        let blocked = Thumbnail.display(cached, minimized: true, requiresPermission: true)
+        #expect(blocked.image == nil && blocked.state == .permissionRequired)
+    }
+
+    @Test("失败保留旧图，两次重试后停止，校正截图清除失败次数")
+    func retryWithFallback() {
+        let key = WindowKey.windowNumber(12)
+        var schedule = ThumbnailRefreshSchedule<WindowKey>()
+        let previous = Thumbnail(image: sampleImage(), state: .ready)
+        let failed = Thumbnail(image: nil, state: .unavailable)
+        for _ in 0..<3 {
+            let result = schedule.finish(key, result: failed, previous: previous)
+            #expect(result.state == .cached && result.image === previous.image)
+        }
+        #expect(schedule.nextRefresh(for: key) == nil)
+        let corrected = Thumbnail(image: previous.image, state: .corrected)
+        #expect(schedule.finish(key, result: corrected, previous: previous).state == .corrected)
+        #expect(schedule.nextRefresh(for: key) != nil)
     }
 
     @Test("应用退出时清理该进程的截图")

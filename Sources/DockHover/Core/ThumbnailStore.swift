@@ -69,18 +69,6 @@ final class ThumbnailStore {
         prune()
     }
 
-    func seed(for items: [(key: WindowKey, pid: pid_t)], now: TimeInterval = ProcessInfo.processInfo.systemUptime)
-        -> (images: [WindowKey: Thumbnail], fresh: Set<WindowKey>) {
-        var images: [WindowKey: Thumbnail] = [:]
-        var fresh = Set<WindowKey>()
-        for item in items {
-            guard let entry = entry(for: item.key, pid: item.pid) else { continue }
-            images[item.key] = Thumbnail(image: entry.image, state: .cached)
-            if isFresh(entry, now: now) { fresh.insert(item.key) }
-        }
-        return (images, fresh)
-    }
-
     func removeAll() {
         generation = UUID()
         entries.removeAll()

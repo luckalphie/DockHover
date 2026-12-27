@@ -174,7 +174,7 @@ final class DockHoverController {
             startRefreshing(target.application)
         }
         if panel.isVisible, permissions.screenCapture, !model.requiresScreenPermission, previewSession.pageTask == nil, !model.isOperating,
-           model.visibleWindows.contains(where: { !$0.isMinimized && previewSession.schedule.isDue($0.id, now: now) }) {
+           model.visibleWindows.contains(where: { previewSession.schedule.shouldCapture($0.id, minimized: $0.isMinimized, now: now) }) {
             loadVisiblePage()
         }
         let point = NSEvent.mouseLocation
@@ -328,7 +328,7 @@ final class DockHoverController {
         model.page = min(model.page, model.pageCount - 1)
         model.message = nil
         let live = Set(grouped.map(\.id))
-        previewSession.schedule.retain(live)
+        previewSession.schedule.retain(Set(grouped.filter { !$0.isMinimized }.map(\.id)))
         model.thumbnails = model.thumbnails.filter { live.contains($0.key) }
         guard !grouped.isEmpty else { panel.orderOut(nil); return }
         positionPanel()

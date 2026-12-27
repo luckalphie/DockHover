@@ -70,7 +70,7 @@ struct SwitcherView: View {
                         SwitcherCard(item: item, thumbnail: model.thumbnail(for: item), titleFormatter: providers.titleFormatter,
                                      selected: index == model.selectedIndex,
                                      cardWidth: model.cardWidth, cardHeight: model.cardHeight,
-                                     imageHeight: model.imageHeight) {
+                                     imageHeight: model.imageHeight, disabledCaption: model.thumbnailsDisabled ? item.appName : nil) {
                             onSelect(index)
                         }
                     }
@@ -172,6 +172,7 @@ private struct SwitcherCard: View {
     let cardWidth: CGFloat
     let cardHeight: CGFloat
     let imageHeight: CGFloat
+    let disabledCaption: String?
     let action: () -> Void
     @State private var isHovered = false
 
@@ -179,58 +180,13 @@ private struct SwitcherCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 17, height: 17)
-                    Text(displayTitle)
-                        .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                        .lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: 22)
-                preview
-            }
-            .padding(8)
-            .frame(width: cardWidth, height: cardHeight)
-            .background(cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: selected ? 2 : 1.5))
-            .contentShape(Rectangle())
+            WindowPreviewCard(window: item.window, icon: item.icon, title: displayTitle, thumbnail: thumbnail,
+                              width: cardWidth, imageHeight: imageHeight, headerHeight: cardHeight - imageHeight - 8,
+                              inset: 8, emphasis: selected ? .selected : .normal, hovering: isHovered,
+                              disabledCaption: disabledCaption)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.08), value: isHovered)
-        .accessibilityLabel(DockHoverLanguage.format("Switch to %@", displayTitle))
-    }
-
-    private var cardBackground: Color {
-        if selected { return Color.accentColor.opacity(isHovered ? 0.26 : 0.18) }
-        if isHovered { return Color.primary.opacity(0.14) }
-        return Color.primary.opacity(0.035)
-    }
-
-    private var borderColor: Color {
-        if selected { return .accentColor }
-        if isHovered { return Color.primary.opacity(0.35) }
-        return .clear
-    }
-
-    @ViewBuilder private var preview: some View {
-        ZStack {
-            Color.primary.opacity(0.055)
-            if let image = thumbnail.image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
-            } else if thumbnail.state == .loading {
-                ProgressView().controlSize(.small)
-            } else {
-                VStack(spacing: 6) {
-                    Image(nsImage: item.icon).resizable().scaledToFit().frame(width: 34, height: 34)
-                    Text(item.appName).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-        }
-        .frame(width: cardWidth - 16, height: imageHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.09)))
+        .animation(.easeOut(duration: 0.1), value: isHovered)
     }
 }

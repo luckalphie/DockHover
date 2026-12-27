@@ -22,7 +22,7 @@ final class ForegroundPreviewCache {
     private var observationTask: Task<Void, Never>?
     private var captureTask: Task<Void, Never>?
     private var generation = UUID()
-    private var enabled = false
+    private(set) var enabled = false
     private var nextFallbackObservationAt: TimeInterval = 0
     private var fallbackPID: pid_t?
     private var fallbackFocus: (CGWindowID, CGRect)?
