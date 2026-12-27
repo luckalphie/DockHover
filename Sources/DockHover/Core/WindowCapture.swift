@@ -38,6 +38,7 @@ struct Thumbnail {
 }
 
 final class WindowCapture: Sendable {
+    let coordinator = ThumbnailCaptureCoordinator()
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Capture")
     private let perspective = StageManagerPerspective()
     private static let thumbnailBounds = CGSize(width: 720, height: 480)
@@ -53,17 +54,21 @@ final class WindowCapture: Sendable {
     private static let slsParentID = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetParentID", as: SLSWindowIteratorGetParentIDFunction.self)
     private static let slsAlpha = SystemSymbols.skyLight.resolve("SLSWindowIteratorGetAlpha", as: SLSWindowIteratorGetAlphaFunction.self)
 
-    func loadShareableWindows(for pid: pid_t) async throws -> sending [SCWindow] {
+    @MainActor
+    func loadShareableWindows(for pid: pid_t) async throws -> [SCWindow] {
         try await loadShareableWindows(for: Set([pid]))
     }
 
-    @concurrent
-    func loadShareableWindows(for pids: Set<pid_t>) async throws -> sending [SCWindow] {
+    @MainActor
+    func loadShareableWindows(for pids: Set<pid_t>) async throws -> [SCWindow] {
         guard !pids.isEmpty else { return [] }
         try Task.checkCancellation()
-        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+        let windows = try await coordinator.loadShareableWindows {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+            return content.windows
+        }
         try Task.checkCancellation()
-        let matching = content.windows.filter {
+        let matching = windows.filter {
             guard let pid = $0.owningApplication?.processID else { return false }
             return pids.contains(pid) && $0.windowLayer == 0
         }
@@ -192,7 +197,9 @@ final class WindowCapture: Sendable {
         configuration.ignoreGlobalClipSingleWindow = true
         configuration.showsCursor = false
         configuration.capturesAudio = false
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        let image = try await coordinator.withCapture {
+            try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        }
         try Task.checkCancellation()
         return image
     }

@@ -4,6 +4,12 @@ import Testing
 
 @Suite("窗口激活决策")
 struct FocusDecisionTests {
+    @Test("跨桌面前置不会发送合成 key 事件")
+    func crossSpacePromotionSkipsSyntheticKeyEvent() {
+        #expect(WindowServerFront.shouldSendSyntheticKeyEvent(isOnCurrentDesktop: true))
+        #expect(!WindowServerFront.shouldSendSyntheticKeyEvent(isOnCurrentDesktop: false))
+    }
+
     private func observation(attempt: Int = 0, front: pid_t? = 200, space: UInt64? = 5,
                              targetSpace: UInt64? = 4, confirmed: Bool = false,
                              source: pid_t? = 100, own: pid_t = 300, target: pid_t = 200,

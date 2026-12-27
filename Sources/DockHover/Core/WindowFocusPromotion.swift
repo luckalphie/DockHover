@@ -53,7 +53,8 @@ extension WindowCatalog {
         guard (descriptions?.first?[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier else {
             throw WindowActionError.disappeared
         }
-        return WindowServerFront.promote(pid: application.processIdentifier, windowID: number).succeeded
+        return WindowServerFront.promote(pid: application.processIdentifier, windowID: number,
+                                         sendKeyEvent: window.isOnCurrentDesktop).succeeded
     }
 
     /// 辅助功能层前置：把窗口 raise 并设为 main。

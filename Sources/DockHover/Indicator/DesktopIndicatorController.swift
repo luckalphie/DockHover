@@ -33,6 +33,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     private var notificationTokens: [NSObjectProtocol] = []
     private var dockPreferenceToken: NSObjectProtocol?
     private var timer: Timer?
+    private var topologyTask: Task<Void, Never>?
     private var selectionTask: Task<Void, Never>?
     private var nextTopologyRead: TimeInterval = 0
     private var isEnabled = false
@@ -102,6 +103,8 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         } else {
             selectionTask?.cancel()
             selectionTask = nil
+            topologyTask?.cancel()
+            topologyTask = nil
             stopTimer()
             removeObservers()
             removeStatusItem()
@@ -308,22 +311,25 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     }
 
     private func startTimer() {
-        guard timer == nil else { return }
-        // 兜底：Mission Control 中重排/增删桌面、鼠标跨显示器时未必触发通知，低频刷新。
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.isEnabled else { return }
-                if ProcessInfo.processInfo.systemUptime >= self.nextTopologyRead { self.refresh() }
-                else if self.activeDisplayID(in: self.snapshots) != self.displayedDisplayID { self.updateDisplay() }
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        scheduleTopologyFallback()
     }
 
     private func stopTimer() {
         timer?.invalidate()
         timer = nil
+        topologyTask?.cancel()
+        topologyTask = nil
+    }
+
+    private func scheduleTopologyFallback() {
+        topologyTask?.cancel()
+        topologyTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                guard let self, self.isEnabled else { return }
+                self.refresh()
+            }
+        }
     }
 
     // MARK: - Refresh

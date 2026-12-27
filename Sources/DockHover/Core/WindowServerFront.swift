@@ -5,6 +5,7 @@ import Darwin
 /// 窗口服务层的前置原语：把某个进程的窗口提为前台窗口，并投递「让该窗口成为 key」的合成事件记录。
 /// 只负责这一层，不处理等待、重试、桌面切换，也不关心调用方是预览、切换器还是桌面指示器。
 enum WindowServerFront {
+    static func shouldSendSyntheticKeyEvent(isOnCurrentDesktop: Bool) -> Bool { isOnCurrentDesktop }
     private typealias SetFrontProcessWindowFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, CGWindowID, UInt32) -> CGError
     private typealias PostEventRecordFunction = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>, UnsafeMutablePointer<UInt8>) -> CGError
 
@@ -26,14 +27,14 @@ enum WindowServerFront {
     }
 
     /// 请求把 `pid` 的 `windowID` 提为前台窗口；成功时补发合成 key 事件记录。
-    static func promote(pid: pid_t, windowID: CGWindowID) -> Outcome {
+    static func promote(pid: pid_t, windowID: CGWindowID, sendKeyEvent: Bool = true) -> Outcome {
         var process = ProcessSerialNumber()
         let status = fetchProcessSerialNumber(for: pid, &process)
         guard status == noErr, let setFront = setFrontProcessWindowFunction else {
             return Outcome(processStatus: status, frontStatus: nil)
         }
         let frontStatus = setFront(&process, windowID, userGeneratedWindowMode)
-        if frontStatus == .success {
+        if frontStatus == .success, sendKeyEvent {
             sendKeyWindowEvents(to: &process, windowID: windowID)
         }
         return Outcome(processStatus: status, frontStatus: frontStatus)

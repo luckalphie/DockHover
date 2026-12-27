@@ -14,6 +14,12 @@ actor WindowCatalog {
     /// 远程元素扫描未命中的短时缓存：避免同一窗口在每次刷新或聚焦时重复扫描。
     private var remoteElementMisses: [pid_t: [CGWindowID: Date]] = [:]
     private let remoteElementMissTTL: TimeInterval = 3
+    private struct WindowSnapshotCacheEntry {
+        let capturedAt: TimeInterval
+        let result: (windows: [AccessibleWindow], rejected: Set<CGWindowID>)
+    }
+    private var windowSnapshotCache: [pid_t: WindowSnapshotCacheEntry] = [:]
+    private let windowSnapshotCacheTTL: TimeInterval = 0.2
 
     init(ownApplicationActivator: (@MainActor @Sendable () -> Bool)? = nil,
          focusTuning: FocusTuning = FocusTuning()) {
@@ -68,6 +74,11 @@ actor WindowCatalog {
     }
 
     func windows(for application: NSRunningApplication, previous: [AccessibleWindow]) -> (windows: [AccessibleWindow], rejected: Set<CGWindowID>) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let cached = windowSnapshotCache[application.processIdentifier],
+           now - cached.capturedAt < windowSnapshotCacheTTL {
+            return cached.result
+        }
         // AX 读取与准入走共用原语；这里只保留本端特有的 id 稳定与超时兜底。
         guard case .read(let discovered) = WindowDiscovery.enumerateAX(pid: application.processIdentifier) else {
             // AX 超时或无权限期间只保留 WindowServer 仍能确认属于该进程的窗口。
@@ -78,7 +89,9 @@ actor WindowCatalog {
                 let descriptions = CGWindowListCreateDescriptionFromArray(numbers) as? [[CFString: Any]]
                 return descriptions?.contains { ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier } == true
             }
-            return (retained, [])
+            let result = (retained, Set<CGWindowID>())
+            windowSnapshotCache[application.processIdentifier] = WindowSnapshotCacheEntry(capturedAt: now, result: result)
+            return result
         }
         var rejected = Set<CGWindowID>()
         var windows = [AccessibleWindow]()
@@ -92,7 +105,9 @@ actor WindowCatalog {
             }
             windows.append(recordWindow(read.element, admitted: admitted, pid: application.processIdentifier, previous: previous))
         }
-        return (Self.orderedByCreation(windows), rejected.subtracting(windows.compactMap(\.windowNumber)))
+        let result = (Self.orderedByCreation(windows), rejected.subtracting(windows.compactMap(\.windowNumber)))
+        windowSnapshotCache[application.processIdentifier] = WindowSnapshotCacheEntry(capturedAt: now, result: result)
+        return result
     }
 
     /// 同应用窗口按窗口号稳定排序；窗口号缺失时沿用 AX 返回的当前顺序。
@@ -216,6 +231,11 @@ actor WindowCatalog {
     func forgetApplication(_ pid: pid_t) {
         verifiedWindows[pid] = nil
         remoteElementMisses[pid] = nil
+        windowSnapshotCache[pid] = nil
+    }
+
+    func invalidateWindowSnapshot(for pid: pid_t) {
+        windowSnapshotCache[pid] = nil
     }
 
     func confirmsCaptureWindow(_ window: AccessibleWindow, number: CGWindowID) -> Bool {

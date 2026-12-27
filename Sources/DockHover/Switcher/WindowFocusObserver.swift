@@ -6,6 +6,7 @@ import ApplicationServices
 @MainActor
 final class WindowFocusObserver {
     var onWindowsChanged: (() -> Void)?
+    var onWindowMutation: ((pid_t) -> Void)?
     private var refreshTask: DispatchWorkItem?
     private var observers: [pid_t: AXObserver] = [:]
     private var workspaceTokens: [NSObjectProtocol] = []
@@ -181,8 +182,10 @@ final class WindowFocusObserver {
                 if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
                     owner.scheduleRead(pid)
                 } else if name == kAXWindowResizedNotification {
+                    owner.onWindowMutation?(pid)
                     owner.scheduleResize()
                 } else if name != kAXWindowMovedNotification || owner.resizeTask == nil {
+                    owner.onWindowMutation?(pid)
                     owner.scheduleRefresh()
                 }
             }
