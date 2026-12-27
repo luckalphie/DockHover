@@ -30,8 +30,8 @@ struct SwitcherSettingsView: SettingsPane {
                     sectionLabel("Switcher appearance")
                     settingsCard {
                         Picker(DockHoverLanguage.text("Display style"), selection: $preferences.switcherDisplayMode) {
-                            Text(DockHoverLanguage.text("List")).tag(SwitcherDisplayMode.list)
                             Text(DockHoverLanguage.text("Thumbnails")).tag(SwitcherDisplayMode.preview)
+                            Text(DockHoverLanguage.text("List")).tag(SwitcherDisplayMode.list)
                         }
                         .pickerStyle(.segmented)
                         Text(DockHoverLanguage.text(
