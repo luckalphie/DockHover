@@ -66,16 +66,23 @@ extension WindowCatalog {
     }
 
     /// 窗口是否仍然存在，用于关闭动作后的结果确认。
-    /// 优先用窗口号查 WindowServer（窗口关闭后会立即消失），无窗口号时退回 AX 元素。
+    /// 有窗口号时只查 WindowServer：只要窗口不再可见（关闭、orderOut 隐藏、透明），就视为已关闭，
+    /// 不再等 AX 窗口列表确认，避免关闭后继续显示 loading 或卡在 AX 调用上。
+    /// 无窗口号时退回 AX 元素判断。
     func isWindowPresent(_ window: AccessibleWindow, application: NSRunningApplication) -> Bool {
         guard !application.isTerminated else { return false }
         if let number = window.windowNumber {
             var raw = UnsafeRawPointer(bitPattern: UInt(number))
             let array = CFArrayCreate(nil, &raw, 1, nil)
             let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]]
-            return descriptions?.contains {
-                ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier
-            } ?? false
+            let pid = application.processIdentifier
+            guard let description = descriptions?.first(where: { (info: [CFString: Any]) -> Bool in
+                guard let owner = info[kCGWindowOwnerPID] as? NSNumber else { return false }
+                return owner.int32Value == pid
+            }) else { return false }
+            let onscreen = (description[kCGWindowIsOnscreen] as? NSNumber)?.boolValue == true
+            let alpha = (description[kCGWindowAlpha] as? NSNumber)?.doubleValue ?? 1
+            return onscreen && alpha > 0.01
         }
         guard let element = window.element else { return false }
         let app = AXUIElementCreateApplication(application.processIdentifier)
@@ -97,13 +104,17 @@ extension WindowCatalog {
             throw WindowActionError.unsupported
         }
         let result = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+        // 窗口已经看不见（真关闭或 orderOut 隐藏）时直接返回，不再激活应用，省掉一次无谓的等待。
+        let stillVisible = isWindowPresent(window, application: application)
         // 按压返回失败但窗口可能已经关闭（例如应用立即释放了 element），不在此处判定，
         // 交由调用方确认。只有明确失败且窗口仍在时才抛错。
-        if result != .success, isWindowPresent(window, application: application) {
+        if result != .success, stillVisible {
             throw WindowActionError.failed
         }
-        // 正常关闭可能触发原应用的未保存提示，让该提示进入前台；不强制结束进程。
-        _ = application.activate(from: .current, options: [])
+        // 窗口仍可见说明可能弹出了未保存提示，激活原应用让提示进入前台；不强制结束进程。
+        if stillVisible {
+            _ = application.activate(from: .current, options: [])
+        }
     }
 
     func toggleMinimized(_ window: AccessibleWindow, application: NSRunningApplication, intent: UUID) async throws {
