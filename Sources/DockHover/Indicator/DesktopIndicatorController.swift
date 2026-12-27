@@ -401,7 +401,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
                 addedAny = true
                 let apps = eligibleApps(onSpace: spaceID, excludedBundleIDs: excluded)
                 let item = makeSpaceItem(spaceID: spaceID, displayID: displayID,
-                                         currentSpaceID: snapshot.currentSpaceID)
+                                         currentSpaceID: snapshot.currentSpaceID, hasApps: !apps.isEmpty)
                 item.attributedTitle = menuTitle(number: number, icon: compositeIcon(for: apps))
                 item.toolTip = DockHoverLanguage.format("Desktop %d", Int32(number))
                 menu.addItem(item)
@@ -413,7 +413,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
                 let name = apps.first?.localizedName.flatMap { $0.isEmpty ? nil : $0 }
                     ?? DockHoverLanguage.text("Full Screen")
                 let item = makeSpaceItem(spaceID: spaceID, displayID: displayID,
-                                         currentSpaceID: snapshot.currentSpaceID)
+                                         currentSpaceID: snapshot.currentSpaceID, hasApps: !apps.isEmpty)
                 item.attributedTitle = menuTitle(number: nil, icon: compositeIcon(for: apps), name: name)
                 item.toolTip = name
                 menu.addItem(item)
@@ -453,10 +453,10 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
         DesktopOrderPreference.openSystemSettings()
     }
 
-    private func makeSpaceItem(spaceID: UInt64, displayID: String, currentSpaceID: UInt64?) -> NSMenuItem {
+    private func makeSpaceItem(spaceID: UInt64, displayID: String, currentSpaceID: UInt64?, hasApps: Bool) -> NSMenuItem {
         let item = NSMenuItem(title: "", action: #selector(selectDesktop(_:)), keyEquivalent: "")
         item.target = self
-        item.isEnabled = true
+        item.isEnabled = hasApps || currentSpaceID == spaceID
         item.state = currentSpaceID == spaceID ? .on : .off
         item.representedObject = DesktopSpaceTarget(displayID: displayID, spaceID: spaceID)
         return item
