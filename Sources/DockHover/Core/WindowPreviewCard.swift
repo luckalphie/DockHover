@@ -6,9 +6,9 @@ struct WindowPreviewCard: View {
     enum Emphasis { case normal, focused }
 
     private enum FocusStyle {
-        static let backgroundOpacity: CGFloat = 0.18
-        static let hoverBackgroundOpacity: CGFloat = 0.26
-        static let borderOpacity: CGFloat = 1.0
+        static let backgroundOpacity: CGFloat = 0.24
+        static let hoverBackgroundOpacity: CGFloat = 0.32
+        static let borderOpacity: CGFloat = 0.45
         static let borderWidth: CGFloat = 2
     }
 
