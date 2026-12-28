@@ -82,6 +82,7 @@ A separate menu bar icon records recently copied plain text (up to 100 items, st
 ## Documentation
 
 - [Architecture and code structure](docs/ARCHITECTURE.md)
+- [Window thumbnails and Stage Manager](docs/THUMBNAILS.md)
 - [App adaptation and providers](docs/APP_ADAPTATION.md)
 - [Build, test, and release](docs/BUILD.md)
 - [Permissions, privacy, and limitations](docs/PRIVACY_AND_LIMITATIONS.md)

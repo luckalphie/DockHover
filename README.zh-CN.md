@@ -82,6 +82,7 @@ DockHover 是一款 macOS 菜单栏工具，把 Dock 变成窗口总览入口，
 ## 文档
 
 - [架构与代码结构](docs/ARCHITECTURE.md)（English）
+- [窗口缩略图与台前调度](docs/THUMBNAILS.zh-CN.md)
 - [应用适配与 Provider](docs/APP_ADAPTATION.md)（English）
 - [构建、测试与发布](docs/BUILD.zh-CN.md)
 - [权限、隐私与限制](docs/PRIVACY_AND_LIMITATIONS.zh-CN.md)

@@ -1,5 +1,7 @@
 # Architecture and code structure
 
+[Thumbnail pipeline](THUMBNAILS.md) · [窗口缩略图技术说明](THUMBNAILS.zh-CN.md)
+
 This document describes how DockHover is organized: the source targets, the module boundaries, the main runtime flows, and the extension points. For per-app behavior see [APP_ADAPTATION.md](APP_ADAPTATION.md).
 
 ## Targets and top-level layout
@@ -116,7 +118,9 @@ AppDelegate ─▶ AppProviderComposition.makeRegistry()
 | `WindowFilter.swift` | Eligibility rules: excluded bundle IDs, helper processes, window size/layer filters |
 | `WindowCapture.swift` | Captures window images (`SCWindow`/CoreGraphics) and aspect-fit thumbnails |
 | `WindowTabGrouping.swift` | Detects tabbed/grouped windows belonging to the same native tab group |
-| `ThumbnailQuality.swift`, `ThumbnailStore.swift`, `ForegroundPreviewCache.swift` | Thumbnail quality selection, bounded in-memory thumbnail store, foreground-app warm cache used by Window Preview |
+| `ThumbnailStore`, `ThumbnailCache`, `ThumbnailRefreshPolicy` | Shared request entry point, image quality and memory limits, event timing and failure cooldowns |
+| `ThumbnailMaintenance`, `ForegroundPreviewCache`, `ThumbnailKeeper` | Pause and reset, focus events, batched window changes |
+| `StageManagerMonitor`, `ThumbnailCaptureCoordinator`, `ThumbnailCaptureMetrics` | Mode transitions, request coalescing and priority, aggregate diagnostics |
 | `AppProviding.swift`, `AppProviderRegistry.swift`, `WindowTitleFormatter.swift`, `WindowOwner.swift` | Provider capability protocols, registry with compiled snapshots, generic title formatter and window-owner resolver; see [APP_ADAPTATION.md](APP_ADAPTATION.md) |
 | `PreviewGeometry.swift` | Pure geometry: aspect fit, panel frame positioning, AppKit/Quartz coordinate conversion |
 | `PreviewWindowOrdering.swift` | Per-app persisted card ordering |
@@ -198,7 +202,7 @@ The switcher enumerates real windows by process, so it does not use `WindowOwner
 ## Concurrency model
 
 - `WindowCatalog` serializes cache updates and coordinates focus. `AXRemoteElement.windowElements` runs on the concurrent executor and transfers the results to the catalog with `sending`. Cancellation stops the scan without caching partial misses.
-- After discovery, the main actor owns the ScreenCaptureKit window references. Shareable window enumeration, pixel checks for new captures, and synchronous SkyLight capture use `@concurrent`.
+- After discovery, the main actor owns the ScreenCaptureKit window references. The capture coordinator shares in-flight ScreenCaptureKit enumeration. Window liveness and sharing checks run off the main actor, as do synchronous SkyLight captures. The cache validates image quality again on insertion.
 - UI controllers, keyboard taps and launcher directory callbacks use the main actor. Their run loop or dispatch queue must remain on the main thread wherever a callback uses `MainActor.assumeIsolated`.
 - `ClipboardImageStore` keeps NSImage caches on the main actor. Background workers write files and downsample bitmaps using immutable configuration.
 - `NavigationIntent` protects a UUID token with a lock. Asynchronous focus and activation loops check `isCurrent(_:)` and abort with `CancellationError` when a new navigation action starts.

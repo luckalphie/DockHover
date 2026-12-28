@@ -85,3 +85,7 @@ Reopen the switcher and hover previews after more than 60 seconds of inactivity.
 
 - [ ] Reopen the switcher repeatedly with a blank Stage Manager window. Verify no spinner or repeated capture during cooldown. Disable Stage Manager and verify that the open panel and the next session can retry missing images while retaining normal captures and upgrading corrected previews. Protected windows must not show old images.
 - [ ] Check that a slow capture does not stall the entire page. Change pages during capture, then return and verify window identity and size. Check deferred background work resumes after dismissal.
+
+- [ ] Click during capture. The earlier frame must not clear a later update. Preferring a normal image over a new corrected image must not start a failure cooldown.
+- [ ] Open the switcher during maintenance. Confirm the selected window can use the full capture path. Page quickly and dismiss. Check that cancelled work cannot write back and maintenance resumes.
+- [ ] Disable Stage Manager with candidates that have neither history nor a failed capture. Verify that eligible visible windows receive thumbnails. See the [technical guide](THUMBNAILS.md).
