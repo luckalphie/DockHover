@@ -19,14 +19,16 @@ extension DockHoverController {
         }
         previewSession.pageTask = Task { [weak self] in
             guard let self else { return }
-            defer { if session == currentSession { previewSession.pageTask = nil } }
-            while session == currentSession, !Task.isCancelled, !model.isOperating, permissions.screenCapture,
-                  generation == foregroundCache.thumbnailStore.generation, !application.isTerminated,
-                  let window = model.visibleWindows.first(where: { self.previewSession.schedule.shouldCapture($0.id, minimized: $0.isMinimized) }) {
+            defer { if !Task.isCancelled, session == currentSession { previewSession.pageTask = nil } }
+            let pending = model.visibleWindows.filter { previewSession.schedule.shouldCapture($0.id, minimized: $0.isMinimized) }
+            await loadPreviewBatch(count: pending.count) { [self] index in
+                guard session == currentSession, !Task.isCancelled, !model.isOperating, permissions.screenCapture,
+                      generation == foregroundCache.thumbnailStore.generation, !application.isTerminated else { return }
+                let window = pending[index]
                 guard let number = window.windowNumber else {
                     previewSession.schedule.record(window.id, success: false)
                     model.thumbnails[window.id] = Thumbnail(image: nil, state: .unavailable)
-                    continue
+                    return
                 }
                 let cached = model.thumbnails[window.id]?.fallback
                 let source = previewSession.sources[number]

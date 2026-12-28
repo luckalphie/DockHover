@@ -6,7 +6,11 @@ import ApplicationServices
 @MainActor
 final class WindowFocusObserver {
     var onWindowsChanged: (() -> Void)?
-    var onWindowMutation: ((pid_t) -> Void)?
+    enum Mutation {
+        case moved, closed, changed(CGWindowID?), restored(CGWindowID?)
+    }
+    var onWindowMutation: ((pid_t, Mutation) -> Void)?
+    var onActivation: ((pid_t, WindowKey) -> Void)?
     private var refreshTask: DispatchWorkItem?
     private var observers: [pid_t: AXObserver] = [:]
     private var workspaceTokens: [NSObjectProtocol] = []
@@ -103,7 +107,7 @@ final class WindowFocusObserver {
     }
 
     /// 同一进程内较新的焦点才会使旧查询失效。后台应用的通知不会抢占前台查询。
-    func scheduleRead(_ pid: pid_t) {
+    func scheduleRead(_ pid: pid_t, activation: Bool = true) {
         guard running, let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier == pid else { return }
         let remote = ScreenSharingGuard.isRemote(front.bundleIdentifier)
         let token = UUID()
@@ -116,6 +120,7 @@ final class WindowFocusObserver {
                 self.pendingReads[pid] = nil
                 guard let result, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
                 self.latest = (pid, result.key, result.fullscreen)
+                if activation { self.onActivation?(pid, result.key) }
                 self.onFocus(result.key)
             }
         }
@@ -177,15 +182,22 @@ final class WindowFocusObserver {
             let name = name as String
             var pid: pid_t = 0
             guard AXUIElementGetPid(element, &pid) == .success else { return }
+            let changed = name == kAXWindowResizedNotification || name == kAXWindowCreatedNotification || name == kAXWindowDeminiaturizedNotification
+            let number = changed ? AccessibilityService.windowNumber(element) : nil
             Task { @MainActor in
                 guard owner.running, owner.observers[pid] != nil else { return }
                 if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
                     owner.scheduleRead(pid)
                 } else if name == kAXWindowResizedNotification {
-                    owner.onWindowMutation?(pid)
+                    owner.onWindowMutation?(pid, .changed(number))
                     owner.scheduleResize()
                 } else if name != kAXWindowMovedNotification || owner.resizeTask == nil {
-                    owner.onWindowMutation?(pid)
+                    switch name {
+                    case kAXWindowDeminiaturizedNotification: owner.onWindowMutation?(pid, .restored(number))
+                    case kAXWindowCreatedNotification: owner.onWindowMutation?(pid, .changed(number))
+                    case kAXWindowMovedNotification: owner.onWindowMutation?(pid, .moved)
+                    default: owner.onWindowMutation?(pid, .closed)
+                    }
                     owner.scheduleRefresh()
                 }
             }
@@ -200,7 +212,7 @@ final class WindowFocusObserver {
             subscribed = subscribed || result == .success || result == .notificationAlreadyRegistered
         }
         guard subscribed, !Task.isCancelled else { return nil }
-        for name in [kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification] {
+        for name in [kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowDeminiaturizedNotification] {
             _ = AXObserverAddNotification(observer, element, name as CFString, context)
         }
         return observer

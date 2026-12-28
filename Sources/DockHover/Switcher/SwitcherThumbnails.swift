@@ -104,9 +104,14 @@ final class SwitcherThumbnails {
             let windows = (try? await capture.loadShareableWindows(for: Set(pending.map(\.pid)))) ?? []
             guard valid() else { return nil }
             let sources = Dictionary(windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-            for item in pending {
-                guard valid() else { return nil }
-                guard eligible(item) else { continue }
+            if model.items.indices.contains(model.selectedIndex),
+               let index = pending.firstIndex(where: { $0.key == model.items[model.selectedIndex].key }) {
+                pending.insert(pending.remove(at: index), at: 0)
+            }
+            await loadPreviewBatch(count: pending.count) { [self, pending] index in
+                let item = pending[index]
+                guard valid() else { return }
+                guard eligible(item) else { return }
                 let source = item.window.windowNumber.flatMap { sources[$0] }.flatMap { $0.owningApplication?.processID == item.pid ? $0 : nil }
                 let cached = model.thumbnails[item.key]?.fallback
                 let size = item.window.frame.size
@@ -114,16 +119,16 @@ final class SwitcherThumbnails {
                     await capture.capturePreview(item.window, source: source, cached: cached,
                                                  catalog: catalog, application: item.application)
                 }) else {
-                    guard valid() else { return nil }
+                    guard valid() else { return }
                     schedule.record(item.key, success: false)
-                    continue
+                    return
                 }
-                guard valid() else { return nil }
+                guard valid() else { return }
                 guard thumbnail.state != .permissionRequired, CGPreflightScreenCaptureAccess() else {
                     resetPermission()
-                    return nil
+                    return
                 }
-                guard eligible(item) else { continue }
+                guard eligible(item) else { return }
                 store.store(thumbnail, key: item.key, pid: item.pid, size: size)
                 model.thumbnails[item.key] = schedule.finish(item.key, result: thumbnail, previous: cached)
             }

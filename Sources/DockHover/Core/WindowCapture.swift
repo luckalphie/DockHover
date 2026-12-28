@@ -36,6 +36,7 @@ enum ThumbnailState: Equatable {
 struct Thumbnail {
     let image: CGImage?
     let state: ThumbnailState
+    var blankCapture = false
 }
 
 /// 抓图前核对窗口归属和共享状态：关闭/换进程的窗口不可用，`kCGWindowSharingNone` 的受保护窗口单独返回。
@@ -300,7 +301,9 @@ final class WindowCapture: Sendable {
             let raw = try capture(windowID: windowNumber)
             if Self.isLikelyBlank(raw) {
                 logPreviewResult(for: application, window: window, stage: "skyLight", result: "blank")
-                return cached ?? unavailable
+                var result = cached ?? unavailable
+                result.blankCapture = true
+                return result
             }
             let frame = (description[kCGWindowBounds] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
             let thumbnail = await makePreviewThumbnail(raw, capturedFrame: frame, cached: cached, window: window, application: application)

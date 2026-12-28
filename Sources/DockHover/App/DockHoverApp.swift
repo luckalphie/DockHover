@@ -88,10 +88,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                       catalog: controller.catalog, capture: controller.capture,
                                       thumbnailStore: controller.foregroundCache.thumbnailStore,
                                       providers: providers)
+        controller.switcherFocus = { [weak self] in self?.switcher?.focusedPreview }
         controller.isSwitcherActive = { [weak self] in self?.switcher?.isActive ?? false }
         switcher.onWillBeginSession = { [weak self] in self?.controller?.switcherWillBegin() }
         switcher.onFocusChanged = { [weak self] in self?.controller.foregroundChanged() }
         switcher.onWindowsChanged = { [weak self] in self?.controller.windowsChanged() }
+        switcher.onWindowMutation = { [weak self] pid, mutation in self?.controller.windowMutation(pid: pid, mutation: mutation) }
+        controller.onStageManagerRecovery = { [weak self] in self?.switcher.recoverStageManagerPreviews() }
         controller.onPrivacyReset = { [weak self] in self?.switcher.resetThumbnails() }
         permissions.startObserving()
         controller.start()

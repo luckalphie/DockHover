@@ -81,4 +81,7 @@ Public accessibility APIs do not expose a unified window ID that this implementa
 
 Stage Manager exposes the current sidebar window only as a transformed, lower-resolution proxy. Perspective correction restores a rectangular preview, but cannot recover image detail removed by the system proxy or guarantee a correct frame during every animation.
 
-Reopen the switcher and hover previews within 60 seconds. Fresh images should appear without a “Last preview” badge. Moving a window should not trigger capture. After resizing stops, only the resized window should update.
+Reopen the switcher and hover previews after more than 60 seconds of inactivity. Fresh images should appear without a “Last preview” badge. Verify that short bursts coalesce and continuous clicks for over 10 seconds do not postpone a scheduled refresh. Moving a window should not trigger capture. After resizing stops, only the resized window should update.
+
+- [ ] Reopen the switcher repeatedly with a blank Stage Manager window. Verify no spinner or repeated capture during cooldown. Disable Stage Manager and verify that the open panel and the next session can retry missing images while retaining normal captures and upgrading corrected previews. Protected windows must not show old images.
+- [ ] Check that a slow capture does not stall the entire page. Change pages during capture, then return and verify window identity and size. Check deferred background work resumes after dismissal.

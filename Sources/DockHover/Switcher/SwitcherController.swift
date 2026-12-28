@@ -19,13 +19,16 @@ final class SwitcherController {
     }
     private lazy var focusObserver: WindowFocusObserver = WindowFocusObserver { [weak self] key in
         self?.activator.observe(key)
-        self?.onFocusChanged?()
     }
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Switcher")
 
     private var candidates = SwitcherCandidates()
+    var focusedPreview: (pid_t, WindowKey)? {
+        focusObserver.latest.map { ($0.pid, $0.key) }
+    }
     var onFocusChanged: (() -> Void)?
     var onWindowsChanged: (() -> Void)?
+    var onWindowMutation: ((pid_t, WindowFocusObserver.Mutation) -> Void)?
     private var state = SwitcherState()
     private var panel: OverlayPanel!
     private var orderedItems: [SwitcherWindow] = []
@@ -98,15 +101,27 @@ final class SwitcherController {
             self?.onWindowsChanged?()
             self?.scheduleRefresh(after: 0.08)
         }
-        focusObserver.onWindowMutation = { [weak self] pid in
+        focusObserver.onActivation = { [weak self] pid, key in
+            self?.thumbnailStore.markChanged(key, pid: pid, activated: true)
+            self?.onFocusChanged?()
+        }
+        focusObserver.onWindowMutation = { [weak self] pid, mutation in
             guard let self else { return }
             Task { await self.catalog.invalidateWindowSnapshot(for: pid) }
+            self.onWindowMutation?(pid, mutation)
         }
         permissions.$screenCapture.combineLatest(preferences.$switcherShowsThumbnails, preferences.$switcherDisplayMode)
             .dropFirst()
             .sink { [weak self] _, _, _ in self?.cancelSessionFromSystem() }
             .store(in: &cancellables)
         installObservers()
+    }
+
+    func recoverStageManagerPreviews() {
+        guard state.sessionActive, state.overlayVisible, model.showsThumbnails else { return }
+        thumbnails.cancel()
+        loadThumbnailsForVisiblePage()
+        scheduleRefresh()
     }
 
     func resetThumbnails() {
@@ -259,7 +274,7 @@ final class SwitcherController {
             if !state.commandHeld {
                 _ = state.handle(.commandDown)
                 if let front = NSWorkspace.shared.frontmostApplication, focusObserver.latest?.pid != front.processIdentifier {
-                    focusObserver.scheduleRead(front.processIdentifier)
+                    focusObserver.scheduleRead(front.processIdentifier, activation: false)
                 }
             }
             return false
@@ -287,7 +302,7 @@ final class SwitcherController {
         let focus = focusObserver.latest.flatMap { $0.pid == front?.processIdentifier ? $0 : nil }
         if !state.sessionActive, ScreenSharingGuard.shouldBypass(bundleID: front?.bundleIdentifier, fullscreen: focus?.fullscreen) {
             screenSharingBypass = true
-            if let front { focusObserver.scheduleRead(front.processIdentifier) }
+            if let front { focusObserver.scheduleRead(front.processIdentifier, activation: false) }
             return false
         }
         let reverse = flags.contains(.maskShift)

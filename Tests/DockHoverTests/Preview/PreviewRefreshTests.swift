@@ -8,7 +8,7 @@ func previewRefreshPolicy() {
     let key = UUID()
     schedule.record(key, success: true, now: 0)
     #expect(!schedule.isDue(key, now: 59))
-    #expect(schedule.isDue(key, now: 60))
+    #expect(!schedule.isDue(key, now: 86400))
     schedule.record(key, success: false, now: 60)
     #expect(schedule.isDue(key, now: 61))
     schedule.record(key, success: false, now: 61)

@@ -4,6 +4,30 @@ import ScreenCaptureKit
 import SwiftUI
 import os
 
+/// 系统切换台前调度时窗口列表会短暂抖动，等关闭状态稳定后只恢复一次。
+struct StageManagerTransition {
+    private(set) var enabled = false
+    private var recoveryAt: TimeInterval?
+
+    static func read() -> Bool? {
+        var valid = DarwinBoolean(false)
+        let value = CFPreferencesGetAppBooleanValue("GloballyEnabled" as CFString, "com.apple.WindowManager" as CFString, &valid)
+        return valid.boolValue ? value : nil
+    }
+
+    mutating func observe(_ value: Bool?, now: TimeInterval) {
+        guard let value, value != enabled else { return }
+        enabled = value
+        recoveryAt = value ? nil : now + 0.8
+    }
+
+    mutating func takeRecovery(now: TimeInterval) -> Bool {
+        guard let recoveryAt, now >= recoveryAt else { return false }
+        self.recoveryAt = nil
+        return true
+    }
+}
+
 @MainActor
 final class DockHoverController {
     let model = PreviewModel()
@@ -12,8 +36,13 @@ final class DockHoverController {
     private let dock = DockObserver()
     private let providers: AppProviderRegistry
     let catalog: WindowCatalog
-    let capture = WindowCapture()
+    let capture: WindowCapture
     let foregroundCache: ForegroundPreviewCache
+    private lazy var thumbnailKeeper = ThumbnailKeeper(store: foregroundCache.thumbnailStore, capture: capture,
+                                                       catalog: catalog) { [weak self] app in
+        guard let self else { return false }
+        return self.backgroundCacheEnabled && !self.preferences.isExcluded(app.bundleIdentifier)
+    }
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Preview")
     private var panel: OverlayPanel!
     private var timer: Timer?
@@ -24,8 +53,11 @@ final class DockHoverController {
     private var lastDockTarget: DockTarget?
     private var nextHitTest: TimeInterval = 0
     private var nextRefresh: TimeInterval = 0
-    private lazy var previewObserver = WindowFocusObserver { [weak self] _ in self?.windowsChanged() }
+    private lazy var previewObserver = WindowFocusObserver { [weak self] _ in self?.foregroundChanged() }
     var onPrivacyReset: (() -> Void)?
+    var onStageManagerRecovery: (() -> Void)?
+    private var stageManager = StageManagerTransition()
+    private var nextStageCheck: TimeInterval = 0
     var previewSession = PreviewSession()
     var session: UUID { previewSession.id }
     private var hover = HoverIntent()
@@ -36,9 +68,19 @@ final class DockHoverController {
     private var ignoreSyntheticEscapeUntil: TimeInterval = 0
     private var suspension = SessionSuspension()
     private var suspended: Bool { suspension.isSuspended }
-    private var nextObservationAt: TimeInterval = 0
+    private var observation = ForegroundObservation()
+    private var mouseDownPoint: CGPoint?
     private var messageExpiresAt: TimeInterval = 0
     var openSettings: (() -> Void)?
+    var switcherFocus: (() -> (pid_t, WindowKey)?)?
+    private func markFocusedPreviewChanged() {
+        guard !suspended, target == nil, isSwitcherActive?() != true else { return }
+        if let (pid, key) = switcherFocus?() {
+            foregroundCache.thumbnailStore.markChanged(key, pid: pid)
+        } else if let focus = previewObserver.latest {
+            foregroundCache.thumbnailStore.markChanged(focus.key, pid: focus.pid)
+        }
+    }
     var isSwitcherActive: (() -> Bool)?
 
     init(preferences: AppPreferences, permissions: PermissionStore, providers: AppProviderRegistry) {
@@ -48,8 +90,10 @@ final class DockHoverController {
             NSApp.activate(ignoringOtherApps: true)
             return true
         })
+        let capture = WindowCapture()
         self.catalog = catalog
-        self.foregroundCache = ForegroundPreviewCache(catalog: catalog)
+        self.capture = capture
+        self.foregroundCache = ForegroundPreviewCache(catalog: catalog, capture: capture)
         self.preferences = preferences
         self.permissions = permissions
         configurePanel()
@@ -61,7 +105,29 @@ final class DockHoverController {
         model.orderChanged = { [weak self] in self?.windowOrderChanged() }
     }
 
+    private func checkStageManager() {
+        let now = ProcessInfo.processInfo.systemUptime
+        stageManager.observe(StageManagerTransition.read(), now: now)
+        foregroundCache.thumbnailStore.stageManagerEnabled = stageManager.enabled
+        nextStageCheck = now + 2
+    }
+
+    private func recoverStageManagerPreviews() {
+        checkStageManager()
+        guard !stageManager.enabled else { return }
+        let targets = foregroundCache.thumbnailStore.recoverAfterStageManager()
+        thumbnailKeeper.recover(targets)
+        observation.requestCheck()
+        if target != nil {
+            // 更新会话 ID，避免取消的刷新任务清除新任务或关闭仍在展示的面板。
+            previewSession.reset()
+            nextRefresh = 0
+        }
+        onStageManagerRecovery?()
+    }
+
     func start() {
+        checkStageManager()
         preferences.$previewEnabled.combineLatest(preferences.$cacheForegroundPreviews, preferences.$excludedApplications)
             .dropFirst().sink { [weak self] _, _, _ in self?.resetCapture() }.store(in: &subscriptions)
         permissions.$screenCapture.combineLatest(permissions.$accessibility)
@@ -72,11 +138,14 @@ final class DockHoverController {
         workspace.addObserver(self, selector: #selector(foregroundChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         workspace.addObserver(self, selector: #selector(windowsChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         previewObserver.onWindowsChanged = { [weak self] in self?.windowsChanged() }
+        previewObserver.onWindowMutation = { [weak self] pid, mutation in
+            self?.windowMutation(pid: pid, mutation: mutation)
+        }
         timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         if let timer { RunLoop.main.add(timer, forMode: .common) }
-        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .keyDown]
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .keyDown]
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             Task { @MainActor in self?.handleGlobalEvent(event) }
         }) { eventMonitors.append(monitor) }
@@ -116,9 +185,11 @@ final class DockHoverController {
     private func resetCapture() {
         catalog.navigation.begin()
         previewObserver.stop()
+        thumbnailKeeper.reset()
         foregroundCache.setEnabled(false)
         foregroundCache.clear()
-        nextObservationAt = 0
+        observation = ForegroundObservation()
+        mouseDownPoint = nil
         lastPoint = nil
         lastDockTarget = nil
         dismiss()
@@ -127,13 +198,22 @@ final class DockHoverController {
     }
 
     @objc func foregroundChanged() {
-        nextObservationAt = 0
+        if backgroundCacheEnabled {
+            foregroundCache.suspendObservation()
+            observation.schedule(at: ProcessInfo.processInfo.systemUptime, activation: true)
+        }
         nextHitTest = 0
     }
 
     @objc func windowsChanged() {
-        foregroundChanged()
+        nextStageCheck = 0
+        nextHitTest = 0
         if target != nil { nextRefresh = min(nextRefresh, ProcessInfo.processInfo.systemUptime + 0.15) }
+    }
+
+    /// 窗口创建 / 销毁 / 尺寸变化（按应用）转发给常驻缩略图维护，后台补抓新窗口和变尺寸窗口。
+    func windowMutation(pid: pid_t, mutation: WindowFocusObserver.Mutation) {
+        thumbnailKeeper.windowMutation(pid: pid, mutation: mutation)
     }
 
     private func configurePanel() {
@@ -154,15 +234,26 @@ final class DockHoverController {
         panel.contentView = host
     }
 
+    private var backgroundCacheEnabled: Bool {
+        ThumbnailKeeper.allowsCaching(suspended: suspended, preview: preferences.previewEnabled,
+                                      caching: preferences.cacheForegroundPreviews,
+                                      accessibility: permissions.accessibility, recording: permissions.screenCapture)
+    }
+
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         // 轻量错误提示到时自动消失，无需等待下一次刷新。
         if model.message != nil, now >= messageExpiresAt { model.message = nil }
+        // 复用现有悬停时钟，低频核对开关，不定时抓图。
+        if !suspended, now >= nextStageCheck { checkStageManager() }
+        if !suspended, !model.isOperating, stageManager.takeRecovery(now: now) {
+            recoverStageManagerPreviews()
+        }
         let switcherActive = isSwitcherActive?() ?? false
-        let cacheEnabled = !suspended && preferences.previewEnabled && preferences.cacheForegroundPreviews &&
-            permissions.accessibility && permissions.screenCapture
+        pauseBackground(target != nil || switcherActive)
+        let cacheEnabled = backgroundCacheEnabled
         foregroundCache.setEnabled(cacheEnabled)
-        if cacheEnabled && target == nil && !switcherActive && now >= nextObservationAt {
+        if cacheEnabled, target == nil, !switcherActive, !ThumbnailKeeper.isThrottled, let eventAt = observation.takeIfDue(now: now, busy: foregroundCache.pendingEvent != nil) {
             if !preferences.switcherEnabled {
                 if let front = NSWorkspace.shared.frontmostApplication, !preferences.isExcluded(front.bundleIdentifier) {
                     previewObserver.watchOnly(front)
@@ -170,8 +261,7 @@ final class DockHoverController {
                     previewObserver.stop()
                 }
             }
-            nextObservationAt = now + 4
-            foregroundCache.observe { [preferences] in preferences.isExcluded($0) }
+            foregroundCache.observe(eventAt: eventAt, activation: observation.activation) { [preferences] in preferences.isExcluded($0) }
         }
         guard !suspended, !switcherActive, preferences.previewEnabled, permissions.accessibility else {
             if target != nil { dismiss() }
@@ -181,7 +271,7 @@ final class DockHoverController {
         if let target, now >= nextRefresh, previewSession.refreshTask == nil {
             startRefreshing(target.application)
         }
-        if panel.isVisible, permissions.screenCapture, !model.requiresScreenPermission, previewSession.pageTask == nil, !model.isOperating,
+        if panel.isVisible, permissions.screenCapture, !model.requiresScreenPermission, previewSession.refreshTask == nil, previewSession.pageTask == nil, !model.isOperating,
            model.visibleWindows.contains(where: { previewSession.schedule.shouldCapture($0.id, minimized: $0.isMinimized, now: now) }) {
             loadVisiblePage()
         }
@@ -225,11 +315,12 @@ final class DockHoverController {
     }
 
     private func beginPreview(for target: DockTarget) {
+        checkStageManager()
         dismiss()
         self.target = target
         let owner = providers.owner(for: target.application)
         windowOwner = owner
-        foregroundCache.suspendObservation()
+        pauseBackground(true)
         model.applicationName = target.application.localizedName ?? DockHoverLanguage.text("Application")
         model.applicationBundleID = target.application.bundleIdentifier
         model.applicationIcon = target.application.icon
@@ -249,6 +340,8 @@ final class DockHoverController {
 
     private func changePage(by delta: Int) {
         guard target != nil, !model.isOperating, (0..<model.pageCount).contains(model.page + delta) else { return }
+        previewSession.pageTask?.cancel()
+        previewSession.pageTask = nil
         model.page += delta
         positionPanel()
         loadVisiblePage()
@@ -351,9 +444,23 @@ final class DockHoverController {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
+    private func pauseBackground(_ paused: Bool) {
+        let store = foregroundCache.thumbnailStore
+        guard paused != store.backgroundPaused else { return }
+        store.backgroundPaused = paused
+        thumbnailKeeper.pause(paused)
+        if paused {
+            if let event = foregroundCache.pendingEvent, event.time > 0 {
+                observation.schedule(at: event.time, activation: event.activation)
+            } else { observation.requestCheck() }
+            foregroundCache.suspendObservation()
+        }
+    }
+
     func switcherWillBegin() {
+        checkStageManager()
         catalog.navigation.begin()
-        foregroundCache.suspendObservation()
+        pauseBackground(true)
         dismiss(suppress: true)
     }
 
@@ -362,7 +469,7 @@ final class DockHoverController {
         guard target != nil || panel.isVisible else { return }
         previewSession.reset()
         previewObserver.stop()
-        nextObservationAt = 0
+        observation.requestCheck()
         target = nil
         windowOwner = nil
         messageExpiresAt = 0
@@ -505,8 +612,20 @@ final class DockHoverController {
         case .leftMouseDown:
             hover.endMenu()
             if panel.isVisible, !panel.frame.contains(point) { dismiss(suppress: true) }
+            mouseDownPoint = event.cgEvent?.location ?? point
+        case .leftMouseUp:
+            defer { mouseDownPoint = nil }
+            let end = event.cgEvent?.location ?? point
+            guard let start = mouseDownPoint, hypot(end.x - start.x, end.y - start.y) < 4 else { return }
+            markFocusedPreviewChanged()
+            if backgroundCacheEnabled {
+                // 保留已排好的窗口刷新，后续点击由观察器合并。
+                observation.schedule(at: ProcessInfo.processInfo.systemUptime)
+            }
         case .keyDown:
             guard !isSyntheticEscape(event) else { return }
+            // 只标记已有窗口，不读取输入内容，也不因键入直接截图。
+            if event.keyCode != 48 && event.keyCode != 53 { markFocusedPreviewChanged() }
             hover.endMenu()
             if event.keyCode == 53 { dismiss(suppress: true) }
         default:

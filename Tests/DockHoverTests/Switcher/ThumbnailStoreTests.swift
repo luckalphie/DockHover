@@ -18,17 +18,15 @@ struct ThumbnailStoreTests {
         return context.makeImage()!
     }
 
-    @Test("TTL 内视为新鲜，超过后视为陈旧，pid 不匹配不命中")
+    @Test("正常图不按时间过期，pid 不匹配不命中")
     func freshnessAndPIDCheck() {
         let store = ThumbnailStore()
-        store.ttl = 60
         let key = WindowKey.windowNumber(CGWindowID(101))
         store.store(image: sampleImage(), key: key, pid: 42, at: 100)
 
         let entry = store.entry(for: key, pid: 42)
         #expect(entry != nil)
-        #expect(store.isFresh(entry!, now: 159))
-        #expect(!store.isFresh(entry!, now: 161))
+        #expect(entry?.capturedAt == 100)
         #expect(store.entry(for: key, pid: 43) == nil)
     }
 
@@ -59,28 +57,28 @@ struct ThumbnailStoreTests {
         #expect(seeded?.state.label == "")
         #expect(!schedule.shouldCapture(first, minimized: false, now: 104))
         #expect(!schedule.shouldCapture(first, minimized: false, now: 105))
-        #expect(schedule.nextRefresh(for: first) == 160)
+        #expect(schedule.nextRefresh(for: first) == nil)
         #expect(schedule.prepare(second, minimized: false, saved: nil, store: store, key: second, pid: 10, now: 104) == nil)
-        let stale = schedule.prepare(first, minimized: false, saved: nil, store: store, key: first, pid: 9, now: 160)
-        #expect(stale?.state == .cached)
-        #expect(schedule.shouldCapture(first, minimized: false, now: 160))
+        let reused = schedule.prepare(first, minimized: false, saved: nil, store: store, key: first, pid: 9, now: 160)
+        #expect(reused?.state == .ready)
+        #expect(!schedule.shouldCapture(first, minimized: false, now: 160))
     }
 
-    @Test("两个面板重复打开共用实际截图时间，移动不刷新，尺寸变化保留旧图并重新截图")
-    func sharedLifetimeAndResize() {
+    @Test("两个面板重复打开复用截图且不按时间过期，移动不刷新，尺寸变化保留旧图并重新截图")
+    func sharedImageAndResize() {
         let store = ThumbnailStore()
         let key = WindowKey.windowNumber(10)
         let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
         let image = sampleImage()
         store.store(image: image, key: key, pid: 42, size: frame.size, at: 100)
-        for now in [105.0, 120, 159.99, 160] {
+        for now in [105.0, 120, 159.99, 160, 86400] {
             var schedule = ThumbnailRefreshSchedule<UUID>()
             let id = UUID()
             let result = schedule.prepare(id, minimized: false, saved: nil, store: store, key: key, pid: 42,
                                           size: frame.offsetBy(dx: 120, dy: 0).size, now: now)
             #expect(result?.image === image)
-            #expect(result?.state == (now < 160 ? .ready : .cached))
-            #expect(schedule.shouldCapture(id, minimized: false, now: now) == (now >= 160))
+            #expect(result?.state == .ready)
+            #expect(!schedule.shouldCapture(id, minimized: false, now: now))
         }
         var schedule = ThumbnailRefreshSchedule<WindowKey>()
         let first = schedule.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 42, size: frame.size, now: 101)
@@ -179,7 +177,7 @@ struct ThumbnailStoreTests {
         #expect(schedule.nextRefresh(for: key) == nil)
         let corrected = Thumbnail(image: previous.image, state: .corrected)
         #expect(schedule.finish(key, result: corrected, previous: previous).state == .corrected)
-        #expect(schedule.nextRefresh(for: key) != nil)
+        #expect(schedule.nextRefresh(for: key) == nil)
     }
 
     @Test("应用退出时清理该进程的截图")
@@ -220,6 +218,37 @@ struct ThumbnailStoreTests {
         #expect(store.entry(for: axKey, pid: 13) != nil)
     }
 
+    @Test("台前调度校正图跨会话直接显示，激活后正常截图优先且不能降级")
+    func correctedPreviewAcrossSessions() throws {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(52)
+        let size = CGSize(width: 800, height: 600)
+        let corrected = Thumbnail(image: sampleImage(), state: .corrected)
+        store.store(corrected, key: key, pid: 7, size: size, at: 10)
+        let entry = try #require(store.entry(for: key, pid: 7))
+        #expect(entry.isCorrected)
+        #expect(entry.satisfiesForegroundEvent(0))
+        #expect(!entry.satisfiesForegroundEvent(9))
+        store.store(Thumbnail(image: nil, state: .unavailable), key: key, pid: 7, at: 11)
+        for now in [12.0, 86400] {
+            var session = ThumbnailRefreshSchedule<WindowKey>()
+            let reused = session.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 7, size: size, now: now)
+            #expect(reused?.image === corrected.image)
+            #expect(reused?.state == .ready)
+            #expect(reused?.state.label == "")
+            #expect(!session.shouldCapture(key, minimized: false, now: now))
+        }
+        let normal = sampleImage()
+        store.store(Thumbnail(image: normal, state: .ready), key: key, pid: 7, size: size, at: 86401)
+        store.store(corrected, key: key, pid: 7, size: size, at: 86402)
+        let upgraded = try #require(store.entry(for: key, pid: 7))
+        #expect(!upgraded.isCorrected)
+        #expect(upgraded.image === normal)
+        #expect(upgraded.satisfiesForegroundEvent(86400))
+        store.removeClosedWindows { _ in [] }
+        #expect(store.count == 0)
+    }
+
     @Test("历史图、校正图、透明图和纯色图都不能刷新正常图的时间")
     func invalidReplacements() throws {
         let store = ThumbnailStore()
@@ -237,7 +266,6 @@ struct ThumbnailStoreTests {
         }
         let entry = try #require(store.entry(for: key, pid: 7))
         #expect(entry.capturedAt == 5)
-        #expect(!store.isFresh(entry, now: 65))
         #expect(entry.image === image)
     }
 
@@ -307,5 +335,142 @@ struct ThumbnailStoreTests {
         _ = schedule.finish(1, result: protected, previous: historical)
         _ = schedule.finish(1, result: protected, previous: historical)
         #expect(schedule.nextRefresh(for: 1) == nil)
+    }
+    @Test("全透明窗口跨会话跳过，激活或改变尺寸后允许重试")
+    func blankWindowRecovery() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(900)
+        let size = CGSize(width: 600, height: 500)
+        var calls = 0
+        for _ in 0..<3 {
+            _ = await store.captureOnce(key: key, pid: 10, size: size) {
+                calls += 1
+                return Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+            }
+        }
+        #expect(calls == 1)
+        var next = ThumbnailRefreshSchedule<WindowKey>()
+        let card = next.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 10, size: size)
+        #expect(card?.state == .unavailable)
+        #expect(!next.shouldCapture(key, minimized: false))
+        #expect(store.blocked(key, pid: 11, size: size) == nil)
+        #expect(store.blocked(key, pid: 10, size: CGSize(width: 700, height: 500)) == nil)
+        _ = await store.captureOnce(key: key, pid: 10, size: size) {
+            Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+        }
+        store.markChanged(key, pid: 10, activated: true)
+        #expect(store.blocked(key, pid: 10, size: size) == nil)
+    }
+
+    @Test("前台点击只解除本窗口的空白记录，普通标记不解除")
+    func foregroundClickRetriesBlank() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(101)
+        _ = await store.captureOnce(key: key, pid: 42, size: nil) {
+            Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+        }
+        store.markChanged(key, pid: 42)
+        store.markChanged(key, pid: 43, foregroundClick: true)
+        #expect(store.blocked(key, pid: 42, size: nil) == .unavailable)
+        store.markChanged(key, pid: 42, foregroundClick: true)
+        let image = sampleImage()
+        let result = await store.captureOnce(key: key, pid: 42, size: nil) {
+            Thumbnail(image: image, state: .ready)
+        }
+        #expect(result?.image === image)
+        #expect(store.attempts == 2)
+    }
+
+    @Test("临时错误冷却，权限错误不记忆，保护状态淘汰旧图")
+    func failurePolicies() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(0xffff_fffe)
+        _ = await store.captureOnce(key: key, pid: 1, size: nil) { Thumbnail(image: nil, state: .permissionRequired) }
+        #expect(store.blocked(key, pid: 1, size: nil) == nil)
+        _ = await store.captureOnce(key: key, pid: 1, size: nil) { Thumbnail(image: nil, state: .unavailable) }
+        store.markChanged(key, pid: 1, foregroundClick: true)
+        #expect(store.blocked(key, pid: 1, size: nil) == .unavailable)
+        #expect(store.blocked(key, pid: 1, size: nil, now: ProcessInfo.processInfo.systemUptime + 31) == nil)
+        store.store(image: sampleImage(), key: key, pid: 1)
+        _ = await store.captureOnce(key: key, pid: 1, size: nil) { Thumbnail(image: nil, state: .protected) }
+        #expect(store.count == 0)
+        store.markChanged(key, pid: 1, foregroundClick: true)
+        #expect(store.blocked(key, pid: 1, size: nil) == .protected)
+        store.markChanged(key, pid: 1, activated: true)
+        #expect(store.blocked(key, pid: 1, size: nil) == .protected)
+        store.removeAll()
+        #expect(store.blocked(key, pid: 1, size: nil) == nil)
+    }
+
+    @Test("只有变化事件触发按需更新，冷却期间仍有图，激活缩短等待")
+    func dirtyEntry() {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(9)
+        store.store(image: sampleImage(), key: key, pid: 9, at: 100)
+        #expect(!store.needsRefresh(key, pid: 9, now: 9999))
+        store.markChanged(key, pid: 9)
+        #expect(!store.needsRefresh(key, pid: 9, now: 109))
+        #expect(store.needsRefresh(key, pid: 9, now: 110))
+        store.markChanged(key, pid: 9, activated: true)
+        var schedule = ThumbnailRefreshSchedule<WindowKey>()
+        let image = schedule.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 9, now: 105)
+        #expect(image?.state == .ready)
+        #expect(schedule.shouldCapture(key, minimized: false, now: 105))
+        store.store(image: sampleImage(), key: key, pid: 9, at: 106)
+        #expect(!store.needsRefresh(key, pid: 9, now: 9999))
+    }
+    @Test("关闭台前调度后只补缺图和校正图，保护状态及正常截图保留")
+    func stageManagerRecovery() async {
+        let store = ThumbnailStore()
+        store.stageManagerEnabled = true
+        let normal = sampleImage()
+        store.store(image: normal, key: .windowNumber(1), pid: 7)
+        store.store(Thumbnail(image: sampleImage(), state: .corrected), key: .windowNumber(2), pid: 7)
+        let protected = WindowKey.windowNumber(0xffff_fffe)
+        _ = await store.captureOnce(key: protected, pid: 7, size: nil) { Thumbnail(image: nil, state: .protected) }
+        for id: CGWindowID in [3, 4] {
+            _ = await store.captureOnce(key: .windowNumber(id), pid: 7, size: nil) {
+                Thumbnail(image: nil, state: .unavailable, blankCapture: id == 3)
+            }
+        }
+        store.stageManagerEnabled = false
+        let targets = store.recoverAfterStageManager()
+        #expect(targets == [7: [2, 3, 4]])
+        #expect(store.blocked(protected, pid: 7, size: nil) == .protected)
+        #expect(store.entry(for: .windowNumber(1), pid: 7)?.image === normal)
+        var schedule = ThumbnailRefreshSchedule<WindowKey>()
+        for id: CGWindowID in 1...4 {
+            let key = WindowKey.windowNumber(id)
+            let thumbnail = schedule.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 7)
+            #expect((thumbnail?.image != nil) == (id <= 2))
+            #expect(schedule.shouldCapture(key, minimized: false) == (id != 1))
+        }
+    }
+
+    @Test("空白图按模式冷却，不会因计时主动发起截图", arguments: [true, false])
+    func blankRetryDeadline(stageManager: Bool) async {
+        let store = ThumbnailStore()
+        store.stageManagerEnabled = stageManager
+        let key = WindowKey.windowNumber(5)
+        let before = ProcessInfo.processInfo.systemUptime
+        _ = await store.captureOnce(key: key, pid: 8, size: nil) {
+            Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+        }
+        let delay: TimeInterval = stageManager ? 120 : 10
+        #expect(store.blocked(key, pid: 8, size: nil, now: before + delay - 1) == .unavailable)
+        #expect(store.blocked(key, pid: 8, size: nil, now: ProcessInfo.processInfo.systemUptime + delay) == nil)
+        #expect(store.attempts == 1)
+    }
+
+    @Test("台前调度切换前的空白结果不能重新阻止截图")
+    func discardPreviousModeCapture() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(6)
+        let result = await store.captureOnce(key: key, pid: 9, size: nil) {
+            _ = store.recoverAfterStageManager()
+            return Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+        }
+        #expect(result == nil)
+        #expect(store.blocked(key, pid: 9, size: nil) == nil)
     }
 }
