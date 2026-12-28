@@ -18,7 +18,7 @@ private let stageManagerSurfaceTags: UInt64 = 0x3 << 56
 private let legacyStageManagerSurfaceTag: UInt64 = 1 << 60
 
 enum ThumbnailState: Equatable {
-    case loading, ready, corrected, cached, minimized, unavailable, permissionRequired
+    case loading, ready, corrected, cached, minimized, unavailable, protected, permissionRequired
 
     var label: String {
         switch self {
@@ -27,6 +27,7 @@ enum ThumbnailState: Equatable {
         case .cached: return DockHoverLanguage.text("Last preview")
         case .minimized: return DockHoverLanguage.text("Window minimized")
         case .unavailable: return DockHoverLanguage.text("Preview unavailable")
+        case .protected: return DockHoverLanguage.text("Window protected from capture")
         case .permissionRequired: return DockHoverLanguage.text("Screen Recording permission required")
         }
     }
@@ -35,6 +36,32 @@ enum ThumbnailState: Equatable {
 struct Thumbnail {
     let image: CGImage?
     let state: ThumbnailState
+}
+
+/// 抓图前核对窗口归属和共享状态：关闭/换进程的窗口不可用，`kCGWindowSharingNone` 的受保护窗口单独返回。
+enum WindowSharingCheck {
+    case shareable([CFString: Any])
+    case protectedWindow
+    case unavailable
+
+    static func check(windowNumber: CGWindowID, pid: pid_t) -> WindowSharingCheck {
+        var rawNumber = UnsafeRawPointer(bitPattern: UInt(windowNumber))
+        let numbers = CFArrayCreate(nil, &rawNumber, 1, nil)
+        let descriptions = CGWindowListCreateDescriptionFromArray(numbers) as? [[CFString: Any]]
+        guard let description = descriptions?.first,
+              (description[kCGWindowNumber] as? NSNumber)?.uint32Value == windowNumber,
+              (description[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid,
+              (description[kCGWindowLayer] as? NSNumber)?.intValue == 0,
+              let sharing = (description[kCGWindowSharingState] as? NSNumber)?.uint32Value else { return .unavailable }
+        switch sharing {
+        case CGWindowSharingType.none.rawValue:
+            return .protectedWindow
+        case CGWindowSharingType.readOnly.rawValue, CGWindowSharingType.readWrite.rawValue:
+            return .shareable(description)
+        default:
+            return .unavailable
+        }
+    }
 }
 
 final class WindowCapture: Sendable {
@@ -260,7 +287,12 @@ final class WindowCapture: Sendable {
             logPreviewResult(for: application, window: window, stage: "skyLight", result: "permissionRequired")
             return permissionRequired
         }
-        guard let description = shareableWindowDescription(windowNumber, pid: application.processIdentifier) else {
+        let check = WindowSharingCheck.check(windowNumber: windowNumber, pid: application.processIdentifier)
+        guard case .shareable(let description) = check else {
+            if case .protectedWindow = check {
+                logPreviewResult(for: application, window: window, stage: "skyLight", result: "protected")
+                return Thumbnail(image: nil, state: .protected)
+            }
             logPreviewResult(for: application, window: window, stage: "skyLight", result: "windowUnavailable")
             return cached ?? unavailable
         }
@@ -293,20 +325,6 @@ final class WindowCapture: Sendable {
                              result: thumbnail.state == .cached ? "cached" : "unavailable")
         }
         return thumbnail
-    }
-
-    /// 截图前重新核对窗口归属和共享状态，避免关闭窗口或受保护窗口进入兜底路径。
-    private func shareableWindowDescription(_ windowNumber: CGWindowID, pid: pid_t) -> [CFString: Any]? {
-        var rawNumber = UnsafeRawPointer(bitPattern: UInt(windowNumber))
-        let numbers = CFArrayCreate(nil, &rawNumber, 1, nil)
-        let descriptions = CGWindowListCreateDescriptionFromArray(numbers) as? [[CFString: Any]]
-        guard let description = descriptions?.first,
-              (description[kCGWindowNumber] as? NSNumber)?.uint32Value == windowNumber,
-              (description[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid,
-              (description[kCGWindowLayer] as? NSNumber)?.intValue == 0,
-              let sharing = (description[kCGWindowSharingState] as? NSNumber)?.uint32Value,
-              sharing == CGWindowSharingType.readOnly.rawValue || sharing == CGWindowSharingType.readWrite.rawValue else { return nil }
-        return description
     }
 
     func prepareThumbnail(_ image: CGImage, capturedFrame: CGRect?, accessibilityFrame: CGRect?) async -> StageManagerPerspective.Result {

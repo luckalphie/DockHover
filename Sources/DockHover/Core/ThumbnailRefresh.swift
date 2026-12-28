@@ -53,7 +53,7 @@ struct ThumbnailRefreshSchedule<Key: Hashable> {
     mutating func finish(_ id: Key, result: Thumbnail, previous: Thumbnail?) -> Thumbnail {
         let success = result.state == .ready || result.state == .corrected
         record(id, success: success)
-        if success || result.state == .permissionRequired || result.image != nil { return result }
+        if success || result.state == .permissionRequired || result.state == .protected || result.image != nil { return result }
         return previous?.fallback ?? result
     }
 

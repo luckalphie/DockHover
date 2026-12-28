@@ -232,7 +232,7 @@ struct ThumbnailStoreTests {
         context.setFillColor(gray: 1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
         store.store(image: try #require(context.makeImage()), key: key, pid: 7, at: 60)
-        for state in [ThumbnailState.corrected, .cached, .loading, .unavailable, .permissionRequired] {
+        for state in [ThumbnailState.corrected, .cached, .loading, .unavailable, .protected, .permissionRequired] {
             store.store(Thumbnail(image: sampleImage(), state: state), key: key, pid: 7, at: 65)
         }
         let entry = try #require(store.entry(for: key, pid: 7))
@@ -292,5 +292,20 @@ struct ThumbnailStoreTests {
         #expect(reused.state == .cached)
         #expect(reused.image === historical.image)
         #expect(WindowCapture.preferredThumbnail(.straight(transparent), cached: nil).state == .unavailable)
+    }
+
+    @Test("受保护窗口显示专属文案，不回落到旧预览，重试后停止")
+    func protectedWindowState() {
+        var schedule = ThumbnailRefreshSchedule<Int>()
+        let historical = Thumbnail(image: sampleImage(), state: .cached)
+        let protected = Thumbnail(image: nil, state: .protected)
+        let finished = schedule.finish(1, result: protected, previous: historical)
+        #expect(finished.state == .protected)
+        #expect(finished.image == nil)
+        #expect(finished.state.label == DockHoverLanguage.text("Window protected from capture"))
+        #expect(finished.state.label != Thumbnail(image: nil, state: .unavailable).state.label)
+        _ = schedule.finish(1, result: protected, previous: historical)
+        _ = schedule.finish(1, result: protected, previous: historical)
+        #expect(schedule.nextRefresh(for: 1) == nil)
     }
 }
