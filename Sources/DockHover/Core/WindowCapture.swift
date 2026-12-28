@@ -36,7 +36,10 @@ enum ThumbnailState: Equatable {
 struct Thumbnail {
     let image: CGImage?
     let state: ThumbnailState
-    var blankCapture = false
+    enum Failure { case blank, temporary }
+    var failure: Failure?
+    // 采集开始时间作为单调版本，避免异步返回覆盖之后的交互。
+    var captureStartedAt: TimeInterval?
 }
 
 /// 抓图前核对窗口归属和共享状态：关闭/换进程的窗口不可用，`kCGWindowSharingNone` 的受保护窗口单独返回。
@@ -237,7 +240,7 @@ final class WindowCapture: Sendable {
                         catalog: WindowCatalog, application: NSRunningApplication) async -> Thumbnail {
         let unavailable = Thumbnail(image: nil, state: .unavailable)
         let permissionRequired = Thumbnail(image: nil, state: .permissionRequired)
-        guard let windowNumber = window.windowNumber else { return cached ?? unavailable }
+        guard let windowNumber = window.windowNumber else { return unavailable }
         guard !Task.isCancelled, CGPreflightScreenCaptureAccess() else { return permissionRequired }
         if let source {
             do {
@@ -258,7 +261,7 @@ final class WindowCapture: Sendable {
                 let retry = streamError && failure.code == SCStreamError.Code.internalError.rawValue
                 logPreviewResult(for: application, window: window, stage: "screenCaptureKit",
                                  result: retry ? "retrySkyLight" : (cached == nil ? "unavailable" : "cached"), error: error)
-                guard retry else { return cached ?? unavailable }
+                guard retry else { return unavailable }
             }
         }
         return await captureFallback(window, number: windowNumber, retry: source != nil,
@@ -281,7 +284,7 @@ final class WindowCapture: Sendable {
         let unavailable = Thumbnail(image: nil, state: .unavailable)
         let permissionRequired = Thumbnail(image: nil, state: .permissionRequired)
         if window.element != nil, !(await catalog.confirmsCaptureWindow(window, number: windowNumber)) {
-            return cached ?? unavailable
+            return unavailable
         }
         guard !Task.isCancelled, !application.isTerminated else { return unavailable }
         guard CGPreflightScreenCaptureAccess() else {
@@ -295,15 +298,13 @@ final class WindowCapture: Sendable {
                 return Thumbnail(image: nil, state: .protected)
             }
             logPreviewResult(for: application, window: window, stage: "skyLight", result: "windowUnavailable")
-            return cached ?? unavailable
+            return unavailable
         }
         do {
             let raw = try capture(windowID: windowNumber)
             if Self.isLikelyBlank(raw) {
                 logPreviewResult(for: application, window: window, stage: "skyLight", result: "blank")
-                var result = cached ?? unavailable
-                result.blankCapture = true
-                return result
+                return Thumbnail(image: nil, state: .unavailable, failure: .blank)
             }
             let frame = (description[kCGWindowBounds] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
             let thumbnail = await makePreviewThumbnail(raw, capturedFrame: frame, cached: cached, window: window, application: application)
@@ -315,7 +316,7 @@ final class WindowCapture: Sendable {
         } catch {
             logPreviewResult(for: application, window: window, stage: "skyLight",
                              result: cached == nil ? "unavailable" : "cached", error: error)
-            return cached ?? unavailable
+            return unavailable
         }
     }
 

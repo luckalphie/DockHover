@@ -5,9 +5,13 @@ extension WindowCapture {
         if case .straight(let image) = prepared, !isLikelyBlank(image) {
             return Thumbnail(image: image, state: .ready)
         }
-        if let cached, cached.state == .cached, cached.image != nil { return cached }
         if case .corrected(let image) = prepared, !isLikelyBlank(image) {
+            if let cached, cached.state == .cached, cached.image != nil { return cached }
             return Thumbnail(image: image, state: .corrected)
+        }
+        if var fallback = cached, fallback.image != nil {
+            fallback.failure = .temporary
+            return fallback
         }
         return Thumbnail(image: nil, state: .unavailable)
     }

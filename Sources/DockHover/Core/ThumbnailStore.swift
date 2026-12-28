@@ -48,6 +48,7 @@ final class ThumbnailStore {
 
     private struct Flight {
         let id: UUID
+        let background: Bool
         let size: CGSize?
         let task: Task<Thumbnail, Never>
         var waiters: Set<UUID>
@@ -75,14 +76,18 @@ final class ThumbnailStore {
         failures = failures.filter { $0.value.state == .protected }
         for (key, entry) in entries where entry.isCorrected {
             let request = Request(key: key, pid: entry.pid)
-            dirty[request] = 0
+            dirty[request] = Change(time: ProcessInfo.processInfo.systemUptime, due: 0)
             collect(request)
         }
         for request in flights.keys { collect(request) }
         invalidateCaptures()
         return targets
     }
-    private var dirty: [Request: TimeInterval] = [:]
+    private struct Change {
+        let time: TimeInterval
+        let due: TimeInterval
+    }
+    private var dirty: [Request: Change] = [:]
     private(set) var attempts = 0
     private(set) var hits = 0
     private(set) var misses = 0
@@ -93,21 +98,21 @@ final class ThumbnailStore {
         if hit { hits += 1 } else { misses += 1 }
     }
 
-    func markChanged(_ key: WindowKey, pid: pid_t, activated: Bool = false, foregroundClick: Bool = false) {
+    func markChanged(_ key: WindowKey, pid: pid_t, activated: Bool = false, foregroundClick: Bool = false, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let request = Request(key: key, pid: pid)
         // 只有经过焦点确认的前台点击才能重试空白图；保留临时错误冷却与受保护状态。
         if let failure = failures[request], failure.state != .protected,
            activated || (foregroundClick && failure.blank) {
             failures[request] = nil
         }
-        if let entry = entries[key], entry.pid == pid {
-            // 旧图始终可展示，冷却只影响是否安排新请求。
-            dirty[request] = min(dirty[request] ?? .infinity, entry.refreshAfter(activation: activated))
+        if entries[key]?.pid == pid || flights[request] != nil {
+            let due = entries[key]?.refreshAfter(activation: activated) ?? 0
+            dirty[request] = Change(time: now, due: min(dirty[request]?.due ?? .infinity, due))
         }
     }
 
     func needsRefresh(_ key: WindowKey, pid: pid_t, now: TimeInterval) -> Bool {
-        now >= (dirty[Request(key: key, pid: pid)] ?? .infinity)
+        now >= (dirty[Request(key: key, pid: pid)]?.due ?? .infinity)
     }
 
     func blocked(_ key: WindowKey, pid: pid_t, size: CGSize?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> ThumbnailState? {
@@ -136,16 +141,16 @@ final class ThumbnailStore {
             let mean = Int(totalDuration * 1000 / Double(attempts))
             logger.info("captures=\(self.attempts) meanMs=\(mean) cacheHitPercent=\(rate)")
         }
-        guard result.state == .unavailable || result.state == .cached || result.state == .protected else { return }
+        guard result.state == .unavailable || result.failure != nil || result.state == .protected else { return }
         let protected = result.state == .protected
         if protected, entries[request.key]?.pid == request.pid {
             entries[request.key] = nil
             prune()
         }
         // 空白图等待窗口事件；普通临时错误仅在冷却后按需重试。
-        let cooldown: TimeInterval = result.blankCapture ? (stageManagerEnabled ? 120 : 10) : 30
+        let cooldown: TimeInterval = result.failure == .blank ? (stageManagerEnabled ? 120 : 10) : 30
         failures[request] = Failure(state: protected ? .protected : .unavailable, size: size,
-                                    blank: result.blankCapture, retryAfter: protected ? .infinity : now + cooldown)
+                                    blank: result.failure == .blank, retryAfter: protected ? .infinity : now + cooldown)
     }
 
     private var flights: [Request: Flight] = [:]
@@ -174,7 +179,7 @@ final class ThumbnailStore {
         let request = Request(key: key, pid: pid)
         if let state = blocked(key, pid: pid, size: size) { return Thumbnail(image: nil, state: state) }
         let waiter = UUID()
-        if let previous = flights[request], Self.sizeChanged(previous.size, size) {
+        if let previous = flights[request], (previous.background && !background) || Self.sizeChanged(previous.size, size) {
             previous.task.cancel()
             flights[request] = nil
         }
@@ -183,13 +188,14 @@ final class ThumbnailStore {
             let task = Task { @MainActor [weak self] in
                 guard !Task.isCancelled else { return Thumbnail(image: nil, state: .unavailable) }
                 let started = ProcessInfo.processInfo.systemUptime
-                let result = await capture()
+                var result = await capture()
+                result.captureStartedAt = started
                 if !Task.isCancelled, self?.flights[request]?.id == id, !background || self?.backgroundPaused == false {
                     self?.completed(result, request: request, size: size, started: started)
                 }
                 return result
             }
-            flights[request] = Flight(id: id, size: size, task: task, waiters: [])
+            flights[request] = Flight(id: id, background: background, size: size, task: task, waiters: [])
         }
         flights[request]?.waiters.insert(waiter)
         guard let flight = flights[request] else { return nil }
@@ -239,7 +245,7 @@ final class ThumbnailStore {
     func store(_ thumbnail: Thumbnail, key: WindowKey, pid: pid_t, size: CGSize? = nil,
                at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         guard thumbnail.state == .ready || thumbnail.state == .corrected, let image = thumbnail.image else { return false }
-        return store(image: image, key: key, pid: pid, size: size, isCorrected: thumbnail.state == .corrected, at: time)
+        return store(image: image, key: key, pid: pid, size: size, isCorrected: thumbnail.state == .corrected, at: thumbnail.captureStartedAt ?? time)
     }
 
     @discardableResult
@@ -252,7 +258,9 @@ final class ThumbnailStore {
         }
         let request = Request(key: key, pid: pid)
         failures[request] = nil
-        dirty[request] = nil
+        if let change = dirty[request], change.time > time {
+            dirty[request] = Change(time: change.time, due: time + 10)
+        } else { dirty[request] = nil }
         entries[key] = Entry(image: image, pid: pid, capturedAt: time, size: size, isCorrected: isCorrected)
         touch(key)
         prune()
@@ -328,6 +336,6 @@ final class ThumbnailStore {
         while !accessOrder.isEmpty && (entries.count > maxEntries || byteCount > maxBytes) {
             entries.removeValue(forKey: accessOrder.removeFirst())
         }
-        dirty = dirty.filter { request, _ in entries[request.key]?.pid == request.pid }
+        dirty = dirty.filter { request, _ in entries[request.key]?.pid == request.pid || flights[request] != nil }
     }
 }

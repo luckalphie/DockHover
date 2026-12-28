@@ -345,7 +345,7 @@ struct ThumbnailStoreTests {
         for _ in 0..<3 {
             _ = await store.captureOnce(key: key, pid: 10, size: size) {
                 calls += 1
-                return Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+                return Thumbnail(image: nil, state: .unavailable, failure: .blank)
             }
         }
         #expect(calls == 1)
@@ -356,7 +356,7 @@ struct ThumbnailStoreTests {
         #expect(store.blocked(key, pid: 11, size: size) == nil)
         #expect(store.blocked(key, pid: 10, size: CGSize(width: 700, height: 500)) == nil)
         _ = await store.captureOnce(key: key, pid: 10, size: size) {
-            Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+            Thumbnail(image: nil, state: .unavailable, failure: .blank)
         }
         store.markChanged(key, pid: 10, activated: true)
         #expect(store.blocked(key, pid: 10, size: size) == nil)
@@ -367,7 +367,7 @@ struct ThumbnailStoreTests {
         let store = ThumbnailStore()
         let key = WindowKey.windowNumber(101)
         _ = await store.captureOnce(key: key, pid: 42, size: nil) {
-            Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+            Thumbnail(image: nil, state: .unavailable, failure: .blank)
         }
         store.markChanged(key, pid: 42)
         store.markChanged(key, pid: 43, foregroundClick: true)
@@ -408,10 +408,10 @@ struct ThumbnailStoreTests {
         let key = WindowKey.windowNumber(9)
         store.store(image: sampleImage(), key: key, pid: 9, at: 100)
         #expect(!store.needsRefresh(key, pid: 9, now: 9999))
-        store.markChanged(key, pid: 9)
+        store.markChanged(key, pid: 9, at: 101)
         #expect(!store.needsRefresh(key, pid: 9, now: 109))
         #expect(store.needsRefresh(key, pid: 9, now: 110))
-        store.markChanged(key, pid: 9, activated: true)
+        store.markChanged(key, pid: 9, activated: true, at: 104)
         var schedule = ThumbnailRefreshSchedule<WindowKey>()
         let image = schedule.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 9, now: 105)
         #expect(image?.state == .ready)
@@ -430,7 +430,7 @@ struct ThumbnailStoreTests {
         _ = await store.captureOnce(key: protected, pid: 7, size: nil) { Thumbnail(image: nil, state: .protected) }
         for id: CGWindowID in [3, 4] {
             _ = await store.captureOnce(key: .windowNumber(id), pid: 7, size: nil) {
-                Thumbnail(image: nil, state: .unavailable, blankCapture: id == 3)
+                Thumbnail(image: nil, state: .unavailable, failure: id == 3 ? .blank : nil)
             }
         }
         store.stageManagerEnabled = false
@@ -454,7 +454,7 @@ struct ThumbnailStoreTests {
         let key = WindowKey.windowNumber(5)
         let before = ProcessInfo.processInfo.systemUptime
         _ = await store.captureOnce(key: key, pid: 8, size: nil) {
-            Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+            Thumbnail(image: nil, state: .unavailable, failure: .blank)
         }
         let delay: TimeInterval = stageManager ? 120 : 10
         #expect(store.blocked(key, pid: 8, size: nil, now: before + delay - 1) == .unavailable)
@@ -468,9 +468,26 @@ struct ThumbnailStoreTests {
         let key = WindowKey.windowNumber(6)
         let result = await store.captureOnce(key: key, pid: 9, size: nil) {
             _ = store.recoverAfterStageManager()
-            return Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+            return Thumbnail(image: nil, state: .unavailable, failure: .blank)
         }
         #expect(result == nil)
         #expect(store.blocked(key, pid: 9, size: nil) == nil)
+    }
+    @Test("截图开始后的变化仍需刷新，质量优先回退不进入失败冷却")
+    func interactionDuringCapture() async throws {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(35)
+        let image = sampleImage()
+        let capture = await store.captureOnce(key: key, pid: 1, size: nil) {
+            store.markChanged(key, pid: 1)
+            return Thumbnail(image: image, state: .ready)
+        }
+        store.store(try #require(capture), key: key, pid: 1)
+        #expect(store.needsRefresh(key, pid: 1, now: ProcessInfo.processInfo.systemUptime + 11))
+        let fallback = await store.captureOnce(key: key, pid: 1, size: nil) {
+            WindowCapture.preferredThumbnail(.corrected(image), cached: store.thumbnail(for: key, pid: 1))
+        }
+        #expect(fallback?.state == .cached)
+        #expect(store.blocked(key, pid: 1, size: nil) == nil)
     }
 }

@@ -239,7 +239,7 @@ final class ForegroundPreviewCache {
             }
             if WindowCapture.isLikelyBlank(image) {
                 logger.info("skip=blank window=\(next.key.windowID)")
-                return Thumbnail(image: nil, state: .unavailable, blankCapture: true)
+                return Thumbnail(image: nil, state: .unavailable, failure: .blank)
             }
             let prepared = await capture.prepareThumbnail(image, capturedFrame: window.frame, accessibilityFrame: frame)
             return WindowCapture.preferredThumbnail(prepared, cached: nil)
