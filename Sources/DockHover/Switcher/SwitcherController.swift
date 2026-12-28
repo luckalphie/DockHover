@@ -199,6 +199,11 @@ final class SwitcherController {
         lastRefreshAt = ProcessInfo.processInfo.systemUptime
         candidates.update(items, desktops: desktops)
         guard state.sessionActive else { return }
+        // 空会话刷新后按最新候选回填或保持空卡片，不取消会话。
+        guard !orderedItems.isEmpty else {
+            refillEmptySession()
+            return
+        }
         let live = Set(orderedItems.compactMap { item in
             candidates.items[item.key]?.pid == item.pid ? item.key : nil
         })
@@ -289,11 +294,7 @@ final class SwitcherController {
         switch state.handle(.tabDown(reverse: reverse)) {
         case .beginSession:
             refreshTask?.cancel()
-            guard rebuildSessionCandidates() else {
-                state.end()
-                scheduleRefresh()
-                return false
-            }
+            rebuildSessionCandidates()
             beginSession(reverse: reverse, current: focus?.key)
             return true
         case .cycle:
@@ -339,15 +340,30 @@ final class SwitcherController {
         }
     }
 
-    /// 按当前桌面快照重建会话候选，返回是否仍有可显示的窗口。
-    private func rebuildSessionCandidates() -> Bool {
+    /// 按当前桌面快照重建会话候选；是否为空由调用方按 `orderedItems` 判断。
+    private func rebuildSessionCandidates() {
         candidates.refreshForSession(preferences: preferences, capture: capture)
         sessionScreen = currentScreen()
-        orderedItems = candidates.ordered(displayID: sessionScreen?.dockDisplayID,
-                                          otherDisplays: preferences.switcherShowsOtherDisplays,
-                                          otherDesktops: preferences.switcherShowsOtherDesktops,
-                                          pending: activator.target)
-        return !orderedItems.isEmpty
+        orderedItems = orderedCandidates()
+    }
+
+    /// 按当前偏好、屏幕与待激活目标，把最新候选排成有序列表。
+    private func orderedCandidates() -> [SwitcherWindow] {
+        candidates.ordered(displayID: sessionScreen?.dockDisplayID,
+                           otherDisplays: preferences.switcherShowsOtherDisplays,
+                           otherDesktops: preferences.switcherShowsOtherDesktops,
+                           pending: activator.target)
+    }
+
+    /// 空会话（显示空卡片）刷新后：出现候选就填入面板并刷新位置与缩略图，仍为空则保持空卡片。
+    private func refillEmptySession() {
+        orderedItems = orderedCandidates()
+        selectedIndex = 0
+        model.items = orderedItems
+        model.selectedIndex = selectedIndex
+        guard state.overlayVisible, !orderedItems.isEmpty else { return }
+        positionPanel()
+        loadThumbnailsForVisiblePage()
     }
 
     /// 浮层显示前与当前桌面做最后一次对齐；显示后不再因桌面变化替换列表。
@@ -355,7 +371,8 @@ final class SwitcherController {
         guard state.sessionActive else { return }
         refreshTask?.cancel()
         let previous = orderedItems.map(\.key)
-        guard rebuildSessionCandidates(), orderedItems.map(\.key) != previous else { return }
+        rebuildSessionCandidates()
+        guard !orderedItems.isEmpty, orderedItems.map(\.key) != previous else { return }
         let live = Set(orderedItems.map(\.key))
         selectedIndex = WindowHistory.survivingSelection(previous, selected: selectedIndex, live: live)?.index ?? 0
         model.items = orderedItems
@@ -388,7 +405,7 @@ final class SwitcherController {
     }
 
     private func showOverlay() {
-        guard state.sessionActive, state.overlayVisible, !orderedItems.isEmpty else { return }
+        guard state.sessionActive, state.overlayVisible else { return }
         model.items = orderedItems
         model.selectedIndex = selectedIndex
         model.displayMode = preferences.switcherDisplayMode

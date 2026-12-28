@@ -8,19 +8,17 @@ struct SwitcherView: View {
 
     var body: some View {
         Group {
-            if !model.items.isEmpty {
-                Group {
-                    if model.displayMode == .list {
-                        listBody
-                    } else {
-                        previewBody
-                    }
-                }
-                .frame(width: model.panelSize.width, height: model.panelSize.height)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.14)))
+            if model.items.isEmpty {
+                SwitcherEmptyCard(inset: model.inset)
+            } else if model.displayMode == .list {
+                listBody
+            } else {
+                previewBody
             }
         }
+        .frame(width: model.panelSize.width, height: model.panelSize.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.14)))
     }
 
     // MARK: - 文字列表（默认，沿用原 WindowSwitcher 样式）

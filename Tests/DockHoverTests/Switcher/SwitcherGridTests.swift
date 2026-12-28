@@ -15,6 +15,16 @@ private func makeSwitcherItems(_ count: Int) -> [SwitcherWindow] {
 }
 
 @MainActor
+@Test("空候选时面板收成一张空卡片尺寸")
+func emptySwitcherPanelUsesCardSize() {
+    let model = SwitcherModel()
+    let expected = CGSize(width: model.cardWidth + model.inset * 2, height: model.cardHeight + model.inset * 2)
+    #expect(model.panelSize == expected)
+    model.displayMode = .preview
+    #expect(model.panelSize == expected)
+}
+
+@MainActor
 @Test("缩略图按列数切成多行且面板高度随行数增长")
 func previewGridWrapsIntoRows() {
     let model = SwitcherModel()

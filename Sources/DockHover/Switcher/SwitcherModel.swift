@@ -64,6 +64,9 @@ final class SwitcherModel: ObservableObject {
     }
 
     var panelSize: CGSize {
+        if items.isEmpty {
+            return SwitcherEmptyCard.panelSize(cardWidth: cardWidth, cardHeight: cardHeight, inset: inset)
+        }
         switch displayMode {
         case .list:
             let content = max(rowHeight, CGFloat(items.count) * rowHeight)
