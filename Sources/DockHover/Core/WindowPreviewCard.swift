@@ -70,6 +70,46 @@ struct WindowPreviewCard: View {
         .help(location.map { "\(title) · \($0)" } ?? title)
     }
 
+    /// 拿不到缩略图时统一用 App 图标放大模糊做底，再叠状态文案；受保护、最小化等原因共用同一占位。
+    @ViewBuilder
+    private var placeholder: some View {
+        let contentWidth = width - 2 * inset
+        if thumbnail.state == .loading {
+            VStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(disabledCaption ?? thumbnail.state.label).font(.system(size: 11))
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, location == nil ? 0 : 24)
+        } else {
+            ZStack {
+                if let icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: contentWidth, height: imageHeight)
+                        .blur(radius: 30)
+                        .scaleEffect(1.25)
+                        .opacity(0.55)
+                } else {
+                    Color.primary.opacity(0.055)
+                }
+                Rectangle().fill(.ultraThinMaterial)
+                VStack(spacing: 8) {
+                    if let icon {
+                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 36, height: 36)
+                    }
+                    Text(disabledCaption ?? thumbnail.state.label).font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(2)
+                }
+                .padding(.horizontal, 4)
+                .padding(.bottom, location == nil ? 0 : 24)
+            }
+            .frame(width: contentWidth, height: imageHeight)
+        }
+    }
+
     private var preview: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         return ZStack {
@@ -77,17 +117,7 @@ struct WindowPreviewCard: View {
             if let image = thumbnail.image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
             } else {
-                VStack(spacing: 8) {
-                    if thumbnail.state == .loading {
-                        ProgressView().controlSize(.small)
-                    } else if let icon {
-                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 36, height: 36)
-                    }
-                    Text(disabledCaption ?? thumbnail.state.label).font(.system(size: 11))
-                        .foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2)
-                }
-                .padding(.horizontal, 4)
-                .padding(.bottom, location == nil ? 0 : 24)
+                placeholder
             }
         }
         .frame(width: width - 2 * inset, height: imageHeight)
