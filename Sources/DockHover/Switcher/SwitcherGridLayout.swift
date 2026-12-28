@@ -56,6 +56,8 @@ struct SwitcherGridLayout: Sendable {
         for rows in 1...rowLimit {
             let columnsNeeded = Int((Double(count) / Double(rows)).rounded(.up))
             guard columnsNeeded <= limit else { continue }
+            // 前 rows-1 行各取满后要剩下非空末行，避免选出实际会缩水的行数。
+            guard columnsNeeded * (rows - 1) < count else { continue }
             let width = CGFloat(columnsNeeded) * cardWidth + CGFloat(columnsNeeded - 1) * spacing
             let height = CGFloat(rows) * cardHeight + CGFloat(rows - 1) * spacing
             let error = abs(log(Double(width / height) / Double(aspect)))
@@ -87,16 +89,18 @@ struct SwitcherGridLayout: Sendable {
         return result
     }
 
-    /// 把数量切成指定行数，各行长差不超过 1。
+    /// 把数量切成指定行数：前面的行按最长行取满，余数留给最后一行（如 13 → 5/5/3），
+    /// 让前面的行长度一致、与首行左对齐，视觉上更整齐。
     static func split(count: Int, rows: Int) -> [Range<Int>] {
         guard count > 0 else { return [] }
         let rowCount = max(1, min(rows, count))
-        let base = count / rowCount
-        let extra = count % rowCount
+        let maxLength = max(1, Int((Double(count) / Double(rowCount)).rounded(.up)))
         var ranges: [Range<Int>] = []
         var start = 0
         for row in 0..<rowCount {
-            let length = base + (row < extra ? 1 : 0)
+            let remaining = count - start
+            let length = row == rowCount - 1 ? remaining : min(maxLength, remaining)
+            guard length > 0 else { break }
             ranges.append(start..<(start + length))
             start += length
         }

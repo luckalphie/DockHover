@@ -66,7 +66,7 @@ func previewGridBalancesRows() {
     model.pageSize = 35
 
     model.items = makeSwitcherItems(13)
-    #expect(model.previewRowIndices.map(\.count) == [5, 4, 4])
+    #expect(model.previewRowIndices.map(\.count) == [5, 5, 3])
     #expect(model.previewColumns == 5)
     #expect(model.panelSize.width == 5 * model.cardWidth + 4 * model.spacing + model.inset * 2)
 
@@ -74,10 +74,10 @@ func previewGridBalancesRows() {
     #expect(model.previewRowIndices.map(\.count) == [6, 6, 6, 6])
 
     model.items = makeSwitcherItems(10)
-    #expect(model.previewRowIndices.map(\.count) == [4, 3, 3])
+    #expect(model.previewRowIndices.map(\.count) == [4, 4, 2])
 
     model.items = makeSwitcherItems(16)
-    #expect(model.previewRowIndices.map(\.count) == [6, 5, 5])
+    #expect(model.previewRowIndices.map(\.count) == [6, 6, 4])
 
     model.items = makeSwitcherItems(7)
     #expect(model.previewRowIndices.map(\.count) == [4, 3])
@@ -93,10 +93,10 @@ func previewGridBalancesRows() {
 func gridLayoutAlgorithm() {
     let layout = SwitcherGridLayout(columns: 7, maxRows: 5, screenAspect: 1.68)
     #expect(layout.rows(count: 0).isEmpty)
-    #expect(layout.rows(count: 13).map(\.count) == [5, 4, 4])
+    #expect(layout.rows(count: 13).map(\.count) == [5, 5, 3])
     #expect(layout.columnCount(count: 13) == 5)
     #expect(layout.allRows(count: 13, pageSize: 6) == [[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11], [12]])
-    #expect(SwitcherGridLayout.split(count: 10, rows: 3) == [0..<4, 4..<7, 7..<10])
+    #expect(SwitcherGridLayout.split(count: 10, rows: 3) == [0..<4, 4..<8, 8..<10])
 }
 
 @MainActor
