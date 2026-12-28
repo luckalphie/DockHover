@@ -358,7 +358,7 @@ struct ThumbnailStoreTests {
         _ = await store.captureOnce(key: key, pid: 10, size: size) {
             Thumbnail(image: nil, state: .unavailable, failure: .blank)
         }
-        store.markChanged(key, pid: 10, activated: true)
+        store.markChanged(key, pid: 10, event: .activation)
         #expect(store.blocked(key, pid: 10, size: size) == nil)
     }
 
@@ -370,9 +370,9 @@ struct ThumbnailStoreTests {
             Thumbnail(image: nil, state: .unavailable, failure: .blank)
         }
         store.markChanged(key, pid: 42)
-        store.markChanged(key, pid: 43, foregroundClick: true)
+        store.markChanged(key, pid: 43, event: .click)
         #expect(store.blocked(key, pid: 42, size: nil) == .unavailable)
-        store.markChanged(key, pid: 42, foregroundClick: true)
+        store.markChanged(key, pid: 42, event: .click)
         let image = sampleImage()
         let result = await store.captureOnce(key: key, pid: 42, size: nil) {
             Thumbnail(image: image, state: .ready)
@@ -388,15 +388,15 @@ struct ThumbnailStoreTests {
         _ = await store.captureOnce(key: key, pid: 1, size: nil) { Thumbnail(image: nil, state: .permissionRequired) }
         #expect(store.blocked(key, pid: 1, size: nil) == nil)
         _ = await store.captureOnce(key: key, pid: 1, size: nil) { Thumbnail(image: nil, state: .unavailable) }
-        store.markChanged(key, pid: 1, foregroundClick: true)
+        store.markChanged(key, pid: 1, event: .click)
         #expect(store.blocked(key, pid: 1, size: nil) == .unavailable)
         #expect(store.blocked(key, pid: 1, size: nil, now: ProcessInfo.processInfo.systemUptime + 31) == nil)
         store.store(image: sampleImage(), key: key, pid: 1)
         _ = await store.captureOnce(key: key, pid: 1, size: nil) { Thumbnail(image: nil, state: .protected) }
         #expect(store.count == 0)
-        store.markChanged(key, pid: 1, foregroundClick: true)
+        store.markChanged(key, pid: 1, event: .click)
         #expect(store.blocked(key, pid: 1, size: nil) == .protected)
-        store.markChanged(key, pid: 1, activated: true)
+        store.markChanged(key, pid: 1, event: .activation)
         #expect(store.blocked(key, pid: 1, size: nil) == .protected)
         store.removeAll()
         #expect(store.blocked(key, pid: 1, size: nil) == nil)
@@ -411,7 +411,7 @@ struct ThumbnailStoreTests {
         store.markChanged(key, pid: 9, at: 101)
         #expect(!store.needsRefresh(key, pid: 9, now: 109))
         #expect(store.needsRefresh(key, pid: 9, now: 110))
-        store.markChanged(key, pid: 9, activated: true, at: 104)
+        store.markChanged(key, pid: 9, event: .activation, at: 104)
         var schedule = ThumbnailRefreshSchedule<WindowKey>()
         let image = schedule.prepare(key, minimized: false, saved: nil, store: store, key: key, pid: 9, now: 105)
         #expect(image?.state == .ready)
@@ -434,8 +434,11 @@ struct ThumbnailStoreTests {
             }
         }
         store.stageManagerEnabled = false
-        let targets = store.recoverAfterStageManager()
-        #expect(targets == [7: [2, 3, 4]])
+        let targets = store.recoverAfterStageManager(candidates: [
+            .init(key: .windowNumber(5), pid: 7), .init(key: .windowNumber(1), pid: 7),
+            .init(key: protected, pid: 7)
+        ])
+        #expect(targets == [7: [2, 3, 4, 5]])
         #expect(store.blocked(protected, pid: 7, size: nil) == .protected)
         #expect(store.entry(for: .windowNumber(1), pid: 7)?.image === normal)
         var schedule = ThumbnailRefreshSchedule<WindowKey>()
@@ -489,5 +492,50 @@ struct ThumbnailStoreTests {
         }
         #expect(fallback?.state == .cached)
         #expect(store.blocked(key, pid: 1, size: nil) == nil)
+    }
+    @Test("前台连续点击不会重复重试刚失败的空白图")
+    func foregroundAttemptCooldown() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(10)
+        _ = await store.captureOnce(priority: .foreground, key: key, pid: 3, size: nil) {
+            Thumbnail(image: nil, state: .unavailable, failure: .blank)
+        }
+        store.markChanged(key, pid: 3, event: .click)
+        #expect(store.blocked(key, pid: 3, size: nil) == .unavailable)
+        store.markChanged(key, pid: 3, event: .activation, at: ProcessInfo.processInfo.systemUptime + 6)
+        #expect(store.blocked(key, pid: 3, size: nil) == nil)
+    }
+
+    @Test("可见窗口可替换后台请求，取消排队的任务不会占用名额")
+    func interactiveUpgrade() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(16)
+        let gate = AsyncStream<Void>.makeStream()
+        let started = AsyncStream<Void>.makeStream()
+        let first = Task {
+            await store.captureOnce(priority: .maintenance, key: key, pid: 3, size: nil) {
+                started.continuation.yield(())
+                for await _ in gate.stream { break }
+                return Thumbnail(image: nil, state: .unavailable)
+            }
+        }
+        for await _ in started.stream { break }
+        let queued = Task {
+            await store.captureOnce(priority: .foreground, key: .windowNumber(17), pid: 3, size: nil) {
+                Issue.record("已取消的后台任务不应进入捕获")
+                return Thumbnail(image: nil, state: .unavailable)
+            }
+        }
+        await Task.yield()
+        queued.cancel()
+        let image = sampleImage()
+        let result = await store.captureOnce(priority: .selected, key: key, pid: 3, size: nil) {
+            Thumbnail(image: image, state: .ready)
+        }
+        gate.continuation.finish()
+        #expect(await queued.value == nil)
+        #expect(await first.value == nil)
+        #expect(result?.image === image)
+        #expect(store.blocked(key, pid: 3, size: nil) == nil)
     }
 }

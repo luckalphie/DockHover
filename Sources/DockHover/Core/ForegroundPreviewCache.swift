@@ -21,7 +21,7 @@ struct ForegroundObservation {
 
     mutating func takeIfDue(now: TimeInterval, busy: Bool = false) -> TimeInterval? {
         guard !busy, let pending else { return nil }
-        let deadline = min(pending + (activation ? 0.5 : 0.4), (firstEvent ?? pending) + 1)
+        let deadline = min(pending + (activation ? ThumbnailRefreshPolicy.activationDebounce : ThumbnailRefreshPolicy.clickDebounce), (firstEvent ?? pending) + 1)
         guard pending == 0 || now >= deadline else { return nil }
         firstEvent = nil
         self.pending = nil
@@ -63,7 +63,7 @@ final class ForegroundPreviewCache {
     init(catalog: WindowCatalog, store: ThumbnailStore? = nil, capture: WindowCapture = WindowCapture()) {
         self.catalog = catalog
         self.capture = capture
-        self.thumbnailStore = store ?? ThumbnailStore()
+        self.thumbnailStore = store ?? ThumbnailStore(coordinator: capture.coordinator)
         memoryPressure.setEventHandler { [weak self] in
             Task { @MainActor in self?.clear() }
         }
@@ -142,7 +142,7 @@ final class ForegroundPreviewCache {
                 return
             }
             if eventAt > 0 {
-                thumbnailStore.markChanged(key, pid: next.key.pid, activated: activation, foregroundClick: !activation)
+                thumbnailStore.markChanged(key, pid: next.key.pid, event: activation ? .activation : .click)
             }
             if let reason = thumbnailStore.blocked(key, pid: next.key.pid, size: next.size) {
                 logger.info("skip=blocked window=\(windowID) state=\(String(describing: reason), privacy: .public)")
@@ -217,7 +217,7 @@ final class ForegroundPreviewCache {
            entry.satisfiesForegroundEvent(eventAt), thumbnailStore.matchesSize(entry, size: next.size) { return }
         let source = fallbackSource
         fallbackSource = nil
-        let result = await thumbnailStore.captureOnce(background: true, key: key, pid: next.key.pid, size: next.size) { [capture, logger] in
+        let result = await thumbnailStore.captureOnce(priority: .foreground, key: key, pid: next.key.pid, size: next.size) { [capture, logger] in
             let unavailable = Thumbnail(image: nil, state: .unavailable)
             let window: SCWindow?
             if let source, !waited {

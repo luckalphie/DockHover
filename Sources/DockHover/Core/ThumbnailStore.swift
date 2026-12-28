@@ -24,7 +24,7 @@ final class ThumbnailStore {
         let isCorrected: Bool
 
         func refreshAfter(activation: Bool) -> TimeInterval {
-            capturedAt + (activation ? (isCorrected ? 0 : 5) : 10)
+            capturedAt + (activation && isCorrected ? 0 : (activation ? ThumbnailEvent.activation : .click).interval)
         }
 
         func satisfiesForegroundEvent(_ eventAt: TimeInterval) -> Bool {
@@ -41,23 +41,17 @@ final class ThumbnailStore {
         entries.values.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height }
     }
 
-    private struct Request: Hashable {
+    struct Request: Hashable {
         let key: WindowKey
         let pid: pid_t
-    }
-
-    private struct Flight {
-        let id: UUID
-        let background: Bool
-        let size: CGSize?
-        let task: Task<Thumbnail, Never>
-        var waiters: Set<UUID>
     }
 
     private struct Failure {
         let state: ThumbnailState
         let size: CGSize?
         let blank: Bool
+        let attemptedAt: TimeInterval
+        let foreground: Bool
         let retryAfter: TimeInterval
     }
 
@@ -65,10 +59,10 @@ final class ThumbnailStore {
     var stageManagerEnabled = false
 
     /// 只在切换动画结束后调用。废弃旧请求，防止迟到的空白结果重新封锁窗口。
-    func recoverAfterStageManager() -> [pid_t: Set<CGWindowID>] {
+    func recoverAfterStageManager(candidates: [Request] = []) -> [pid_t: Set<CGWindowID>] {
         var targets: [pid_t: Set<CGWindowID>] = [:]
         func collect(_ request: Request) {
-            guard case .windowNumber(let id) = request.key else { return }
+            guard failures[request]?.state != .protected, case .windowNumber(let id) = request.key else { return }
             if let entry = entries[request.key], entry.pid == request.pid, !entry.isCorrected { return }
             targets[request.pid, default: []].insert(id)
         }
@@ -79,7 +73,7 @@ final class ThumbnailStore {
             dirty[request] = Change(time: ProcessInfo.processInfo.systemUptime, due: 0)
             collect(request)
         }
-        for request in flights.keys { collect(request) }
+        for request in coordinator.requests + candidates { collect(request) }
         invalidateCaptures()
         return targets
     }
@@ -98,15 +92,16 @@ final class ThumbnailStore {
         if hit { hits += 1 } else { misses += 1 }
     }
 
-    func markChanged(_ key: WindowKey, pid: pid_t, activated: Bool = false, foregroundClick: Bool = false, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func markChanged(_ key: WindowKey, pid: pid_t, event: ThumbnailEvent = .input, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let request = Request(key: key, pid: pid)
         // 只有经过焦点确认的前台点击才能重试空白图；保留临时错误冷却与受保护状态。
         if let failure = failures[request], failure.state != .protected,
-           activated || (foregroundClick && failure.blank) {
+           event == .activation || (event == .click && failure.blank),
+           !failure.foreground || now >= failure.attemptedAt + event.interval {
             failures[request] = nil
         }
-        if entries[key]?.pid == pid || flights[request] != nil {
-            let due = entries[key]?.refreshAfter(activation: activated) ?? 0
+        if entries[key]?.pid == pid || coordinator.contains(request) {
+            let due = entries[key]?.refreshAfter(activation: event == .activation) ?? 0
             dirty[request] = Change(time: now, due: min(dirty[request]?.due ?? .infinity, due))
         }
     }
@@ -132,7 +127,7 @@ final class ThumbnailStore {
         return failure.state
     }
 
-    private func completed(_ result: Thumbnail, request: Request, size: CGSize?, started: TimeInterval) {
+    private func completed(_ result: Thumbnail, request: Request, size: CGSize?, started: TimeInterval, foreground: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         attempts += 1
         totalDuration += now - started
@@ -148,72 +143,29 @@ final class ThumbnailStore {
             prune()
         }
         // 空白图等待窗口事件；普通临时错误仅在冷却后按需重试。
-        let cooldown: TimeInterval = result.failure == .blank ? (stageManagerEnabled ? 120 : 10) : 30
+        if failures.count >= 256, let oldest = failures.min(by: { $0.value.attemptedAt < $1.value.attemptedAt })?.key {
+            failures[oldest] = nil
+        }
+        let cooldown = ThumbnailRefreshPolicy.cooldown(blank: result.failure == .blank, stageManager: stageManagerEnabled)
         failures[request] = Failure(state: protected ? .protected : .unavailable, size: size,
-                                    blank: result.failure == .blank, retryAfter: protected ? .infinity : now + cooldown)
+                                    blank: result.failure == .blank, attemptedAt: started, foreground: foreground, retryAfter: protected ? .infinity : now + cooldown)
     }
 
-    private var flights: [Request: Flight] = [:]
+    private let coordinator: ThumbnailCaptureCoordinator
+    init(coordinator: ThumbnailCaptureCoordinator = ThumbnailCaptureCoordinator()) { self.coordinator = coordinator }
+    var backgroundPaused: Bool {
+        get { coordinator.paused }
+        set { coordinator.paused = newValue }
+    }
 
-    private var backgroundBusy = false
-    private var backgroundWaiters: [CheckedContinuation<Void, Never>] = []
-    var backgroundPaused = false
-
-    func captureOnce(background: Bool = false, key: WindowKey, pid: pid_t, size: CGSize?,
+    func captureOnce(priority: ThumbnailCaptureCoordinator.Priority = .visible, key: WindowKey, pid: pid_t, size: CGSize?,
                      capture: @escaping @MainActor () async -> Thumbnail) async -> Thumbnail? {
         guard !Task.isCancelled else { return nil }
-        let token = generation
-        if background {
-            while backgroundBusy {
-                await withCheckedContinuation { backgroundWaiters.append($0) }
-            }
-            backgroundBusy = true
-        }
-        defer {
-            if background {
-                backgroundBusy = false
-                if !backgroundWaiters.isEmpty { backgroundWaiters.removeFirst().resume() }
-            }
-        }
-        guard token == generation, !Task.isCancelled, !background || !backgroundPaused else { return nil }
         let request = Request(key: key, pid: pid)
         if let state = blocked(key, pid: pid, size: size) { return Thumbnail(image: nil, state: state) }
-        let waiter = UUID()
-        if let previous = flights[request], (previous.background && !background) || Self.sizeChanged(previous.size, size) {
-            previous.task.cancel()
-            flights[request] = nil
-        }
-        if flights[request] == nil {
-            let id = UUID()
-            let task = Task { @MainActor [weak self] in
-                guard !Task.isCancelled else { return Thumbnail(image: nil, state: .unavailable) }
-                let started = ProcessInfo.processInfo.systemUptime
-                var result = await capture()
-                result.captureStartedAt = started
-                if !Task.isCancelled, self?.flights[request]?.id == id, !background || self?.backgroundPaused == false {
-                    self?.completed(result, request: request, size: size, started: started)
-                }
-                return result
-            }
-            flights[request] = Flight(id: id, background: background, size: size, task: task, waiters: [])
-        }
-        flights[request]?.waiters.insert(waiter)
-        guard let flight = flights[request] else { return nil }
-        let result = await withTaskCancellationHandler {
-            await flight.task.value
-        } onCancel: {
-            Task { @MainActor [weak self] in self?.release(request, waiter: waiter) }
-        }
-        defer { release(request, waiter: waiter) }
-        guard !Task.isCancelled, flights[request]?.id == flight.id else { return nil }
-        return result
-    }
-
-    private func release(_ request: Request, waiter: UUID) {
-        guard flights[request]?.waiters.remove(waiter) != nil else { return }
-        if flights[request]?.waiters.isEmpty == true {
-            flights.removeValue(forKey: request)?.task.cancel()
-        }
+        return await coordinator.captureOnce(request, size: size, priority: priority, completed: { [weak self] result, started in
+            self?.completed(result, request: request, size: size, started: started, foreground: priority == .foreground)
+        }, capture: capture)
     }
 
     nonisolated static func sizeChanged(_ old: CGSize?, _ new: CGSize?) -> Bool {
@@ -259,7 +211,7 @@ final class ThumbnailStore {
         let request = Request(key: key, pid: pid)
         failures[request] = nil
         if let change = dirty[request], change.time > time {
-            dirty[request] = Change(time: change.time, due: time + 10)
+            dirty[request] = Change(time: change.time, due: time + ThumbnailEvent.click.interval)
         } else { dirty[request] = nil }
         entries[key] = Entry(image: image, pid: pid, capturedAt: time, size: size, isCorrected: isCorrected)
         touch(key)
@@ -269,8 +221,7 @@ final class ThumbnailStore {
 
     private func invalidateCaptures() {
         generation = UUID()
-        for flight in flights.values { flight.task.cancel() }
-        flights.removeAll()
+        coordinator.cancel { _ in true }
     }
 
     func removeAll() {
@@ -283,7 +234,7 @@ final class ThumbnailStore {
 
     /// 应用退出时清掉该进程的全部截图。
     func removeWindows(for pid: pid_t) {
-        for request in flights.keys where request.pid == pid { flights.removeValue(forKey: request)?.task.cancel() }
+        coordinator.cancel { $0.pid == pid }
         failures = failures.filter { $0.key.pid != pid }
         entries = entries.filter { $0.value.pid != pid }
         prune()
@@ -292,15 +243,14 @@ final class ThumbnailStore {
     /// 清理已关闭窗口的截图：按窗口号向 WindowServer 查询是否仍存在。
     /// 查询失败时保守返回，不误删；AX key 条目由应用退出通知清理。
     func removeClosedWindows(query: ([CGWindowID]) -> Set<CGWindowID>? = ThumbnailStore.liveWindowIDs) {
-        let numbers = Set(entries.keys).union(flights.keys.map(\.key)).union(failures.keys.map(\.key)).compactMap { key -> CGWindowID? in
+        let numbers = Set(entries.keys).union(coordinator.requests.map(\.key)).union(failures.keys.map(\.key)).compactMap { key -> CGWindowID? in
             guard case .windowNumber(let number) = key, number != 0 else { return nil }
             return number
         }
         guard !numbers.isEmpty, let live = query(numbers) else { return }
-        for request in flights.keys {
-            if case .windowNumber(let number) = request.key, !live.contains(number) {
-                flights.removeValue(forKey: request)?.task.cancel()
-            }
+        coordinator.cancel { request in
+            if case .windowNumber(let number) = request.key { return !live.contains(number) }
+            return false
         }
         failures = failures.filter { request, _ in
             if case .windowNumber(let id) = request.key { return live.contains(id) }
@@ -336,6 +286,6 @@ final class ThumbnailStore {
         while !accessOrder.isEmpty && (entries.count > maxEntries || byteCount > maxBytes) {
             entries.removeValue(forKey: accessOrder.removeFirst())
         }
-        dirty = dirty.filter { request, _ in entries[request.key]?.pid == request.pid || flights[request] != nil }
+        dirty = dirty.filter { request, _ in entries[request.key]?.pid == request.pid || coordinator.contains(request) }
     }
 }

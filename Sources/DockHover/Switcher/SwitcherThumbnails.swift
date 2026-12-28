@@ -115,7 +115,7 @@ final class SwitcherThumbnails {
                 let source = item.window.windowNumber.flatMap { sources[$0] }.flatMap { $0.owningApplication?.processID == item.pid ? $0 : nil }
                 let cached = model.thumbnails[item.key]?.fallback
                 let size = item.window.frame.size
-                guard let thumbnail = await store.captureOnce(key: item.key, pid: item.pid, size: size, capture: { [capture, catalog] in
+                guard let thumbnail = await store.captureOnce(priority: index == 0 ? .selected : .visible, key: item.key, pid: item.pid, size: size, capture: { [capture, catalog] in
                     await capture.capturePreview(item.window, source: source, cached: cached,
                                                  catalog: catalog, application: item.application)
                 }) else {

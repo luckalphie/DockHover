@@ -78,7 +78,7 @@ struct ThumbnailRefreshSchedule<Key: Hashable> {
 func loadPreviewBatch(count: Int, operation: @escaping @MainActor (Int) async -> Void) async {
     await withTaskGroup(of: Void.self) { group in
         for index in 0..<count {
-            if index >= 2 { await group.next() }
+            if index >= ThumbnailCaptureCoordinator.capacity { await group.next() }
             guard !Task.isCancelled else { break }
             group.addTask { await operation(index) }
         }

@@ -102,7 +102,7 @@ final class SwitcherController {
             self?.scheduleRefresh(after: 0.08)
         }
         focusObserver.onActivation = { [weak self] pid, key in
-            self?.thumbnailStore.markChanged(key, pid: pid, activated: true)
+            self?.thumbnailStore.markChanged(key, pid: pid, event: .activation)
             self?.onFocusChanged?()
         }
         focusObserver.onWindowMutation = { [weak self] pid, mutation in
@@ -115,6 +115,15 @@ final class SwitcherController {
             .sink { [weak self] _, _, _ in self?.cancelSessionFromSystem() }
             .store(in: &cancellables)
         installObservers()
+    }
+
+    var recoveryCandidates: [ThumbnailStore.Request] {
+        guard preferences.switcherEnabled else { return [] }
+        return candidates.items.values.compactMap { item in
+            guard !item.window.isMinimized, !item.application.isTerminated,
+                  !preferences.isExcluded(item.application.bundleIdentifier) else { return nil }
+            return ThumbnailStore.Request(key: item.key, pid: item.pid)
+        }
     }
 
     func recoverStageManagerPreviews() {

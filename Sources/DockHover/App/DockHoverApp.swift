@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switcher.onFocusChanged = { [weak self] in self?.controller.foregroundChanged() }
         switcher.onWindowsChanged = { [weak self] in self?.controller.windowsChanged() }
         switcher.onWindowMutation = { [weak self] pid, mutation in self?.controller.windowMutation(pid: pid, mutation: mutation) }
+        controller.recoveryCandidates = { [weak self] in self?.switcher.recoveryCandidates ?? [] }
         controller.onStageManagerRecovery = { [weak self] in self?.switcher.recoverStageManagerPreviews() }
         controller.onPrivacyReset = { [weak self] in self?.switcher.resetThumbnails() }
         permissions.startObserving()

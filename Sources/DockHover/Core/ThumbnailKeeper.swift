@@ -44,7 +44,7 @@ final class ThumbnailKeeper {
         case .closed: cleanup = true
         case .restored(let number), .changed(let number):
             if case .restored = mutation, let number {
-                store.markChanged(.windowNumber(number), pid: pid, activated: true)
+                store.markChanged(.windowNumber(number), pid: pid, event: .activation)
             }
             guard let app = NSRunningApplication(processIdentifier: pid), allowed(app), !Self.isThrottled else { return }
             if let number {
@@ -100,7 +100,7 @@ final class ThumbnailKeeper {
         let ids = Set(candidates.map { $0.0.processIdentifier })
         guard let sources = try? await capture.loadShareableWindows(for: ids) else { return }
         // 整批最多尝试四次，包括失败的请求。后台只预抓可见、经 AX 验证的正常窗口。
-        var remaining = 4
+        var remaining = ThumbnailRefreshPolicy.scanBudget
         for (index, candidate) in candidates.enumerated() {
             guard !Task.isCancelled, generation == store.generation else { return }
             if remaining == 0 || queue.paused {
@@ -121,7 +121,7 @@ final class ThumbnailKeeper {
             guard store.blocked(key, pid: pid, size: size) == nil else { continue }
             remaining -= 1
             let cached = store.thumbnail(for: key, pid: pid)
-            let result = await store.captureOnce(background: true, key: key, pid: pid, size: size) { [self] in
+            let result = await store.captureOnce(priority: .maintenance, key: key, pid: pid, size: size) { [self] in
                 guard eligible(app, generation: generation) else { return Thumbnail(image: nil, state: .unavailable) }
                 return await capture.capturePreview(window, source: source, cached: cached, catalog: catalog, application: app)
             }

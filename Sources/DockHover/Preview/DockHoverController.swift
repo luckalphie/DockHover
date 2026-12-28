@@ -18,7 +18,7 @@ struct StageManagerTransition {
     mutating func observe(_ value: Bool?, now: TimeInterval) {
         guard let value, value != enabled else { return }
         enabled = value
-        recoveryAt = value ? nil : now + 0.8
+        recoveryAt = value ? nil : now + ThumbnailRefreshPolicy.stageSettle
     }
 
     mutating func takeRecovery(now: TimeInterval) -> Bool {
@@ -55,6 +55,7 @@ final class DockHoverController {
     private var nextRefresh: TimeInterval = 0
     private lazy var previewObserver = WindowFocusObserver { [weak self] _ in self?.foregroundChanged() }
     var onPrivacyReset: (() -> Void)?
+    var recoveryCandidates: (() -> [ThumbnailStore.Request])?
     var onStageManagerRecovery: (() -> Void)?
     private var stageManager = StageManagerTransition()
     private var nextStageCheck: TimeInterval = 0
@@ -115,7 +116,7 @@ final class DockHoverController {
     private func recoverStageManagerPreviews() {
         checkStageManager()
         guard !stageManager.enabled else { return }
-        let targets = foregroundCache.thumbnailStore.recoverAfterStageManager()
+        let targets = foregroundCache.thumbnailStore.recoverAfterStageManager(candidates: recoveryCandidates?() ?? [])
         thumbnailKeeper.recover(targets)
         observation.requestCheck()
         if target != nil {

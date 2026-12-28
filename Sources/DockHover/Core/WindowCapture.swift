@@ -228,9 +228,8 @@ final class WindowCapture: Sendable {
         configuration.ignoreGlobalClipSingleWindow = true
         configuration.showsCursor = false
         configuration.capturesAudio = false
-        let image = try await coordinator.withCapture {
-            try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-        }
+        try Task.checkCancellation()
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         try Task.checkCancellation()
         return image
     }
