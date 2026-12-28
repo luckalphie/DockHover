@@ -102,7 +102,7 @@ final class ForegroundPreviewCache {
         suspendObservation()
         let now = ProcessInfo.processInfo.systemUptime
         if enabled, now >= nextCleanupAt {
-            thumbnailStore.removeClosedWindows()
+            thumbnailStore.scheduleWindowCheck()
             nextCleanupAt = now + 15
         }
         guard enabled, CGPreflightScreenCaptureAccess(), let app = NSWorkspace.shared.frontmostApplication,

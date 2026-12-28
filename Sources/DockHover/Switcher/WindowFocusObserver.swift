@@ -6,10 +6,7 @@ import ApplicationServices
 @MainActor
 final class WindowFocusObserver {
     var onWindowsChanged: (() -> Void)?
-    enum Mutation {
-        case moved, closed, changed(CGWindowID?), restored(CGWindowID?)
-    }
-    var onWindowMutation: ((pid_t, Mutation) -> Void)?
+    var onWindowMutation: ((pid_t, WindowMutation) -> Void)?
     var onActivation: ((pid_t, WindowKey) -> Void)?
     private var refreshTask: DispatchWorkItem?
     private var observers: [pid_t: AXObserver] = [:]

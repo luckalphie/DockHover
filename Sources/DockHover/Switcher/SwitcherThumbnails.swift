@@ -104,8 +104,8 @@ final class SwitcherThumbnails {
             let windows = (try? await capture.loadShareableWindows(for: Set(pending.map(\.pid)))) ?? []
             guard valid() else { return nil }
             let sources = Dictionary(windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-            if model.items.indices.contains(model.selectedIndex),
-               let index = pending.firstIndex(where: { $0.key == model.items[model.selectedIndex].key }) {
+            let selected = model.items.indices.contains(model.selectedIndex) ? model.items[model.selectedIndex].key : nil
+            if let index = pending.firstIndex(where: { $0.key == selected }) {
                 pending.insert(pending.remove(at: index), at: 0)
             }
             await loadPreviewBatch(count: pending.count) { [self, pending] index in
@@ -115,7 +115,7 @@ final class SwitcherThumbnails {
                 let source = item.window.windowNumber.flatMap { sources[$0] }.flatMap { $0.owningApplication?.processID == item.pid ? $0 : nil }
                 let cached = model.thumbnails[item.key]?.fallback
                 let size = item.window.frame.size
-                guard let thumbnail = await store.captureOnce(priority: index == 0 ? .selected : .visible, key: item.key, pid: item.pid, size: size, capture: { [capture, catalog] in
+                guard let thumbnail = await store.captureOnce(priority: item.key == selected ? .selected : .visible, key: item.key, pid: item.pid, size: size, capture: { [capture, catalog] in
                     await capture.capturePreview(item.window, source: source, cached: cached,
                                                  catalog: catalog, application: item.application)
                 }) else {

@@ -28,7 +28,7 @@ final class SwitcherController {
     }
     var onFocusChanged: (() -> Void)?
     var onWindowsChanged: (() -> Void)?
-    var onWindowMutation: ((pid_t, WindowFocusObserver.Mutation) -> Void)?
+    var onWindowMutation: ((pid_t, WindowMutation) -> Void)?
     private var state = SwitcherState()
     private var panel: OverlayPanel!
     private var orderedItems: [SwitcherWindow] = []
@@ -219,7 +219,7 @@ final class SwitcherController {
         guard preferences.switcherEnabled, permissions.accessibility, !suspended else { return }
         guard let (desktops, items) = await SwitcherCandidates.load(preferences: preferences, capture: capture, catalog: catalog),
               !Task.isCancelled, preferences.switcherEnabled, permissions.accessibility, !suspended else { return }
-        thumbnailStore.removeClosedWindows()
+        thumbnailStore.scheduleWindowCheck()
         lastRefreshAt = ProcessInfo.processInfo.systemUptime
         candidates.update(items, desktops: desktops)
         guard state.sessionActive else { return }

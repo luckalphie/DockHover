@@ -1,6 +1,10 @@
 import AppKit
 import ScreenCaptureKit
 
+enum WindowMutation {
+    case moved, closed, changed(CGWindowID?), restored(CGWindowID?)
+}
+
 /// 合并窗口事件。扫描期间的新事件留到下一批，重置时取消等待和执行中的任务。
 @MainActor
 final class ThumbnailKeeper {
@@ -38,7 +42,7 @@ final class ThumbnailKeeper {
             allowed(app) && !Self.isThrottled && CGPreflightScreenCaptureAccess()
     }
 
-    func windowMutation(pid: pid_t, mutation: WindowFocusObserver.Mutation) {
+    func windowMutation(pid: pid_t, mutation: WindowMutation) {
         switch mutation {
         case .moved: return
         case .closed: cleanup = true
@@ -77,7 +81,7 @@ final class ThumbnailKeeper {
         let generation = store.generation
         if cleanup {
             cleanup = false
-            store.removeClosedWindows()
+            store.scheduleWindowCheck()
         }
         var candidates: [(NSRunningApplication, AccessibleWindow)] = []
         for pid in pids {

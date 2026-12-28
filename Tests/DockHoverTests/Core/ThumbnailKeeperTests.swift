@@ -54,19 +54,23 @@ func thumbnailKeeperPrivacy() {
 func thumbnailQueueReset() async {
     let queue = ThumbnailScanQueue(delay: .zero)
     var batches: [Set<pid_t>] = []
-    var cancelled = false
+    let events = AsyncStream<Bool>.makeStream()
+    var iterator = events.stream.makeAsyncIterator()
     let scan: @MainActor (Set<pid_t>) async -> Void = { batch in
         batches.append(batch)
+        events.continuation.yield(false)
         do { try await Task.sleep(for: .seconds(5)) }
-        catch { cancelled = Task.isCancelled }
+        catch { events.continuation.yield(Task.isCancelled) }
+        events.continuation.finish()
     }
     for pid: pid_t in [1, 2, 1] { queue.enqueue(pid, scan: scan) }
-    for _ in 0..<100 where batches.isEmpty { await Task.yield() }
+    let started = await iterator.next()
+    #expect(started == false)
     queue.enqueue(3, scan: scan)
     await Task.yield()
     queue.reset()
-    for _ in 0..<100 where !cancelled { await Task.yield() }
-    #expect(cancelled)
+    let cancelled = await iterator.next()
+    #expect(cancelled == true)
     #expect(batches == [[1, 2]])
 }
 
@@ -76,11 +80,12 @@ func pausedWindowQueue() async {
     let queue = ThumbnailScanQueue(delay: .zero)
     queue.paused = true
     var batches: [Set<pid_t>] = []
-    queue.enqueue(42) { batches.append($0) }
+    let delivered = AsyncStream<Void>.makeStream()
+    queue.enqueue(42) { batches.append($0); delivered.continuation.finish() }
     await Task.yield()
     #expect(batches.isEmpty)
     queue.paused = false
-    for _ in 0..<100 where batches.isEmpty { await Task.yield() }
+    for await _ in delivered.stream {}
     #expect(batches == [[42]])
     queue.paused = true
     queue.enqueue(43) { batches.append($0) }
