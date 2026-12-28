@@ -7,8 +7,8 @@ final class SwitcherModel: ObservableObject {
     @Published var selectedIndex = 0
     @Published var thumbnails: [WindowKey: Thumbnail] = [:]
     @Published var pageSize = 6
-    /// 缩略图网格列数，由控制器按屏幕可用宽度计算；至少 1。
-    @Published var columns = 6
+    /// 当前缩略图网格排布（卡片尺寸、屏幕容量与比例）；控制器在会话开始时按屏幕可用区域刷新。
+    @Published var layout = SwitcherGridLayout(columns: 6, maxRows: 5, screenAspect: 1.6)
     @Published var showsThumbnails = true
     @Published var thumbnailsDisabled = false
     @Published var displayMode: SwitcherDisplayMode = .list
@@ -19,11 +19,11 @@ final class SwitcherModel: ObservableObject {
     var minimizeWindow: ((SwitcherWindow) -> Void)?
     var closeWindow: ((SwitcherWindow) -> Void)?
 
-    // 缩略图卡片布局
-    let cardWidth: CGFloat = 196
-    let cardHeight: CGFloat = 156
+    // 缩略图卡片布局：卡宽高与间距由排布算法持有，避免两处常量各写一份。
+    var cardWidth: CGFloat { layout.cardWidth }
+    var cardHeight: CGFloat { layout.cardHeight }
+    var spacing: CGFloat { layout.spacing }
     let imageHeight: CGFloat = 112
-    let spacing: CGFloat = 10
     let inset: CGFloat = 10
     let pagerHeight: CGFloat = 18
 
@@ -33,18 +33,19 @@ final class SwitcherModel: ObservableObject {
     let rowHeight: CGFloat = 45
     let listHeaderHeight: CGFloat = 54
 
-    /// 缩略图模式当前页实际列数（不超过候选数，避免单卡时面板过宽）。
+    /// 缩略图模式当前页实际列数（最长行的长度；不超过候选数，避免单卡时面板过宽）。
     var previewColumns: Int {
-        max(1, min(columns, visibleItems.count))
+        layout.columnCount(count: visibleItems.count)
     }
 
-    /// 缩略图模式按列数把当前页切成多行。
-    var previewRows: [[SwitcherWindow]] {
-        let visible = visibleItems
-        let cols = previewColumns
-        return stride(from: 0, to: visible.count, by: cols).map {
-            Array(visible[$0..<min($0 + cols, visible.count)])
-        }
+    /// 缩略图模式当前页每行的页内序号，供视图按均衡网格渲染。
+    var previewRowIndices: [[Int]] {
+        layout.rows(count: visibleItems.count).map { Array($0) }
+    }
+
+    /// 全部候选按页均衡切分后的全局行序号，供方向键上下按真实行结构移动。
+    var gridRows: [[Int]] {
+        layout.allRows(count: items.count, pageSize: pageSize)
     }
 
     var pageCount: Int {
@@ -70,20 +71,12 @@ final class SwitcherModel: ObservableObject {
             return CGSize(width: listWidth, height: scroll + listHeaderHeight)
         case .preview:
             let cols = previewColumns
-            let rows = max(1, previewRows.count)
+            let rows = max(1, previewRowIndices.count)
             let width = CGFloat(cols) * cardWidth + CGFloat(max(0, cols - 1)) * spacing + inset * 2
             let gridHeight = CGFloat(rows) * cardHeight + CGFloat(max(0, rows - 1)) * spacing
             let height = gridHeight + (pageCount > 1 ? pagerHeight + 6 : 0) + inset * 2
             return CGSize(width: width, height: height)
         }
-    }
-
-    /// 按屏幕可用区域计算缩略图网格的每页容量与列数。
-    /// 高度不足一行时退化为单行，保留原行为；宽度与高度都允许时按 列 × 行 分页。
-    func grid(for visibleFrame: CGRect) -> (pageSize: Int, columns: Int) {
-        let columns = max(1, Int((visibleFrame.width - 80 + spacing) / (cardWidth + spacing)))
-        let rows = max(1, Int((visibleFrame.height - 80 + spacing) / (cardHeight + spacing)))
-        return (columns * rows, columns)
     }
 
     func thumbnail(for item: SwitcherWindow) -> Thumbnail {

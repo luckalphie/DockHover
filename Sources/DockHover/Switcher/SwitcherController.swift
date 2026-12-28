@@ -319,11 +319,9 @@ final class SwitcherController {
         onWillBeginSession?()
         selectedIndex = initialSelection(reverse: reverse, current: current)
         if let screen = sessionScreen {
-            // 缩略图网格：按屏幕可用宽高同时决定每行列数与可见行数，
-            // 一页容量 = 列 × 行；空间不足时行数退化为 1，仍保留原单行行为。
-            let grid = model.grid(for: screen.visibleFrame)
-            pageSize = grid.pageSize
-            model.columns = grid.columns
+            // 缩略图网格：按屏幕可用区域重算容量与比例，排布算法见 SwitcherGridLayout。
+            model.layout = model.layout.fitting(visibleFrame: screen.visibleFrame)
+            pageSize = model.layout.pageSize
         }
         model.reset()
         model.pageSize = pageSize
@@ -414,18 +412,27 @@ final class SwitcherController {
         }
     }
 
-    /// 会话期间用方向键移动选中：列表只上下移动，缩略图网格按行列移动。
+    /// 会话期间用方向键移动选中：列表只上下移动，缩略图网格左右线性移动、上下按均衡行结构移动。
     private func handleArrowKey(_ keyCode: Int64) -> Bool {
-        guard let delta = SwitcherNavigation.delta(for: keyCode, columns: model.columns,
-                                                  isList: model.displayMode == .list) else { return false }
-        moveSelection(by: delta)
+        if model.displayMode == .list {
+            guard let delta = SwitcherNavigation.delta(for: keyCode, columns: model.layout.columns, isList: true) else { return false }
+            moveSelection(by: delta)
+            return true
+        }
+        guard let direction = SwitcherNavigation.gridDirection(for: keyCode) else { return false }
+        if let target = SwitcherNavigation.gridTarget(from: selectedIndex, direction: direction, rows: model.gridRows) {
+            select(target)
+        }
         return true
     }
 
     private func moveSelection(by delta: Int) {
         guard delta != 0, !orderedItems.isEmpty else { return }
-        let target = SwitcherNavigation.movedIndex(from: selectedIndex, delta: delta, count: orderedItems.count)
-        guard target != selectedIndex else { return }
+        select(SwitcherNavigation.movedIndex(from: selectedIndex, delta: delta, count: orderedItems.count))
+    }
+
+    private func select(_ target: Int) {
+        guard orderedItems.indices.contains(target), target != selectedIndex else { return }
         selectedIndex = target
         model.selectedIndex = selectedIndex
         if state.overlayVisible {

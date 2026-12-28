@@ -66,12 +66,13 @@ struct SwitcherView: View {
 
     private var previewBody: some View {
         VStack(spacing: 6) {
-            let rows = model.previewRows
-            let cols = max(1, model.previewColumns)
-            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+            let rows = model.previewRowIndices
+            let pageStart = model.page * max(1, model.pageSize)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: model.spacing) {
-                    ForEach(Array(row.enumerated()), id: \.element.id) { offset, item in
-                        let index = model.page * max(1, model.pageSize) + rowIndex * cols + offset
+                    ForEach(row, id: \.self) { localIndex in
+                        let index = pageStart + localIndex
+                        let item = model.items[index]
                         SwitcherCard(item: item, thumbnail: model.thumbnail(for: item), titleFormatter: providers.titleFormatter,
                                      selected: index == model.selectedIndex,
                                      cardWidth: model.cardWidth, cardHeight: model.cardHeight,
