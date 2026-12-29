@@ -38,7 +38,7 @@ Bundles use a fixed ad hoc designated requirement so app updates keep the same m
 4. Commit the version bump as `Release DockHover X.Y.Z`.
 5. Create an annotated tag: `git tag -a vX.Y.Z -m "Release DockHover X.Y.Z"`.
 6. Push the commit and tag: `git push origin main` and `git push origin vX.Y.Z`.
-7. Run `sh scripts/prepare-update.sh`. It fails if `dist/update-X.Y.Z` already exists. The script creates `DockHover-X.Y.Z.zip` and a signed `appcast.xml` in `dist/update-X.Y.Z/`. The app reads `appcast.xml` from the latest GitHub Release; automatic checks stay disabled, and **Check for Updates…** starts a manual check.
+7. Write the release notes to `release-notes/X.Y.Z.md`, with English and Simplified Chinese sections marked by `【English】` and `【简体中文】` (English first). Use `{{RELEASE_URL}}` where a link to the release page should appear; the script substitutes `https://github.com/luckalphie/DockHover/releases/tag/vX.Y.Z`. Run `sh scripts/prepare-update.sh`. It fails if `dist/update-X.Y.Z` already exists. The script creates `DockHover-X.Y.Z.zip` and a signed `appcast.xml` in `dist/update-X.Y.Z/`, embedding the Markdown notes into the appcast so Sparkle shows them in the update dialog; the app filters the embedded sections down to its current language. The app reads `appcast.xml` from the latest GitHub Release; automatic checks stay disabled, and **Check for Updates…** starts a manual check.
 8. Create the GitHub Release and upload both assets:
 
    ```sh
@@ -49,5 +49,5 @@ Bundles use a fixed ad hoc designated requirement so app updates keep the same m
      dist/update-X.Y.Z/appcast.xml
    ```
 
-   Include release notes in both English and Simplified Chinese.
-9. Verify the release page lists `DockHover-X.Y.Z.zip` and `appcast.xml`, and that the `enclosure` URL in `appcast.xml` points to `https://github.com/luckalphie/DockHover/releases/download/vX.Y.Z/DockHover-X.Y.Z.zip` with a `sparkle:edSignature`.
+   Use the same file for `<release-notes.md>`.
+9. Verify the release page lists `DockHover-X.Y.Z.zip` and `appcast.xml`, and that the `enclosure` URL in `appcast.xml` points to `https://github.com/luckalphie/DockHover/releases/download/vX.Y.Z/DockHover-X.Y.Z.zip` with a `sparkle:edSignature`, and that `description sparkle:format="markdown"` contains the release notes.

@@ -14,9 +14,16 @@ DOCKHOVER_OUTPUT="$DOCKHOVER_ROOT/dist/update-$DOCKHOVER_VERSION"
 [ ! -e "$DOCKHOVER_OUTPUT" ] || { echo "Update directory already exists: $DOCKHOVER_OUTPUT" >&2; exit 1; }
 mkdir -p "$DOCKHOVER_OUTPUT"
 ditto -c -k --sequesterRsrc --keepParent "$DOCKHOVER_APP" "$DOCKHOVER_OUTPUT/DockHover-$DOCKHOVER_VERSION.zip"
+DOCKHOVER_NOTES="$DOCKHOVER_ROOT/release-notes/$DOCKHOVER_VERSION.md"
+DOCKHOVER_NOTES_FLAG=""
+if [ -f "$DOCKHOVER_NOTES" ]; then
+    sed "s|{{RELEASE_URL}}|https://github.com/luckalphie/DockHover/releases/tag/v$DOCKHOVER_VERSION|g" \
+        "$DOCKHOVER_NOTES" > "$DOCKHOVER_OUTPUT/DockHover-$DOCKHOVER_VERSION.md"
+    DOCKHOVER_NOTES_FLAG="--embed-release-notes"
+fi
 if [ -n "${DOCKHOVER_SPARKLE_KEY_FILE:-}" ]; then
-    "$DOCKHOVER_GENERATOR" --ed-key-file "$DOCKHOVER_SPARKLE_KEY_FILE" --download-url-prefix "https://github.com/luckalphie/DockHover/releases/download/v$DOCKHOVER_VERSION/" "$DOCKHOVER_OUTPUT"
+    "$DOCKHOVER_GENERATOR" $DOCKHOVER_NOTES_FLAG --ed-key-file "$DOCKHOVER_SPARKLE_KEY_FILE" --download-url-prefix "https://github.com/luckalphie/DockHover/releases/download/v$DOCKHOVER_VERSION/" "$DOCKHOVER_OUTPUT"
 else
-    "$DOCKHOVER_GENERATOR" --account cn.webhub.updates --download-url-prefix "https://github.com/luckalphie/DockHover/releases/download/v$DOCKHOVER_VERSION/" "$DOCKHOVER_OUTPUT"
+    "$DOCKHOVER_GENERATOR" $DOCKHOVER_NOTES_FLAG --account cn.webhub.updates --download-url-prefix "https://github.com/luckalphie/DockHover/releases/download/v$DOCKHOVER_VERSION/" "$DOCKHOVER_OUTPUT"
 fi
 echo "Upload DockHover-$DOCKHOVER_VERSION.zip and appcast.xml from $DOCKHOVER_OUTPUT to release v$DOCKHOVER_VERSION."

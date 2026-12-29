@@ -38,7 +38,7 @@
 4. 提交版本改动，提交说明为 `Release DockHover X.Y.Z`。
 5. 创建附注标签：`git tag -a vX.Y.Z -m "Release DockHover X.Y.Z"`。
 6. 推送提交与标签：`git push origin main`、`git push origin vX.Y.Z`。
-7. 运行 `sh scripts/prepare-update.sh`。若 `dist/update-X.Y.Z` 已存在，脚本会直接失败。脚本会在该目录生成 `DockHover-X.Y.Z.zip` 与已签名的 `appcast.xml`。应用从最新的 GitHub Release 读取 `appcast.xml`；自动检查更新保持关闭，用户从菜单栏点击「检查更新…」发起手动检查。
+7. 将更新说明写入 `release-notes/X.Y.Z.md`，中英文段落分别用 `【English】`、`【简体中文】` 标记（英文在前）。需要指向该版本发布页的链接位置写成 `{{RELEASE_URL}}`，脚本会替换为 `https://github.com/luckalphie/DockHover/releases/tag/vX.Y.Z`。运行 `sh scripts/prepare-update.sh`。若 `dist/update-X.Y.Z` 已存在，脚本会直接失败。脚本会在该目录生成 `DockHover-X.Y.Z.zip` 与已签名的 `appcast.xml`，并把 Markdown 更新说明嵌入 appcast，Sparkle 更新弹窗会直接显示，App 会按当前语言只展示对应段落。应用从最新的 GitHub Release 读取 `appcast.xml`；自动检查更新保持关闭，用户从菜单栏点击「检查更新…」发起手动检查。
 8. 创建 GitHub Release 并上传两个附件：
 
    ```sh
@@ -49,5 +49,5 @@
      dist/update-X.Y.Z/appcast.xml
    ```
 
-   发布说明需同时包含英文与简体中文。
-9. 确认 Release 页面已列出 `DockHover-X.Y.Z.zip` 与 `appcast.xml`，且 `appcast.xml` 中的 `enclosure` 地址指向 `https://github.com/luckalphie/DockHover/releases/download/vX.Y.Z/DockHover-X.Y.Z.zip`，并带有 `sparkle:edSignature`。
+   `<release-notes.md>` 使用同一份文件。
+9. 确认 Release 页面已列出 `DockHover-X.Y.Z.zip` 与 `appcast.xml`，且 `appcast.xml` 中的 `enclosure` 地址指向 `https://github.com/luckalphie/DockHover/releases/download/vX.Y.Z/DockHover-X.Y.Z.zip`，并带有 `sparkle:edSignature`；同时 `description sparkle:format="markdown"` 中包含更新说明。
