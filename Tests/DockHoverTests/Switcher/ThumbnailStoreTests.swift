@@ -272,8 +272,8 @@ struct ThumbnailStoreTests {
     @Test("按实际行宽限制内存，近期访问优先，清空作废旧请求")
     func byteLimitAndLRU() {
         let store = ThumbnailStore()
-        #expect(store.maxEntries == 30)
-        #expect(store.maxBytes == 40 * 1024 * 1024)
+        #expect(store.maxEntries == 60)
+        #expect(store.maxBytes == 80 * 1024 * 1024)
         let image = sampleImage()
         let cost = image.bytesPerRow * image.height
         store.maxBytes = 2 * cost

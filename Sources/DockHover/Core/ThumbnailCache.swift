@@ -7,8 +7,8 @@ final class ThumbnailCache {
     typealias Entry = ThumbnailStore.Entry
     private(set) var entries: [WindowKey: Entry] = [:]
     private var accessOrder: [WindowKey] = []
-    var maxEntries = 30 { didSet { prune() } }
-    var maxBytes = 40 * 1024 * 1024 { didSet { prune() } }
+    var maxEntries = 60 { didSet { prune() } }
+    var maxBytes = 80 * 1024 * 1024 { didSet { prune() } }
     var byteCount: Int { entries.values.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height } }
 
     func entry(for key: WindowKey, pid: pid_t) -> Entry? {

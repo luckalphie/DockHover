@@ -11,7 +11,7 @@ Dock hover and the window switcher use one in-memory history. Opening a panel di
 | ThumbnailMaintenance | Pauses warm-up for an active panel and resumes pending observations after dismissal. A privacy reset discards work and history. |
 | ForegroundPreviewCache | Checks the focused window and its owner, then revalidates focus and size after a delay. |
 | ThumbnailKeeper | Batches window changes by process for 500 ms. Known window IDs narrow the scan. Missing, resized or upgradable corrected images can require enumeration. Each batch attempts up to four captures and requeues the remainder by ID. |
-| ThumbnailStore and ThumbnailCache | Check PID and window identity, retain up to 30 images or 40 MiB by least recent use, and reject late or lower-quality replacements. |
+| ThumbnailStore and ThumbnailCache | Check PID and window identity, retain up to 60 images or 80 MiB by least recent use, and reject late or lower-quality replacements. |
 | ThumbnailCaptureCoordinator | Shares enumeration and compatible requests. Two captures may run concurrently, at most one in the background. Queued work favors selection, visible cards, focus and then maintenance. |
 | ThumbnailRefreshSchedule | Tracks sizes, page results and retries for one panel session. Closing a panel does not clear shared failures. |
 

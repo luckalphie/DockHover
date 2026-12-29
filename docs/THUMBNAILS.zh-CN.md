@@ -11,7 +11,7 @@ Dock 悬停和窗口切换器共享内存中的历史截图。面板打开时直
 | ThumbnailMaintenance | 面板显示期间暂停后台维护，关闭后恢复待处理的观察事件。隐私重置会清空待办和历史图。 |
 | ForegroundPreviewCache | 确认焦点窗口和所属应用，经过限频等待后复核焦点和尺寸。 |
 | ThumbnailKeeper | 按进程合并 500 毫秒内的窗口事件，尽量按窗口号筛选。缺图、尺寸变化或校正图可升级时才枚举截图源。每批最多尝试 4 次，剩余任务按窗口号重新排队。 |
-| ThumbnailStore 和 ThumbnailCache | 核对 PID 和窗口身份，按最近使用顺序淘汰图片。上限为 30 张或 40 MiB，先到者生效。 |
+| ThumbnailStore 和 ThumbnailCache | 核对 PID 和窗口身份，按最近使用顺序淘汰图片。上限为 60 张或 80 MiB，先到者生效。 |
 | ThumbnailCaptureCoordinator | 复用窗口枚举和兼容的截图请求。最多同时执行两个截图任务，后台最多占一个。排队优先级依次为选中窗口、可见卡片、焦点刷新、后台维护。 |
 | ThumbnailRefreshSchedule | 每个面板独立维护窗口尺寸、页内结果和重试状态。关闭面板后共享失败记录仍保留。 |
 
