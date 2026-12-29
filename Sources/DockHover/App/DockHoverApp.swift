@@ -157,6 +157,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         fileItem.submenu = fileSubmenu
         mainMenu.addItem(fileItem)
 
+        // 菜单栏应用没有可见主菜单，但文本框的 ⌘Z / ⌘X / ⌘C / ⌘V / ⌘A 需要由 mainMenu 的编辑菜单分发到响应链。
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editSubmenu = NSMenu(title: "Edit")
+        editSubmenu.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        let redoItem = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editSubmenu.addItem(redoItem)
+        editSubmenu.addItem(.separator())
+        editSubmenu.addItem(NSMenuItem(title: "Cut", action: Selector(("cut:")), keyEquivalent: "x"))
+        editSubmenu.addItem(NSMenuItem(title: "Copy", action: Selector(("copy:")), keyEquivalent: "c"))
+        editSubmenu.addItem(NSMenuItem(title: "Paste", action: Selector(("paste:")), keyEquivalent: "v"))
+        editSubmenu.addItem(NSMenuItem(title: "Select All", action: Selector(("selectAll:")), keyEquivalent: "a"))
+        editItem.submenu = editSubmenu
+        mainMenu.addItem(editItem)
+
         NSApp.mainMenu = mainMenu
     }
 
