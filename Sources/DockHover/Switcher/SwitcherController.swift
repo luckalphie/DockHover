@@ -36,6 +36,7 @@ final class SwitcherController {
     private var overlayTimer: Timer?
     private var refreshTask: Task<Void, Never>?
     private var actionTask: Task<Void, Never>?
+    private var needsCandidateSync = false
     private lazy var thumbnails = SwitcherThumbnails(store: thumbnailStore, model: model, capture: capture, catalog: catalog, permissions: permissions, preferences: preferences)
     private var lastRefreshAt: TimeInterval = 0
     private var pageSize = 6
@@ -223,6 +224,14 @@ final class SwitcherController {
         lastRefreshAt = ProcessInfo.processInfo.systemUptime
         candidates.update(items, desktops: desktops)
         guard state.sessionActive else { return }
+        if model.isOperating {
+            needsCandidateSync = true
+            return
+        }
+        reconcileSessionCandidates()
+    }
+
+    private func reconcileSessionCandidates() {
         // 空会话刷新后按最新候选回填或保持空卡片，不取消会话。
         guard !orderedItems.isEmpty else {
             refillEmptySession()
@@ -392,7 +401,7 @@ final class SwitcherController {
 
     /// 浮层显示前与当前桌面做最后一次对齐；显示后不再因桌面变化替换列表。
     private func syncSessionToCurrentDesktop() {
-        guard state.sessionActive else { return }
+        guard state.sessionActive, !model.isOperating else { return }
         refreshTask?.cancel()
         let previous = orderedItems.map(\.key)
         rebuildSessionCandidates()
@@ -489,6 +498,7 @@ final class SwitcherController {
         thumbnails.cancel()
         actionTask?.cancel()
         actionTask = nil
+        needsCandidateSync = false
         panel?.orderOut(nil)
         let target: SwitcherWindow? = activate && orderedItems.indices.contains(selectedIndex) ? orderedItems[selectedIndex] : nil
         model.reset()
@@ -577,6 +587,16 @@ final class SwitcherController {
         let intent = catalog.navigation.begin()
         actionTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if !Task.isCancelled, state.sessionActive {
+                    model.isOperating = false
+                    model.closingWindowIDs.remove(item.id)
+                    if needsCandidateSync {
+                        needsCandidateSync = false
+                        reconcileSessionCandidates()
+                    }
+                }
+            }
             if action == .close { model.closingWindowIDs.insert(item.id) }
             do {
                 let outcome = try await WindowCardActionRunner.run(action, window: item.window, application: item.application,
@@ -594,16 +614,11 @@ final class SwitcherController {
                     removeItem(item)
                 case .closeTimedOut:
                     logger.error("close confirmation timeout pid=\(item.pid, privacy: .public)")
-                    model.isOperating = false
-                    model.closingWindowIDs.remove(item.id)
                 }
             } catch is CancellationError {
                 return
             } catch {
                 logger.error("window action failed pid=\(item.pid, privacy: .public)")
-                guard !Task.isCancelled else { return }
-                model.isOperating = false
-                model.closingWindowIDs.remove(item.id)
             }
         }
     }
@@ -613,8 +628,6 @@ final class SwitcherController {
         guard let index = orderedItems.firstIndex(where: { $0.id == item.id }) else { return }
         orderedItems.remove(at: index)
         model.items = orderedItems
-        model.isOperating = false
-        model.closingWindowIDs.remove(item.id)
         guard !orderedItems.isEmpty else {
             cancelSession()
             return

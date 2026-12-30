@@ -65,56 +65,76 @@ extension WindowCatalog {
         return target
     }
 
-    /// 窗口是否仍然存在，用于关闭动作后的结果确认。
-    /// 有窗口号时只查 WindowServer：只要窗口不再可见（关闭、orderOut 隐藏、透明），就视为已关闭，
-    /// 不再等 AX 窗口列表确认，避免关闭后继续显示 loading 或卡在 AX 调用上。
-    /// 无窗口号时退回 AX 元素判断。
-    func isWindowPresent(_ window: AccessibleWindow, application: NSRunningApplication) -> Bool {
-        guard !application.isTerminated else { return false }
-        if let number = window.windowNumber {
-            var raw = UnsafeRawPointer(bitPattern: UInt(number))
-            let array = CFArrayCreate(nil, &raw, 1, nil)
-            let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]]
-            let pid = application.processIdentifier
-            guard let description = descriptions?.first(where: { (info: [CFString: Any]) -> Bool in
-                guard let owner = info[kCGWindowOwnerPID] as? NSNumber else { return false }
-                return owner.int32Value == pid
-            }) else { return false }
-            let onscreen = (description[kCGWindowIsOnscreen] as? NSNumber)?.boolValue == true
-            let alpha = (description[kCGWindowAlpha] as? NSNumber)?.doubleValue ?? 1
-            return onscreen && alpha > 0.01
+    enum Presence: Equatable {
+        case gone, visible, hidden, unknown
+
+        func confirmsClose(previous: Presence, invalidElement: Bool, listed: Bool?) -> Bool {
+            self == .gone || (self == .hidden && previous == .visible && (invalidElement || listed == false))
         }
-        guard let element = window.element else { return false }
-        let app = AXUIElementCreateApplication(application.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.3)
-        return AccessibilityService.elements(app, kAXWindowsAttribute as CFString).contains { CFEqual($0, element) }
+
+        static func resolve(_ descriptions: [[CFString: Any]]?, number: CGWindowID, pid: pid_t) -> Presence {
+            guard let descriptions else { return .unknown }
+            guard let record = descriptions.first(where: { ($0[kCGWindowNumber] as? NSNumber)?.uint32Value == number }) else {
+                return descriptions.isEmpty ? .gone : .unknown
+            }
+            guard let owner = record[kCGWindowOwnerPID] as? NSNumber else { return .unknown }
+            guard owner.int32Value == pid else { return .gone }
+            let visible = (record[kCGWindowIsOnscreen] as? NSNumber)?.boolValue == true
+            let alpha = (record[kCGWindowAlpha] as? NSNumber)?.doubleValue ?? 1
+            return visible && alpha > 0.01 ? .visible : .hidden
+        }
     }
 
-    /// 关闭窗口。窗口正在消失（element 已失效）时视为已关闭，不抛错，
-    /// 由调用方通过 `isWindowPresent` 确认最终状态并移除卡片。
-    func close(_ window: AccessibleWindow, application: NSRunningApplication) throws {
+    func presence(of window: AccessibleWindow, application: NSRunningApplication) -> Presence {
+        guard !application.isTerminated else { return .gone }
+        if let number = window.windowNumber {
+            return Presence.resolve(WindowServerDescriptions.query([number]), number: number, pid: application.processIdentifier)
+        }
+        guard let element = window.element else { return .unknown }
+        var role: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) {
+        case .invalidUIElement: return .gone
+        case .success: return .visible
+        default: return .unknown
+        }
+    }
+
+    func confirmClose(_ window: AccessibleWindow, application: NSRunningApplication, previous: Presence, checkAX: Bool) -> Bool {
+        let state = presence(of: window, application: application)
+        if state == .gone { return true }
+        guard checkAX, state == .hidden, previous == .visible, !application.isHidden,
+              let element = window.element else { return false }
+        var role: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+        var listed: Bool?
+        if result == .success {
+            let app = AXUIElementCreateApplication(application.processIdentifier)
+            AXUIElementSetMessagingTimeout(app, 0.08)
+            if let windows = AccessibilityService.value(app, kAXWindowsAttribute as CFString) as? [AXUIElement] {
+                listed = windows.contains { CFEqual($0, element) }
+            }
+        }
+        return state.confirmsClose(previous: previous, invalidElement: result == .invalidUIElement, listed: listed)
+    }
+
+    func close(_ window: AccessibleWindow, application: NSRunningApplication) throws -> Presence {
         guard AXIsProcessTrusted() else { throw WindowActionError.failed }
-        guard !application.isTerminated else { return }
+        let previous = presence(of: window, application: application)
+        guard previous != .gone else { return .gone }
         guard let element = window.element,
               let button = AccessibilityService.value(element, kAXCloseButtonAttribute as CFString),
               CFGetTypeID(button) == AXUIElementGetTypeID() else {
-            // 没有可用的关闭按钮（element 已失效 / 补窗无 element）：
-            // 若窗口已不在 WindowServer 中，视为已关闭。
-            if !isWindowPresent(window, application: application) { return }
+            if presence(of: window, application: application) == .gone { return .gone }
             throw WindowActionError.unsupported
         }
         let result = AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
-        // 窗口已经看不见（真关闭或 orderOut 隐藏）时直接返回，不再激活应用，省掉一次无谓的等待。
-        let stillVisible = isWindowPresent(window, application: application)
-        // 按压返回失败但窗口可能已经关闭（例如应用立即释放了 element），不在此处判定，
-        // 交由调用方确认。只有明确失败且窗口仍在时才抛错。
-        if result != .success, stillVisible {
-            throw WindowActionError.failed
-        }
-        // 窗口仍可见说明可能弹出了未保存提示，激活原应用让提示进入前台；不强制结束进程。
-        if stillVisible {
+        let state = presence(of: window, application: application)
+        if state == .gone { return .gone }
+        guard result == .success || result == .invalidUIElement else { throw WindowActionError.failed }
+        if result == .success, state == .visible {
             _ = application.activate(from: .current, options: [])
         }
+        return previous
     }
 
     func toggleMinimized(_ window: AccessibleWindow, application: NSRunningApplication, intent: UUID) async throws {
