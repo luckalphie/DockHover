@@ -165,10 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redoItem.keyEquivalentModifierMask = [.command, .shift]
         editSubmenu.addItem(redoItem)
         editSubmenu.addItem(.separator())
-        editSubmenu.addItem(NSMenuItem(title: "Cut", action: Selector(("cut:")), keyEquivalent: "x"))
-        editSubmenu.addItem(NSMenuItem(title: "Copy", action: Selector(("copy:")), keyEquivalent: "c"))
-        editSubmenu.addItem(NSMenuItem(title: "Paste", action: Selector(("paste:")), keyEquivalent: "v"))
-        editSubmenu.addItem(NSMenuItem(title: "Select All", action: Selector(("selectAll:")), keyEquivalent: "a"))
+        editSubmenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editSubmenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editSubmenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editSubmenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         editItem.submenu = editSubmenu
         mainMenu.addItem(editItem)
 
@@ -402,7 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var isConfirmingQuit = false
 
-    /// ⌘Q / 菜单「退出 DockHover」共用的确认框（纯构建，便于单测；仅拦截用户主动退出，不影响 Sparkle 升级或系统关机）。
+    /// ⌘Q 退出确认框（纯构建，便于单测；仅拦截用户主动 ⌘Q，状态栏菜单「退出 DockHover」直接退出，不影响 Sparkle 升级或系统关机）。
     static func makeQuitConfirmationAlert() -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning

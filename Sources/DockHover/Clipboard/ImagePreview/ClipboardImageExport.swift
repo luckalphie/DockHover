@@ -125,6 +125,8 @@ enum ClipboardImageExport {
         panel.allowedContentTypes = [.png]
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
+        // 从非激活的预览/固定窗触发时先激活应用，避免保存面板落到其他 App 窗口后方。
+        NSApp.activate()
         guard panel.runModal() == .OK, let destination = panel.url else { return nil }
         guard copyPNG(from: source, to: destination, fileManager: fileManager) else { return nil }
         return destination

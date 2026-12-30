@@ -10,10 +10,9 @@ final class UpdateChecker: NSObject, SPUStandardUserDriverDelegate {
         controller.checkForUpdates(sender)
     }
 
-    @objc(standardUserDriverWillShowReleaseNotesText:forUpdate:withBundleDisplayVersion:bundleVersion:)
     nonisolated func standardUserDriverWillShowReleaseNotesText(
         _ releaseNotesAttributedString: NSAttributedString,
-        for update: SUAppcastItem,
+        forUpdate update: SUAppcastItem,
         withBundleDisplayVersion bundleDisplayVersion: String,
         bundleVersion: String
     ) -> NSAttributedString? {

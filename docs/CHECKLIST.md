@@ -23,6 +23,11 @@ Record the results of each run before delivery.
 
 ## Manual verification
 
+- [ ] Restore one hidden app during the first Launcher scan. Check that custom folders and other hidden apps survive a relaunch.
+- [ ] Resize two windows of one app and close one immediately. Check that the other thumbnail updates and the closed card disappears.
+- [ ] While closing a window in the switcher, close a second window. Check the remaining selection and cancel a save prompt to verify that the open window stays listed.
+- [ ] Start with temperature disabled. Enable it, then put the Mac to sleep and wake it. Check that temperature updates resume and disabling the monitor stops sampling.
+
 These checks require permissions. An unchecked item does not mean it passed.
 
 - [ ] Hover previews still appear while the settings window remains open.

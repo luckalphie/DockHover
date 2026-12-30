@@ -22,7 +22,7 @@ func translations(_ name: String) -> [String: String] {
 let english = translations("en")
 let chinese = translations("zh-CN")
 guard english.keys == chinese.keys else { fail("Translation keys differ") }
-let pattern = try NSRegularExpression(pattern: #"%[0-9$.]*[@dfiu%]"#)
+let pattern = try NSRegularExpression(pattern: #"%[0-9$.]*[lhzjt]*[@dfiu%]"#)
 func formats(_ text: String) -> [String] {
     pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { (text as NSString).substring(with: $0.range) }
 }
