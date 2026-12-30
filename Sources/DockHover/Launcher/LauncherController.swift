@@ -3,6 +3,25 @@ import Combine
 import LauncherShared
 import os
 
+struct LauncherCommandQueue {
+    struct Command: Equatable {
+        let name: String
+        let identifier: String?
+    }
+
+    private var pending: [Command] = []
+
+    mutating func enqueue(_ name: String, identifier: String? = nil) {
+        if name == "refresh", pending.last?.name == name { return }
+        pending.append(Command(name: name, identifier: identifier))
+    }
+
+    mutating func drain() -> [Command] {
+        defer { pending.removeAll() }
+        return pending
+    }
+}
+
 /// DockHover 与独立启动器辅助 App 之间的桥接：启停、共享配置、命令与状态。
 @MainActor
 final class LauncherController: ObservableObject {
@@ -30,6 +49,9 @@ final class LauncherController: ObservableObject {
     private let defaults: UserDefaults
     private var statusObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
+    /// 辅助 App 尚未运行时的待投递命令；启动完成后立即补发。
+    private var pending = LauncherCommandQueue()
+    private var launchID: UUID?
 
     init(defaults: UserDefaults = LauncherShared.sharedDefaults()) {
         self.defaults = defaults
@@ -57,6 +79,7 @@ final class LauncherController: ObservableObject {
     }
 
     func stop() {
+        cancelLaunch()
         if let statusObserver { DistributedNotificationCenter.default().removeObserver(statusObserver) }
         if let terminateObserver { NSWorkspace.shared.notificationCenter.removeObserver(terminateObserver) }
         statusObserver = nil
@@ -104,7 +127,13 @@ final class LauncherController: ObservableObject {
         launchHelper(arguments: [], activates: true)
     }
 
+    private func cancelLaunch() {
+        launchID = nil
+        pending = LauncherCommandQueue()
+    }
+
     func terminate() {
+        cancelLaunch()
         for app in Self.runningHelperApplications() {
             app.terminate()
         }
@@ -112,22 +141,32 @@ final class LauncherController: ObservableObject {
     }
 
     private func launchHelper(arguments: [String], activates: Bool) {
+        guard launchID == nil else { return }
         guard let url = helperAppURL else {
+            cancelLaunch()
             lastError = DockHoverLanguage.text(Self.missingComponentMessage)
             return
         }
         lastError = nil
+        let request = UUID()
+        launchID = request
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.arguments = arguments
         configuration.activates = activates
         configuration.createsNewApplicationInstance = false
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] app, error in
             Task { @MainActor in
-                if let error {
-                    self?.lastError = error.localizedDescription
-                    self?.isRunning = false
-                } else {
-                    self?.isRunning = app != nil
+                guard let self, self.launchID == request else { return }
+                self.launchID = nil
+                guard error == nil, let app, !app.isTerminated else {
+                    self.lastError = error?.localizedDescription ?? DockHoverLanguage.text(Self.missingComponentMessage)
+                    self.isRunning = false
+                    self.pending = LauncherCommandQueue()
+                    return
+                }
+                self.isRunning = true
+                for command in self.pending.drain() {
+                    self.postCommandAssumingRunning(command.name, identifier: command.identifier)
                 }
             }
         }
@@ -164,8 +203,9 @@ final class LauncherController: ObservableObject {
     }
 
     private func postCommand(_ command: String, identifier: String? = nil) {
-        guard !Self.runningHelperApplications().isEmpty else {
-            launchBackground()
+        if launchID != nil || Self.runningHelperApplications().isEmpty {
+            pending.enqueue(command, identifier: identifier)
+            if launchID == nil { launchHelper(arguments: ["--background"], activates: false) }
             return
         }
         postCommandAssumingRunning(command, identifier: identifier)

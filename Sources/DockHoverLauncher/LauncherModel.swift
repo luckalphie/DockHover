@@ -50,6 +50,10 @@ final class LauncherModel: ObservableObject {
     }
     @Published private(set) var isLoading = true
     private var hasLoadedCatalog = false
+    private enum LayoutCommand {
+        case restore(String), reset
+    }
+    private var pendingLayoutCommands: [LayoutCommand] = []
     @Published private(set) var isLaunching = false
     @Published private(set) var hasCatalogWarning = false
     @Published private(set) var wallpaper: NSImage?
@@ -129,6 +133,11 @@ final class LauncherModel: ObservableObject {
         if shortcut != storedShortcut { shortcut = storedShortcut }
     }
 
+    var publishStatus: (LauncherStatus) -> Void = { status in
+        status.save()
+        DistributedNotificationCenter.default().post(name: .init(LauncherShared.statusChangedNotification), object: nil)
+    }
+
     /// 把隐藏应用与排列模式写入共享状态文件，供 DockHover 设置页展示。
     func writeStatus() {
         let hidden = hiddenApplications.map { LauncherHiddenApp(id: $0.id, name: $0.name) }
@@ -136,8 +145,7 @@ final class LauncherModel: ObservableObject {
                                     isManuallyArranged: layout.isManuallyArranged,
                                     isLoading: isLoading,
                                     catalogWarning: catalogWarning)
-        status.save()
-        DistributedNotificationCenter.default().post(name: .init(LauncherShared.statusChangedNotification), object: nil)
+        publishStatus(status)
     }
 
     var localizer: Localizer { Localizer(language: language, preferredLanguages: preferredLanguages) }
@@ -272,6 +280,14 @@ final class LauncherModel: ObservableObject {
                 self.layout.reconcileApplications(discovered, removeMissing: snapshot.inaccessibleRoots.isEmpty)
                 if oldLayout != self.layout { self.persistLayout(markAsManual: false) }
                 self.isLoading = false
+                let pending = self.pendingLayoutCommands
+                self.pendingLayoutCommands.removeAll()
+                for command in pending {
+                    switch command {
+                    case .restore(let id): self.restoreApplication(id: id)
+                    case .reset: self.restoreDefaultOrganization()
+                    }
+                }
                 self.clampPages()
                 self.writeStatus()
                 if self.refreshRequested {
@@ -488,13 +504,22 @@ final class LauncherModel: ObservableObject {
     }
 
     func restoreApplication(id: String) {
-        layout.hiddenApplicationIDs.remove(id)
+        // 首次扫描前的空目录不能用来判断应用已卸载。
+        guard hasLoadedCatalog else {
+            pendingLayoutCommands.append(.restore(id))
+            return
+        }
+        guard layout.hiddenApplicationIDs.remove(id) != nil else { return }
         layout.reconcileApplications(applications, removeMissing: catalogWarning == nil)
         persistLayout()
     }
 
     func restoreDefaultOrganization() {
-        guard !isLoading, catalogWarning == nil else { return }
+        guard hasLoadedCatalog else {
+            pendingLayoutCommands.append(.reset)
+            return
+        }
+        guard catalogWarning == nil else { return }
         closeFolder()
         query = ""
         layout.organizeDefault(applications: applications)

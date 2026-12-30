@@ -95,7 +95,7 @@ final class LauncherDelegate: NSObject, NSApplicationDelegate {
         commandObserver = center.addObserver(forName: .init(LauncherShared.commandNotification), object: nil, queue: .main) { [weak self] notification in
             let command = notification.userInfo?["command"] as? String
             let identifier = notification.userInfo?["id"] as? String
-            Task { @MainActor in self?.handleCommand(command, identifier: identifier) }
+            DispatchQueue.main.async { self?.handleCommand(command, identifier: identifier) }
         }
         // 本地事件监视器只收到本进程事件；后台窗口收到的定向滚轮/按键也应正常处理。
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in

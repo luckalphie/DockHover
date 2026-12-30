@@ -22,7 +22,7 @@ let package = Package(
             dependencies: ["LauncherShared"],
             resources: [.process("Resources")]
         ),
-        .testTarget(name: "DockHoverTests", dependencies: ["DockHover", "LauncherShared"])
+        .testTarget(name: "DockHoverTests", dependencies: ["DockHover", "DockHoverLauncher", "LauncherShared"])
     ],
     swiftLanguageModes: [.v6]
 )
