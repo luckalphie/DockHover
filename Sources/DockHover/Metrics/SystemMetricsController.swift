@@ -7,6 +7,8 @@ import Combine
 final class SystemMetricsController: NSObject {
     private let preferences: AppPreferences
     private let sampler = SystemMetricsSampler()
+    private var temperature = TemperatureSampler()
+    private var temperatureTask: Task<Void, Never>?
     private let traffic = NetworkTrafficTracker()
     private var statusItem: NSStatusItem?
     private var metricsPanel: MetricsPanelController?
@@ -82,10 +84,12 @@ final class SystemMetricsController: NSObject {
             installStatusItem()
             sampler.reset()
             traffic.reset()
+            guard !isSleeping else { return }
             traffic.pollIfDue(minimumInterval: 0)
             refresh()
             startTimer()
         } else {
+            stopTemperatureSampling()
             metricsPanel?.hide()
             stopTimer()
             removeStatusItem()
@@ -112,6 +116,7 @@ final class SystemMetricsController: NSObject {
     /// 睡眠 / 锁屏期间暂停每秒采样，避免无意义的唤醒；唤醒后重建基线再恢复。
     private func suspendSampling() {
         isSleeping = true
+        stopTemperatureSampling()
         traffic.resetBaseline()
         stopTimer()
     }
@@ -128,21 +133,41 @@ final class SystemMetricsController: NSObject {
     }
 
     private func tick() {
-        guard isEnabled else { return }
+        guard isEnabled, !isSleeping else { return }
         metricsPanel?.handleTimerTick()
         // 面板关闭时每 30 秒采一次后台流量；面板网速页打开时每秒采样会自然替代它。
         traffic.pollIfDue()
         guard displayOptions.hasAnyMetric else { return }
-        snapshot = sampler.sample(options: displayOptions)
-        refreshImage()
+        refresh()
+    }
+
+    private func stopTemperatureSampling() {
+        temperatureTask?.cancel()
+        temperatureTask = nil
+        temperature = TemperatureSampler()
+        snapshot.sensorCelsius = nil
     }
 
     private func refresh() {
-        guard displayOptions.hasAnyMetric else {
-            refreshImage()
-            return
+        guard isEnabled, !isSleeping else { return }
+        let options = displayOptions
+        let previous = snapshot.sensorCelsius
+        snapshot = sampler.sample(options: options)
+        if options.showSensor {
+            snapshot.sensorCelsius = previous
+            if temperatureTask == nil {
+                temperatureTask = Task { [weak self, temperature] in
+                    let value = await temperature.sample()
+                    guard let self, !Task.isCancelled else { return }
+                    temperatureTask = nil
+                    guard isEnabled, !isSleeping, displayOptions.showSensor, snapshot.sensorCelsius != value else { return }
+                    snapshot.sensorCelsius = value
+                    refreshImage()
+                }
+            }
+        } else if temperatureTask != nil || previous != nil {
+            stopTemperatureSampling()
         }
-        snapshot = sampler.sample(options: displayOptions)
         refreshImage()
     }
 

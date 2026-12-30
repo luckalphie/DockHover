@@ -11,7 +11,9 @@ final class AppleSMCTemperatureReader {
     private static let readKeyInfoCommand: UInt8 = 9
     private static let readIndexCommand: UInt8 = 8
     private static let keyIndexField = 44
+    private static let resultField = 40
     private static let data8Field = 42
+    private static let maxKeyCount = 10_000
     private static let keyInfoDataSizeField = 28
     private static let keyInfoDataTypeField = 32
     private static let bytesField = 48
@@ -53,13 +55,13 @@ final class AppleSMCTemperatureReader {
     // MARK: - SMC 协议
 
     private func enumerateTemperatureKeys() -> [String] {
-        guard let count = readKeyCount() else { return [] }
+        guard let count = readKeyCount(), count > 0, count <= Self.maxKeyCount else { return [] }
         var keys: [String] = []
         for index in 0..<count {
             var input = [UInt8](repeating: 0, count: Self.structureSize)
             input[Self.data8Field] = Self.readIndexCommand
             putU32(&input, Self.keyIndexField, UInt32(index))
-            let output = call(&input)
+            guard let output = call(&input) else { continue }
             let value = getU32(output, 0)
             guard value != 0 else { continue }
             let key = Self.string(fromFourCC: value)
@@ -73,12 +75,12 @@ final class AppleSMCTemperatureReader {
         var input = [UInt8](repeating: 0, count: Self.structureSize)
         putU32(&input, 0, Self.fourCC("#KEY"))
         input[Self.data8Field] = Self.readKeyInfoCommand
-        let info = call(&input)
+        guard let info = call(&input) else { return nil }
         let size = getU32(info, Self.keyInfoDataSizeField)
         guard size == 4 else { return nil }
         putU32(&input, Self.keyInfoDataSizeField, size)
         input[Self.data8Field] = Self.readBytesCommand
-        let output = call(&input)
+        guard let output = call(&input) else { return nil }
         guard Self.bytesField + 4 <= output.count else { return nil }
         let raw = UInt32(output[Self.bytesField]) << 24
             | UInt32(output[Self.bytesField + 1]) << 16
@@ -91,13 +93,13 @@ final class AppleSMCTemperatureReader {
         var input = [UInt8](repeating: 0, count: Self.structureSize)
         putU32(&input, 0, Self.fourCC(key))
         input[Self.data8Field] = Self.readKeyInfoCommand
-        let info = call(&input)
+        guard let info = call(&input) else { return nil }
         let size = getU32(info, Self.keyInfoDataSizeField)
         let dataType = getU32(info, Self.keyInfoDataTypeField)
         guard size == 4, Self.string(fromFourCC: dataType) == "flt " else { return nil }
         putU32(&input, Self.keyInfoDataSizeField, size)
         input[Self.data8Field] = Self.readBytesCommand
-        let output = call(&input)
+        guard let output = call(&input) else { return nil }
         guard Self.bytesField + 4 <= output.count else { return nil }
         var value: Float = 0
         withUnsafeMutableBytes(of: &value) { buffer in
@@ -106,10 +108,13 @@ final class AppleSMCTemperatureReader {
         return Double(value)
     }
 
-    private func call(_ input: inout [UInt8]) -> [UInt8] {
+    private func call(_ input: inout [UInt8]) -> [UInt8]? {
         var output = [UInt8](repeating: 0, count: Self.structureSize)
         var outputSize = Self.structureSize
-        _ = IOConnectCallStructMethod(connection, Self.smcCommand, &input, input.count, &output, &outputSize)
+        let result = IOConnectCallStructMethod(connection, Self.smcCommand, &input, input.count, &output, &outputSize)
+        guard result == KERN_SUCCESS, outputSize >= Self.structureSize, output[Self.resultField] == 0 else {
+            return nil
+        }
         return output
     }
 

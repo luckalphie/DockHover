@@ -1,23 +1,38 @@
 import Darwin
 import Foundation
 
-/// 采样 CPU / 内存 / 温度 / 网络指标。只保留上一次采样基线，不写文件、不发网络请求。
+/// 仅在首次显示温度时枚举 SMC，后续采样串行复用连接。
+actor TemperatureSampler {
+    private lazy var reader = AppleSMCTemperatureReader()
+    private var lastRead: TimeInterval?
+    private var cached: Double?
+    private let read: (@Sendable () -> Double?)?
+
+    init(read: (@Sendable () -> Double?)? = nil) {
+        self.read = read
+    }
+
+    func sample(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Double? {
+        guard !Task.isCancelled else { return nil }
+        if let lastRead, now - lastRead < 5 { return cached }
+        lastRead = now
+        if let read { cached = read() }
+        else { cached = reader.readCPUTemperature() }
+        return cached
+    }
+}
+
+/// 采样 CPU、内存和网络指标。温度由 TemperatureSampler 独立读取。
 final class SystemMetricsSampler {
     private var previousCPUTicks: CPULoadTicks?
     private var previousNetwork: (upload: UInt64, download: UInt64)?
     private var lastSampleTime: TimeInterval?
-    private var lastTemperature: Double?
-    private var lastTemperatureAt: TimeInterval = 0
-    private let temperatureReader = AppleSMCTemperatureReader()
-    private let temperatureInterval: TimeInterval = 5
 
     /// 功能关闭、睡眠唤醒后调用：清空基线，下一次采样重新开始计算。
     func reset() {
         previousCPUTicks = nil
         previousNetwork = nil
         lastSampleTime = nil
-        lastTemperature = nil
-        lastTemperatureAt = 0
     }
 
     func sample(now: TimeInterval = ProcessInfo.processInfo.systemUptime,
@@ -45,14 +60,6 @@ final class SystemMetricsSampler {
             }
             previousNetwork = network
         }
-
-        // 温度读取相对较慢，每 5 秒刷新一次；不显示温度时完全不读 SMC。
-        if options.showSensor,
-           now - lastTemperatureAt >= temperatureInterval || lastTemperatureAt == 0 {
-            lastTemperatureAt = now
-            lastTemperature = temperatureReader.readCPUTemperature()
-        }
-        snapshot.sensorCelsius = options.showSensor ? lastTemperature : nil
 
         lastSampleTime = now
         return snapshot

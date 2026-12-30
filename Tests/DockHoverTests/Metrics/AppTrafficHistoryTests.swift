@@ -5,6 +5,36 @@ import Foundation
 
 @Suite("近 1 小时网络流量统计")
 struct AppTrafficHistoryTests {
+    @Test("无效网速行保留各进程独立的有效计数和时间")
+    func invalidNetworkRow() throws {
+        let sampler = PerAppNetworkSampler()
+        func poll(_ first: String, _ second: Int, at time: Double) -> PerAppNetworkSampler.PollResult? {
+            sampler.consume(PerAppNetworkSampler.parseSnapshot("t,A.1,\(first),0,\nt,B.2,\(second),0,"), now: time)
+        }
+        #expect(poll("1000000", 0, at: 1) == nil)
+        let partial = try #require(poll("N/A", 10, at: 2))
+        #expect(partial.rates[1] == nil)
+        #expect(partial.rates[2]?.download == 10)
+        let recovered = try #require(poll("1000100", 30, at: 3))
+        #expect(recovered.byteDeltas[1]?.download == 100)
+        #expect(recovered.rates[1]?.download == 50)
+        #expect(recovered.rates[2]?.download == 20)
+    }
+
+    @MainActor
+    @Test("温度读取延迟至首次请求，在后台串行采样并缓存五秒")
+    func temperatureRead() async {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let sampler = TemperatureSampler {
+            #expect(!Thread.isMainThread)
+            return calls.withLock { $0 += 1; return Double($0) }
+        }
+        #expect(calls.withLock { $0 } == 0)
+        #expect(await sampler.sample(now: 10) == 1)
+        #expect(await sampler.sample(now: 14.99) == 1)
+        #expect(await sampler.sample(now: 15) == 2)
+    }
+
     @Test("多次采样累计到同一分钟桶，忽略 0 增量")
     func accumulatesWithinMinute() {
         let history = AppTrafficHistory()
