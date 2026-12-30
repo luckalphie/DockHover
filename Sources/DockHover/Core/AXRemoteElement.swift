@@ -56,14 +56,14 @@ enum AXRemoteElement {
     private static func scan(pid: pid_t, windowIDs: Set<CGWindowID>,
                              configuration: Configuration) -> [CGWindowID: AXUIElement] {
         guard let createWithRemoteToken, let getWindowID else { return [:] }
-        let deadline = Date().addingTimeInterval(configuration.timeBudget)
+        let deadline = ProcessInfo.processInfo.systemUptime + configuration.timeBudget
         var remaining = windowIDs
         var found = [CGWindowID: AXUIElement]()
         let tokenBytes = [UInt8](token(pid: pid, elementID: 0))
         let buffer = NSMutableData(bytes: tokenBytes, length: TokenLayout.size)
         let bytes = buffer.mutableBytes
         var elementID: UInt64 = 0
-        while !Task.isCancelled, elementID < configuration.maximumElementID, !remaining.isEmpty, Date() < deadline {
+        while !Task.isCancelled, elementID < configuration.maximumElementID, !remaining.isEmpty, ProcessInfo.processInfo.systemUptime < deadline {
             var id = elementID
             memcpy(bytes.advanced(by: TokenLayout.elementIDOffset), &id, MemoryLayout<UInt64>.size)
             elementID += 1

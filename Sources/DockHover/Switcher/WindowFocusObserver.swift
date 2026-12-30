@@ -13,6 +13,15 @@ final class WindowFocusObserver {
     private var workspaceTokens: [NSObjectProtocol] = []
     private var pendingReads: [pid_t: UUID] = [:]
     private let readQueue = DispatchQueue(label: "DockHover.focusReads", qos: .userInitiated, attributes: .concurrent)
+    /// 串行队列异步读取窗口号，既避免主线程 AX 回调阻塞，又保持同一应用的窗口事件顺序。
+    private let mutationQueue = DispatchQueue(label: "DockHover.focusMutations", qos: .userInitiated)
+    private struct SendableAXElement: @unchecked Sendable { let value: AXUIElement }
+    private struct PendingResize {
+        let element: SendableAXElement
+        let dispatch: @Sendable (CGWindowID?) -> Void
+    }
+    private var pendingResizes: [pid_t: [PendingResize]] = [:]
+    private var resizeFlush: Task<Void, Never>?
     private let onFocus: (WindowKey) -> Void
 
     private(set) var latest: (pid: pid_t, key: WindowKey, fullscreen: Bool?)?
@@ -28,6 +37,9 @@ final class WindowFocusObserver {
 
     func stop() {
         running = false
+        resizeFlush?.cancel()
+        resizeFlush = nil
+        pendingResizes.removeAll()
         watchedPID = nil
         resizeTask?.cancel()
         resizeTask = nil
@@ -173,29 +185,50 @@ final class WindowFocusObserver {
 
     nonisolated private func subscribe(pid: pid_t) async -> sending AXObserver? {
         var observer: AXObserver?
-        let callback: AXObserverCallback = { _, element, name, context in
+        let callback: AXObserverCallback = { observer, element, name, context in
             guard let context else { return }
             let owner = Unmanaged<WindowFocusObserver>.fromOpaque(context).takeUnretainedValue()
             let name = name as String
             var pid: pid_t = 0
             guard AXUIElementGetPid(element, &pid) == .success else { return }
+            let source = ObjectIdentifier(observer)
+            let targetPID = pid
             let changed = name == kAXWindowResizedNotification || name == kAXWindowCreatedNotification || name == kAXWindowDeminiaturizedNotification
-            let number = changed ? AccessibilityService.windowNumber(element) : nil
-            Task { @MainActor in
-                guard owner.running, owner.observers[pid] != nil else { return }
-                if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
-                    owner.scheduleRead(pid)
-                } else if name == kAXWindowResizedNotification {
-                    owner.onWindowMutation?(pid, .changed(number))
-                    owner.scheduleResize()
-                } else if name != kAXWindowMovedNotification || owner.resizeTask == nil {
-                    switch name {
-                    case kAXWindowDeminiaturizedNotification: owner.onWindowMutation?(pid, .restored(number))
-                    case kAXWindowCreatedNotification: owner.onWindowMutation?(pid, .changed(number))
-                    case kAXWindowMovedNotification: owner.onWindowMutation?(pid, .moved)
-                    default: owner.onWindowMutation?(pid, .closed)
+            let elementRef = SendableAXElement(value: element)
+            let dispatch: @Sendable (CGWindowID?) -> Void = { number in
+                DispatchQueue.main.async {
+                    guard owner.running, let current = owner.observers[targetPID], ObjectIdentifier(current) == source else { return }
+                    if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
+                        owner.scheduleRead(targetPID)
+                    } else if name == kAXWindowResizedNotification {
+                        owner.onWindowMutation?(targetPID, .changed(number))
+                        owner.scheduleResize()
+                    } else if name != kAXWindowMovedNotification || owner.resizeTask == nil {
+                        switch name {
+                        case kAXWindowDeminiaturizedNotification: owner.onWindowMutation?(targetPID, .restored(number))
+                        case kAXWindowCreatedNotification: owner.onWindowMutation?(targetPID, .changed(number))
+                        case kAXWindowMovedNotification: owner.onWindowMutation?(targetPID, .moved)
+                        default: owner.onWindowMutation?(targetPID, .closed)
+                        }
+                        owner.scheduleRefresh()
                     }
-                    owner.scheduleRefresh()
+                }
+            }
+            if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
+                dispatch(nil)
+                return
+            }
+            DispatchQueue.main.async {
+                guard owner.running, let current = owner.observers[targetPID], ObjectIdentifier(current) == source else { return }
+                if name == kAXWindowMovedNotification, owner.pendingResizes[targetPID]?.contains(where: {
+                    CFEqual($0.element.value, elementRef.value)
+                }) == true { return }
+                if name == kAXWindowResizedNotification {
+                    owner.enqueueResize(pid: targetPID, element: elementRef, dispatch: dispatch)
+                } else {
+                    // 创建、销毁等事件不能越过同进程中已经收到的缩放通知。
+                    owner.flushResizes(pid: targetPID)
+                    owner.enqueueMutation(element: changed ? elementRef : nil, dispatch: dispatch)
                 }
             }
         }
@@ -213,6 +246,32 @@ final class WindowFocusObserver {
             _ = AXObserverAddNotification(observer, element, name as CFString, context)
         }
         return observer
+    }
+
+    private func enqueueResize(pid: pid_t, element: SendableAXElement, dispatch: @escaping @Sendable (CGWindowID?) -> Void) {
+        guard pendingResizes[pid]?.contains(where: { CFEqual($0.element.value, element.value) }) != true else { return }
+        pendingResizes[pid, default: []].append(PendingResize(element: element, dispatch: dispatch))
+        guard resizeFlush == nil else { return }
+        resizeFlush = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            guard let self else { return }
+            resizeFlush = nil
+            for pid in Array(pendingResizes.keys) { flushResizes(pid: pid) }
+        }
+    }
+
+    private func flushResizes(pid: pid_t) {
+        for resize in pendingResizes.removeValue(forKey: pid) ?? [] {
+            enqueueMutation(element: resize.element, dispatch: resize.dispatch)
+        }
+    }
+
+    private func enqueueMutation(element: SendableAXElement?, dispatch: @escaping @Sendable (CGWindowID?) -> Void) {
+        mutationQueue.async {
+            guard let element else { dispatch(nil); return }
+            AXUIElementSetMessagingTimeout(element.value, 0.05)
+            dispatch(AccessibilityService.windowNumber(element.value))
+        }
     }
 
     /// 拖动和缩放会连续触发通知，合并为一次后台扫描。
@@ -243,6 +302,7 @@ final class WindowFocusObserver {
     }
 
     private func remove(_ pid: pid_t) {
+        pendingResizes[pid] = nil
         pendingReads[pid] = nil
         registrations.removeValue(forKey: pid)?.cancel()
         retries.removeValue(forKey: pid)?.cancel()

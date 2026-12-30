@@ -3,8 +3,8 @@ import CoreGraphics
 import Darwin
 
 private typealias CGSMainConnectionIDFunction = @convention(c) () -> UInt32
-private typealias CGSCopyManagedDisplaySpacesFunction = @convention(c) (UInt32) -> Unmanaged<CFArray>
-private typealias CGSCopyWindowsWithOptionsFunction = @convention(c) (UInt32, Int, CFArray, Int, UnsafeMutablePointer<Int>, UnsafeMutablePointer<Int>) -> Unmanaged<CFArray>
+private typealias CGSCopyManagedDisplaySpacesFunction = @convention(c) (UInt32) -> Unmanaged<CFArray>?
+private typealias CGSCopyWindowsWithOptionsFunction = @convention(c) (UInt32, Int, CFArray, Int, UnsafeMutablePointer<Int>, UnsafeMutablePointer<Int>) -> Unmanaged<CFArray>?
 private typealias SLSManagedDisplaySetCurrentSpaceFunction = @convention(c) (UInt32, CFString, UInt64) -> Void
 private typealias SLSCopyManagedDisplayForSpaceFunction = @convention(c) (UInt32, UInt64) -> Unmanaged<CFString>
 
@@ -78,7 +78,7 @@ enum DisplaySpaces {
     static func snapshots() -> [DisplaySpaceSnapshot] {
         guard let connection = cgsMainConnection?(),
               let copySpaces = cgsManagedDisplaySpaces else { return [] }
-        let displays = copySpaces(connection).takeRetainedValue() as? [[String: Any]] ?? []
+        let displays = copySpaces(connection)?.takeRetainedValue() as? [[String: Any]] ?? []
         return parse(displays)
     }
 
@@ -113,7 +113,7 @@ enum DisplaySpaces {
               let copyWindows = cgsWindowsWithOptions else { return [] }
         var setTags = 0
         var clearTags = 0
-        return copyWindows(connection, 0, [spaceID] as CFArray, 7, &setTags, &clearTags)
+        return copyWindows(connection, 0, [spaceID] as CFArray, 7, &setTags, &clearTags)?
             .takeRetainedValue() as? [CGWindowID] ?? []
     }
 
@@ -121,11 +121,7 @@ enum DisplaySpaces {
     static func spaceWindows(onSpace spaceID: UInt64) -> [SpaceWindow] {
         let windowIDs = windowIDs(onSpace: spaceID)
         guard !windowIDs.isEmpty else { return [] }
-        let rawIDs = windowIDs.map { UnsafeRawPointer(bitPattern: UInt($0)) }
-        let array = rawIDs.withUnsafeBufferPointer {
-            CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
-        }
-        let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]] ?? []
+        let descriptions = WindowServerDescriptions.query(windowIDs) ?? []
         let ownPID = ProcessInfo.processInfo.processIdentifier
         var seen = Set<pid_t>()
         var windows = [SpaceWindow]()
@@ -133,10 +129,11 @@ enum DisplaySpaces {
             guard (item[kCGWindowLayer] as? NSNumber)?.intValue == 0,
                   let ownerPID = (item[kCGWindowOwnerPID] as? NSNumber)?.int32Value,
                   ownerPID != ownPID,
-                  let windowID = item[kCGWindowNumber] as? CGWindowID,
+                  let number = (item[kCGWindowNumber] as? NSNumber)?.uint32Value,
                   let bounds = item[kCGWindowBounds] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds),
                   frame.width >= 60, frame.height >= 40 else { continue }
+            let windowID = CGWindowID(number)
             if seen.insert(ownerPID).inserted {
                 windows.append(SpaceWindow(pid: ownerPID, windowID: windowID))
             }

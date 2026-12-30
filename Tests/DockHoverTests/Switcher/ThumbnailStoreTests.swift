@@ -538,4 +538,29 @@ struct ThumbnailStoreTests {
         #expect(result?.image === image)
         #expect(store.blocked(key, pid: 3, size: nil) == nil)
     }
+
+    @Test("后台尺寸变更请求不能取消进行中的可见窗口截图")
+    func backgroundResizeDoesNotCancelVisibleCapture() async {
+        let store = ThumbnailStore()
+        let key = WindowKey.windowNumber(18)
+        let image = sampleImage()
+        let started = AsyncStream<Void>.makeStream()
+        var resume: CheckedContinuation<Void, Never>?
+        let visible = Task {
+            await store.captureOnce(priority: .visible, key: key, pid: 42, size: CGSize(width: 800, height: 600)) {
+                started.continuation.yield(())
+                await withCheckedContinuation { resume = $0 }
+                return Thumbnail(image: image, state: .ready)
+            }
+        }
+        for await _ in started.stream { break }
+        let background = await store.captureOnce(priority: .maintenance, key: key, pid: 42, size: CGSize(width: 900, height: 600)) {
+            Issue.record("不应启动新尺寸的后台截图")
+            return Thumbnail(image: image, state: .ready)
+        }
+        resume?.resume()
+        let visibleResult = await visible.value
+        #expect(visibleResult?.image === image)
+        #expect(background == nil)
+    }
 }

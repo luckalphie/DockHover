@@ -251,13 +251,13 @@ final class ThumbnailStore {
 
     @concurrent
     private static func inspect(_ numbers: [CGWindowID], protected: [Request]) async -> (Set<CGWindowID>?, [Request]) {
-        let live = liveWindowIDs(numbers)
+        guard let descriptions = WindowServerDescriptions.indexed(numbers) else { return (nil, []) }
         let released = protected.filter { request in
             guard case .windowNumber(let number) = request.key else { return false }
-            if case .shareable = WindowSharingCheck.check(windowNumber: number, pid: request.pid) { return true }
+            if case .shareable = WindowSharingCheck.check(description: descriptions[number], windowNumber: number, pid: request.pid) { return true }
             return false
         }
-        return (live, released)
+        return (Set(descriptions.keys), released)
     }
 
     func removeClosedWindows(query: ([CGWindowID]) -> Set<CGWindowID>?) {
@@ -284,14 +284,7 @@ final class ThumbnailStore {
     }
 
     nonisolated static func liveWindowIDs(_ numbers: [CGWindowID]) -> Set<CGWindowID>? {
-        let ids = numbers.map { UnsafeRawPointer(bitPattern: UInt($0)) }
-        let array = ids.withUnsafeBufferPointer {
-            CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
-        }
-        guard let descriptions = CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]] else { return nil }
-        return Set(descriptions.compactMap { item -> CGWindowID? in
-            (item[kCGWindowNumber] as? NSNumber).map { CGWindowID($0.uint32Value) }
-        })
+        WindowServerDescriptions.indexed(numbers).map { Set($0.keys) }
     }
 
     private func prune() {

@@ -103,7 +103,7 @@ final class DockHoverController {
             .dropFirst().sink { [weak self] _, _, _ in self?.resetCapture() }.store(in: &subscriptions)
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(foregroundChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        workspace.addObserver(self, selector: #selector(windowsChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         previewObserver.onWindowsChanged = { [weak self] in self?.windowsChanged() }
         previewObserver.onWindowMutation = { [weak self] pid, mutation in
             self?.windowMutation(pid: pid, mutation: mutation)
@@ -172,6 +172,12 @@ final class DockHoverController {
         stageManager.invalidate()
         nextHitTest = 0
         if target != nil { nextRefresh = min(nextRefresh, ProcessInfo.processInfo.systemUptime + 0.15) }
+    }
+
+    @objc private func spaceChanged() {
+        // 切换桌面必然关闭 Dock 右键菜单，清理菜单状态避免后续误发合成 Esc。
+        hover.endMenu()
+        windowsChanged()
     }
 
     /// 窗口创建 / 销毁 / 尺寸变化（按应用）转发给常驻缩略图维护，后台补抓新窗口和变尺寸窗口。
@@ -252,10 +258,13 @@ final class DockHoverController {
         hover.update(candidate: eligible?.pid, insidePanel: false, now: now)
         if let eligible {
             if eligible.pid == target?.pid {
-                if target?.anchor != eligible.anchor || target?.displayID != eligible.displayID {
+                let displayChanged = target?.displayID != eligible.displayID
+                let anchorChanged = target?.anchor != eligible.anchor
+                if displayChanged || anchorChanged {
                     target = eligible
                     if panel.isVisible { positionPanel() }
-                    windowsChanged()
+                    // 仅跨显示器时重新刷新窗口列表；Dock 图标放大导致的 anchor 微调只需重定位面板。
+                    if displayChanged { windowsChanged() }
                 }
             } else if hover.isReady(now: now, delay: panel.isVisible ? 0.1 : preferences.hoverDelay) {
                 if hover.menuOpen {
@@ -449,11 +458,11 @@ final class DockHoverController {
 
     /// 从预览列表移除已关闭的窗口卡片，并重新计算面板尺寸。
     private func removeClosedCard(_ window: AccessibleWindow) {
+        model.isOperating = false
         guard model.windows.contains(where: { $0.id == window.id }) else { return }
         model.windows.removeAll { $0.id == window.id }
         model.thumbnails.removeValue(forKey: window.id)
         model.page = min(model.page, model.pageCount - 1)
-        model.isOperating = false
         if model.windows.isEmpty {
             dismiss(suppress: true)
         } else {

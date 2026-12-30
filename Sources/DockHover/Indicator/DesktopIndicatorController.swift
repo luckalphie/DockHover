@@ -30,12 +30,11 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     private var menuBarPreferenceSink: AnyCancellable?
     private var cornerPreferenceSink: AnyCancellable?
     private var cornerBadges: [String: CornerBadge] = [:]
-    private var notificationTokens: [NSObjectProtocol] = []
+    private var workspaceTokens: [NSObjectProtocol] = []
+    private var defaultTokens: [NSObjectProtocol] = []
     private var dockPreferenceToken: NSObjectProtocol?
-    private var timer: Timer?
     private var topologyTask: Task<Void, Never>?
     private var selectionTask: Task<Void, Never>?
-    private var nextTopologyRead: TimeInterval = 0
     private var isEnabled = false
     /// 每个显示器最近一次普通桌面编号，用于全屏 App 激活时保持不变。
     private var lastNumbers: [String: Int] = [:]
@@ -253,7 +252,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     // MARK: - Observation
 
     private func installObservers() {
-        guard notificationTokens.isEmpty else { return }
+        guard workspaceTokens.isEmpty && defaultTokens.isEmpty else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         let workspaceNames: [Notification.Name] = [
             NSWorkspace.activeSpaceDidChangeNotification,
@@ -262,7 +261,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             NSWorkspace.sessionDidBecomeActiveNotification,
         ]
         for name in workspaceNames {
-            notificationTokens.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            workspaceTokens.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.refresh() }
             })
         }
@@ -270,7 +269,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             NSApplication.didChangeScreenParametersNotification,
         ]
         for name in defaultNames {
-            notificationTokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            defaultTokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     self?.selectionTask?.cancel()
                     self?.refresh()
@@ -286,11 +285,14 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     }
 
     private func removeObservers() {
-        for token in notificationTokens {
+        for token in workspaceTokens {
             NSWorkspace.shared.notificationCenter.removeObserver(token)
+        }
+        workspaceTokens.removeAll()
+        for token in defaultTokens {
             NotificationCenter.default.removeObserver(token)
         }
-        notificationTokens.removeAll()
+        defaultTokens.removeAll()
         if let dockPreferenceToken {
             DistributedNotificationCenter.default().removeObserver(dockPreferenceToken)
         }
@@ -315,8 +317,6 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     }
 
     private func stopTimer() {
-        timer?.invalidate()
-        timer = nil
         topologyTask?.cancel()
         topologyTask = nil
     }
@@ -337,7 +337,6 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
     private func refresh() {
         guard isEnabled else { return }
         let latest = DisplaySpaces.snapshots()
-        nextTopologyRead = ProcessInfo.processInfo.systemUptime + 8
         snapshots = latest
         let rearrangesNow = DesktopOrderPreference.autoRearranges
         if rearrangesNow != autoRearrangesSpaces {

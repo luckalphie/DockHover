@@ -82,16 +82,13 @@ actor WindowCatalog {
         // AX 读取与准入走共用原语；这里只保留本端特有的 id 稳定与超时兜底。
         guard case .read(let discovered) = WindowDiscovery.enumerateAX(pid: application.processIdentifier) else {
             // AX 超时或无权限期间只保留 WindowServer 仍能确认属于该进程的窗口。
+            let numbers = previous.compactMap { $0.element == nil ? nil : $0.windowNumber }
+            let descriptions = WindowServerDescriptions.indexed(numbers)
             let retained = previous.filter { window in
                 guard window.element != nil, let number = window.windowNumber else { return false }
-                var rawNumber = UnsafeRawPointer(bitPattern: UInt(number))
-                let numbers = CFArrayCreate(nil, &rawNumber, 1, nil)
-                let descriptions = CGWindowListCreateDescriptionFromArray(numbers) as? [[CFString: Any]]
-                return descriptions?.contains { ($0[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier } == true
+                return (descriptions?[number]?[kCGWindowOwnerPID] as? NSNumber)?.int32Value == application.processIdentifier
             }
-            let result = (retained, Set<CGWindowID>())
-            windowSnapshotCache[application.processIdentifier] = WindowSnapshotCacheEntry(capturedAt: now, result: result)
-            return result
+            return (retained, [])
         }
         var rejected = Set<CGWindowID>()
         var windows = [AccessibleWindow]()

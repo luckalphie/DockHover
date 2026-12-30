@@ -91,9 +91,14 @@ final class ThumbnailCaptureCoordinator {
                      capture: @escaping @MainActor () async -> Thumbnail) async -> Thumbnail? {
         guard !Task.isCancelled, !priority.isBackground || !paused else { return nil }
         let waiter = UUID()
-        if let previous = flights[request], (previous.priority.isBackground && !priority.isBackground) || ThumbnailStore.sizeChanged(previous.size, size) {
-            previous.task.cancel()
-            flights[request] = nil
+        if let previous = flights[request] {
+            let upgradesBackground = previous.priority.isBackground && !priority.isBackground
+            let resized = ThumbnailStore.sizeChanged(previous.size, size)
+            if resized && priority.isBackground && !previous.priority.isBackground { return nil }
+            if upgradesBackground || resized {
+                previous.task.cancel()
+                flights[request] = nil
+            }
         }
         if flights[request] == nil {
             let id = UUID()

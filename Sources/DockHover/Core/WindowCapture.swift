@@ -6,8 +6,8 @@ import os
 
 private typealias CGSMainConnectionFunction = @convention(c) () -> UInt32
 private typealias CGSHWCaptureWindowListFunction = @convention(c) (UInt32, UnsafeMutablePointer<CGWindowID>, UInt32, UInt32) -> Unmanaged<CFArray>?
-private typealias SLSWindowQueryWindowsFunction = @convention(c) (UInt32, CFArray, Int32) -> Unmanaged<CFTypeRef>
-private typealias SLSWindowQueryResultCopyWindowsFunction = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>
+private typealias SLSWindowQueryWindowsFunction = @convention(c) (UInt32, CFArray, Int32) -> Unmanaged<CFTypeRef>?
+private typealias SLSWindowQueryResultCopyWindowsFunction = @convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?
 private typealias SLSWindowIteratorAdvanceFunction = @convention(c) (CFTypeRef) -> Bool
 private typealias SLSWindowIteratorGetWindowIDFunction = @convention(c) (CFTypeRef) -> CGWindowID
 private typealias SLSWindowIteratorGetAttributesFunction = @convention(c) (CFTypeRef) -> UInt64
@@ -42,6 +42,30 @@ struct Thumbnail {
     var captureStartedAt: TimeInterval?
 }
 
+/// 统一封装 `CGWindowListCreateDescriptionFromArray`，避免多处手写 `CFArrayCreate` 指针转换。
+enum WindowServerDescriptions {
+    static func indexed(_ numbers: [CGWindowID], query: ([CGWindowID]) -> [[CFString: Any]]? = query) -> [CGWindowID: [CFString: Any]]? {
+        let ids = Set(numbers).subtracting([0])
+        guard !ids.isEmpty else { return [:] }
+        guard let rows = query(Array(ids)) else { return nil }
+        var result: [CGWindowID: [CFString: Any]] = [:]
+        for row in rows {
+            guard let id = (row[kCGWindowNumber] as? NSNumber)?.uint32Value, ids.contains(id) else { return nil }
+            result[id] = row
+        }
+        return result
+    }
+
+    static func query(_ windowIDs: [CGWindowID]) -> [[CFString: Any]]? {
+        guard !windowIDs.isEmpty else { return [] }
+        let ids = windowIDs.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        let array = ids.withUnsafeBufferPointer {
+            CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
+        }
+        return CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]]
+    }
+}
+
 /// 抓图前核对窗口归属和共享状态：关闭/换进程的窗口不可用，`kCGWindowSharingNone` 的受保护窗口单独返回。
 enum WindowSharingCheck {
     case shareable([CFString: Any])
@@ -49,10 +73,11 @@ enum WindowSharingCheck {
     case unavailable
 
     static func check(windowNumber: CGWindowID, pid: pid_t) -> WindowSharingCheck {
-        var rawNumber = UnsafeRawPointer(bitPattern: UInt(windowNumber))
-        let numbers = CFArrayCreate(nil, &rawNumber, 1, nil)
-        let descriptions = CGWindowListCreateDescriptionFromArray(numbers) as? [[CFString: Any]]
-        guard let description = descriptions?.first,
+        check(description: WindowServerDescriptions.query([windowNumber])?.first, windowNumber: windowNumber, pid: pid)
+    }
+
+    static func check(description: [CFString: Any]?, windowNumber: CGWindowID, pid: pid_t) -> WindowSharingCheck {
+        guard let description,
               (description[kCGWindowNumber] as? NSNumber)?.uint32Value == windowNumber,
               (description[kCGWindowOwnerPID] as? NSNumber)?.int32Value == pid,
               (description[kCGWindowLayer] as? NSNumber)?.intValue == 0,
@@ -117,13 +142,7 @@ final class WindowCapture: Sendable {
     func allSpaceWindowDescriptors(targetDisplayID: String?, pid: pid_t? = nil, snapshot: DesktopSnapshot = .read()) -> [WindowDescriptor] {
         let windowIDs = presentedWindowIDs(Array(snapshot.memberships.keys)).sorted()
         guard !windowIDs.isEmpty else { return [] }
-        let descriptions: [[CFString: Any]] = {
-            let rawIDs = windowIDs.map { UnsafeRawPointer(bitPattern: UInt($0)) }
-            let array = rawIDs.withUnsafeBufferPointer {
-                CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)
-            }
-            return CGWindowListCreateDescriptionFromArray(array) as? [[CFString: Any]] ?? []
-        }()
+        let descriptions = WindowServerDescriptions.query(windowIDs) ?? []
 
         return descriptions.compactMap { item in
             let ownerPID = (item[kCGWindowOwnerPID] as? NSNumber)?.int32Value
@@ -161,8 +180,8 @@ final class WindowCapture: Sendable {
               let parentID = Self.slsParentID,
               let alpha = Self.slsAlpha else { return Set(windowIDs) }
 
-        let query = queryWindows(connection, windowIDs as CFArray, 1).takeRetainedValue()
-        let iterator = copyWindows(query).takeRetainedValue()
+        guard let query = queryWindows(connection, windowIDs as CFArray, 1)?.takeRetainedValue(),
+              let iterator = copyWindows(query)?.takeRetainedValue() else { return Set(windowIDs) }
         var presented = Set<CGWindowID>()
         while advance(iterator) {
             let id = windowID(iterator)
