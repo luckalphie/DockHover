@@ -48,4 +48,12 @@ struct WindowHistory<ID: Hashable> {
         if reverse { return ids.count - 1 }
         return ids.first == current ? 1 : 0
     }
+
+    static func switchingCurrent(_ ids: [ID], pending: ID?, focused: ID?, history: ID?,
+                                 belongsToFront: (ID) -> Bool) -> ID? {
+        if let pending, ids.contains(pending) { return pending }
+        if let focused, ids.contains(focused), belongsToFront(focused) { return focused }
+        if let history, ids.contains(history), belongsToFront(history) { return history }
+        return ids.first(where: belongsToFront)
+    }
 }

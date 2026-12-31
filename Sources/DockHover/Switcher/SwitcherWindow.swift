@@ -25,14 +25,23 @@ struct SwitcherWindow: Identifiable {
 struct SwitcherSnapshot {
     let items: [SwitcherWindow]
     var rejected: Set<CGWindowID> = []
+    var accessoryPIDs: Set<pid_t> = []
 }
 
-/// 与 WindowSwitcher v1.1.0 一致：以 AX 为主枚举所有常规应用的窗口，
-/// 不依赖 CG 的 on-screen 列表，避免台前调度隐藏窗口组或其他桌面窗口被遗漏。
+/// 与 WindowSwitcher v1.1.0 一致：以 AX 为主枚举普通窗口，避免台前调度隐藏窗口组
+/// 或其他桌面窗口被遗漏。accessory 应用只有 AX 已确认标准窗口后才参与补齐。
 enum SwitcherWindowEnumerator {
     static func enumerate(excludedPIDs: Set<pid_t>, excludedBundleIDs: Set<String>, descriptors: [WindowDescriptor] = []) async -> SwitcherSnapshot {
-        let apps = NSWorkspace.shared.runningApplications.filter {
-            WindowFilter.isEligibleApplication($0, excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs)
+        let descriptorPIDs = Set(descriptors.compactMap(\.ownerPID))
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let descriptorsUnavailable = descriptors.isEmpty
+        let apps = NSWorkspace.shared.runningApplications.filter { app in
+            guard WindowFilter.isSwitcherEligibleApplication(app, excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs) else {
+                return false
+            }
+            guard app.activationPolicy == .accessory else { return true }
+            return descriptorsUnavailable || descriptorPIDs.contains(app.processIdentifier)
+                || app.processIdentifier == frontPID
         }
 
         // AX 是同步跨进程调用，并发枚举各应用，主线程只收集结果。
@@ -64,7 +73,11 @@ enum SwitcherWindowEnumerator {
                 ))
             }
         }
-        return SwitcherSnapshot(items: items, rejected: Set(reads.values.flatMap(\.rejected)))
+        let accessoryPIDs = Set(apps.filter {
+            $0.activationPolicy == .accessory && reads[$0.processIdentifier]?.windows.isEmpty == false
+        }.map(\.processIdentifier))
+        return SwitcherSnapshot(items: items, rejected: Set(reads.values.flatMap(\.rejected)),
+                                accessoryPIDs: accessoryPIDs)
     }
 
     /// AX 只列出当前桌面的窗口；从 SkyLight 的 Space 描述补回其他桌面/显示器的窗口。
@@ -73,9 +86,11 @@ enum SwitcherWindowEnumerator {
                            excluding existing: Set<CGWindowID>,
                            excludedPIDs: Set<pid_t>,
                            excludedBundleIDs: Set<String>,
-                           runningApps: [NSRunningApplication] = NSWorkspace.shared.runningApplications) -> [SwitcherWindow] {
+                           runningApps: [NSRunningApplication] = NSWorkspace.shared.runningApplications,
+                           accessoryPIDs: Set<pid_t> = []) -> [SwitcherWindow] {
         let apps = runningApps.filter {
-            WindowFilter.isEligibleApplication($0, excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs)
+            WindowFilter.isSwitcherEligibleApplication($0, excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs)
+                && ($0.activationPolicy == .regular || accessoryPIDs.contains($0.processIdentifier))
         }
         let appsByPID = Dictionary(apps.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
         let windows = WindowDiscovery.supplement(from: descriptors, excluding: existing,

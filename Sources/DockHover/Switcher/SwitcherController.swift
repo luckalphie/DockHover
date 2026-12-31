@@ -15,7 +15,9 @@ final class SwitcherController {
     private let model = SwitcherModel()
     private let monitor = SwitcherHotkeyMonitor()
     private lazy var activator: WindowActivationCoordinator = WindowActivationCoordinator(catalog: catalog) { [weak self] key in
-        self?.candidates.history.record(key)
+        guard let self else { return }
+        self.focusObserver.discardFocusUnless(key)
+        self.candidates.history.record(key)
     }
     private lazy var focusObserver: WindowFocusObserver = WindowFocusObserver { [weak self] key in
         self?.activator.observe(key)
@@ -419,7 +421,14 @@ final class SwitcherController {
 
     private func initialSelection(reverse: Bool, current: WindowKey?) -> Int {
         let ids = orderedItems.map(\.key)
-        return WindowHistory.initialIndex(ids, current: activator.target ?? current, reverse: reverse)
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let resolved = WindowHistory.switchingCurrent(ids, pending: activator.target, focused: current,
+                                                      history: candidates.history.current) { key in
+            orderedItems.first(where: { $0.key == key })?.pid == front && front != nil
+        }
+        let index = WindowHistory.initialIndex(ids, current: resolved, reverse: reverse)
+        logger.debug("switcher-start candidates=\(ids.count, privacy: .public) focusKnown=\(current != nil, privacy: .public) pending=\(self.activator.target != nil, privacy: .public) selectedIndex=\(index, privacy: .public)")
+        return index
     }
 
     private func scheduleOverlayTimer() {

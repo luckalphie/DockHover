@@ -13,6 +13,21 @@ enum WindowFilter {
                    terminated: app.isTerminated, excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs)
     }
 
+    static func isSwitcherEligibleApplication(_ app: NSRunningApplication,
+                                              excludedPIDs: Set<pid_t> = [],
+                                              excludedBundleIDs: Set<String> = []) -> Bool {
+        let supportsWindows = app.activationPolicy == .regular || app.activationPolicy == .accessory
+        return isSwitcherEligible(pid: app.processIdentifier, bundleID: app.bundleIdentifier,
+                                  supportsWindows: supportsWindows, terminated: app.isTerminated,
+                                  excludedPIDs: excludedPIDs, excludedBundleIDs: excludedBundleIDs)
+    }
+
+    static func isSwitcherEligible(pid: pid_t, bundleID: String?, supportsWindows: Bool, terminated: Bool,
+                                   excludedPIDs: Set<pid_t>, excludedBundleIDs: Set<String>) -> Bool {
+        supportsWindows && !terminated && !excludedPIDs.contains(pid)
+            && bundleID.map(excludedBundleIDs.contains) != true
+    }
+
     static func isEligible(pid: pid_t, bundleID: String?, regular: Bool, terminated: Bool,
                            excludedPIDs: Set<pid_t>, excludedBundleIDs: Set<String>) -> Bool {
         regular && !terminated && !excludedPIDs.contains(pid) && bundleID.map(excludedBundleIDs.contains) != true

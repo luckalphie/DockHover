@@ -15,11 +15,14 @@ enum Diagnostics {
             return
         }
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let excluded = WindowFilter.excludedBundleIDs(from: UserDefaults.standard.string(forKey: "excludedApplications") ?? "")
+        let excluded = WindowFilter.excludedBundleIDs(
+            from: UserDefaults.standard.string(forKey: "switcherExcludedApplications")
+                ?? WindowFilter.defaultSwitcherExcludedApplications
+        )
         var known = Set<CGWindowID>()
         if AXIsProcessTrusted() {
             let pids = NSWorkspace.shared.runningApplications.filter {
-                WindowFilter.isEligibleApplication($0, excludedPIDs: [ownPID], excludedBundleIDs: excluded)
+                WindowFilter.isSwitcherEligibleApplication($0, excludedBundleIDs: excluded)
             }.map(\.processIdentifier)
             let semaphore = DispatchSemaphore(value: 0)
             let counts = OSAllocatedUnfairLock(initialState: (read: 0, elements: 0, admitted: 0, rejected: 0, known: Set<CGWindowID>()))

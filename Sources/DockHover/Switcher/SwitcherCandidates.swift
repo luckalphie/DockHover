@@ -11,12 +11,13 @@ struct SwitcherCandidates {
         let excluded = WindowFilter.excludedBundleIDs(from: preferences.switcherExcludedApplications)
         let desktops = DesktopSnapshot.read()
         let descriptors = capture.allSpaceWindowDescriptors(targetDisplayID: nil, snapshot: desktops)
-        let snapshot = await SwitcherWindowEnumerator.enumerate(excludedPIDs: [ownPID], excludedBundleIDs: excluded,
+        let snapshot = await SwitcherWindowEnumerator.enumerate(excludedPIDs: [], excludedBundleIDs: excluded,
                                                                 descriptors: descriptors)
         guard !Task.isCancelled else { return nil }
         let known = snapshot.rejected.union(snapshot.items.compactMap(\.window.windowNumber))
         let extra = SwitcherWindowEnumerator.supplement(from: descriptors, excluding: known,
-                                                        excludedPIDs: [ownPID], excludedBundleIDs: excluded)
+                                                        excludedPIDs: [ownPID], excludedBundleIDs: excluded,
+                                                        accessoryPIDs: snapshot.accessoryPIDs)
         var resolvedExtra = extra
         for (pid, indices) in Dictionary(grouping: resolvedExtra.indices, by: { resolvedExtra[$0].pid }) {
             guard !Task.isCancelled else { return nil }
@@ -47,9 +48,11 @@ struct SwitcherCandidates {
         let excluded = WindowFilter.excludedBundleIDs(from: preferences.switcherExcludedApplications)
         let descriptors = capture.allSpaceWindowDescriptors(targetDisplayID: nil, snapshot: fresh)
         let known = Set(items.values.compactMap(\.window.windowNumber))
+        let accessoryPIDs = Set(items.values.filter { $0.application.activationPolicy == .accessory }.map(\.pid))
         let added = SwitcherWindowEnumerator.supplement(from: descriptors, excluding: known,
                                                         excludedPIDs: [ProcessInfo.processInfo.processIdentifier],
-                                                        excludedBundleIDs: excluded)
+                                                        excludedBundleIDs: excluded,
+                                                        accessoryPIDs: accessoryPIDs)
         for item in added where !item.application.isTerminated { items[item.key] = item }
         history.reconcile(Array(items.keys))
     }

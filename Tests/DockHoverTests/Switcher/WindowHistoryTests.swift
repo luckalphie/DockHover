@@ -3,6 +3,19 @@ import Testing
 
 @Suite("窗口切换 MRU 历史")
 struct WindowHistoryTests {
+    @Test("快速切换优先使用待激活目标，焦点未知时仅采用前台进程的历史")
+    func switchingCurrentFallback() {
+        let ids = ["A", "B", "C"]
+        func resolve(_ pending: String?, _ focused: String?, _ history: String?) -> String? {
+            WindowHistory.switchingCurrent(ids, pending: pending, focused: focused, history: history) { $0 != "C" }
+        }
+        #expect(resolve("B", "A", "A") == "B")
+        #expect(resolve(nil, nil, "B") == "B")
+        #expect(resolve(nil, "C", "B") == "B")
+        #expect(resolve(nil, nil, "C") == "A")
+        #expect(WindowHistory.initialIndex(ids, current: resolve(nil, nil, nil), reverse: false) == 1)
+    }
+
     @Test("记录焦点提升到最前")
     func recordPromotesToFront() {
         var history = WindowHistory<String>()

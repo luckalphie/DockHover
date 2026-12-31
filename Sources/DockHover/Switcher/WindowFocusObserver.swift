@@ -69,7 +69,7 @@ final class WindowFocusObserver {
         guard !running else { return }
         running = true
         if let front = NSWorkspace.shared.frontmostApplication { scheduleRead(front.processIdentifier) }
-        for app in NSWorkspace.shared.runningApplications { observe(app) }
+        observeWindowApplications()
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification] {
             workspaceTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -79,7 +79,7 @@ final class WindowFocusObserver {
                     self.invalidateReads()
                     self.latest = nil
                     if let app = NSWorkspace.shared.frontmostApplication { self.scheduleRead(app.processIdentifier) }
-                    for app in NSWorkspace.shared.runningApplications { self.observe(app) }
+                    self.observeWindowApplications()
                     self.onWindowsChanged?()
                 }
             })
@@ -121,7 +121,8 @@ final class WindowFocusObserver {
         let remote = ScreenSharingGuard.isRemote(front.bundleIdentifier)
         let token = UUID()
         pendingReads[pid] = token
-        latest = nil
+        // 同一前台进程读焦点期间保留上次结果，避免快速呼出时丢失起点。
+        if latest?.pid != pid { latest = nil }
         readQueue.async { [weak self] in
             let result = Self.readFocus(pid, remote: remote)
             Task { @MainActor [weak self] in
@@ -136,6 +137,13 @@ final class WindowFocusObserver {
     }
 
     func invalidateReads() { pendingReads.removeAll() }
+
+    func discardFocusUnless(_ key: WindowKey) {
+        if latest?.key != key {
+            invalidateReads()
+            latest = nil
+        }
+    }
 
     nonisolated static func readFocus(_ pid: pid_t, remote: Bool = false) -> (key: WindowKey, fullscreen: Bool?)? {
         let app = AXUIElementCreateApplication(pid)
@@ -161,8 +169,8 @@ final class WindowFocusObserver {
 
     private func observe(_ app: NSRunningApplication, attempt: Int = 0) {
         let pid = app.processIdentifier
-        guard running, !app.isTerminated, app.activationPolicy == .regular,
-              pid != ProcessInfo.processInfo.processIdentifier, observers[pid] == nil else { return }
+        let supportsWindows = app.activationPolicy == .regular || app.activationPolicy == .accessory
+        guard running, !app.isTerminated, supportsWindows, observers[pid] == nil else { return }
         guard registrations[pid] == nil else { return }
         retries.removeValue(forKey: pid)?.cancel()
         registrations[pid] = Task { [weak self] in
@@ -180,6 +188,15 @@ final class WindowFocusObserver {
                     self?.observe(app, attempt: attempt + 1)
                 }
             }
+        }
+    }
+
+    private func observeWindowApplications() {
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            observe(app)
+        }
+        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .accessory {
+            observe(front)
         }
     }
 
