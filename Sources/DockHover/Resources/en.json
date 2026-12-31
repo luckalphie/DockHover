@@ -59,7 +59,7 @@
   "%d pt": "%d pt",
   "Previews keep the original window aspect ratio, with at most %d cards per page.": "Previews keep the original window aspect ratio, with at most %d cards per page.",
   "Excluded apps": "Excluded apps",
-  "Excluded apps are skipped by previews, the switcher and background capture.": "Excluded apps are skipped by previews, the switcher and background capture.",
+  "Excluded apps are skipped by the window switcher.": "Excluded apps are skipped by the window switcher.",
   "An entry point for every window.": "An entry point for every window.",
   "DockHover adds window previews to the macOS Dock. Hover to inspect, click to switch, or minimize and close windows.": "DockHover adds window previews to the macOS Dock. Hover to inspect, click to switch, or minimize and close windows.",
   "This release targets macOS 27 and Apple silicon Macs first. Minimized windows, Stage Manager, multiple desktops, and special apps still need system-specific validation.": "This release targets macOS 27 and Apple silicon Macs first. Minimized windows, Stage Manager, multiple desktops, and special apps still need system-specific validation.",

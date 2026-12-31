@@ -81,6 +81,11 @@ struct SwitcherSettingsView: SettingsPane {
                 }
                 .disabled(!preferences.switcherEnabled)
                 .opacity(preferences.switcherEnabled ? 1 : 0.5)
+
+                ExcludedAppsSettingsView(
+                    excludedApplications: $preferences.switcherExcludedApplications,
+                    descriptionKey: "Excluded apps are skipped by the window switcher."
+                )
             }
             .padding(.horizontal, 26).padding(.top, 18).padding(.bottom, 24)
         }

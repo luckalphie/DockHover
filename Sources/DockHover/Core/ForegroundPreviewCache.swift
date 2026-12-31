@@ -98,7 +98,7 @@ final class ForegroundPreviewCache {
     }
 
     /// 点击或激活后只更新事件发生前的旧图。普通观察仅补缺图或尺寸变化。
-    func observe(eventAt: TimeInterval, activation: Bool, excluding: (String?) -> Bool) {
+    func observe(eventAt: TimeInterval, activation: Bool) {
         suspendObservation()
         let now = ProcessInfo.processInfo.systemUptime
         if enabled, now >= nextCleanupAt {
@@ -106,8 +106,7 @@ final class ForegroundPreviewCache {
             nextCleanupAt = now + 15
         }
         guard enabled, CGPreflightScreenCaptureAccess(), let app = NSWorkspace.shared.frontmostApplication,
-              app.activationPolicy == .regular, app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              !excluding(app.bundleIdentifier) else {
+              app.activationPolicy == .regular, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             cancelPending()
             focus = nil
             return

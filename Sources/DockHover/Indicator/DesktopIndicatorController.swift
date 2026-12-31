@@ -398,13 +398,12 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
             addPlaceholder(to: menu, text: DockHoverLanguage.text("No desktops available"))
             return
         }
-        let excluded = WindowFilter.excludedBundleIDs(from: preferences.excludedApplications)
         var addedAny = false
         for entry in DesktopIndicatorMenu.entries(for: snapshot) {
             switch entry {
             case let .desktop(number, spaceID):
                 addedAny = true
-                let apps = eligibleApps(onSpace: spaceID, excludedBundleIDs: excluded)
+                let apps = eligibleApps(onSpace: spaceID)
                 let item = makeSpaceItem(spaceID: spaceID, displayID: displayID,
                                          currentSpaceID: snapshot.currentSpaceID, hasApps: !apps.isEmpty)
                 item.attributedTitle = menuTitle(number: number, icon: compositeIcon(for: apps))
@@ -412,7 +411,7 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
                 menu.addItem(item)
             case let .fullScreen(spaceID):
                 // 全屏 App 不参与桌面编号：只列出有可显示应用的 Space，用应用图标 + 名称标识。
-                let apps = eligibleApps(onSpace: spaceID, excludedBundleIDs: excluded)
+                let apps = eligibleApps(onSpace: spaceID)
                 guard !apps.isEmpty else { continue }
                 addedAny = true
                 let name = apps.first?.localizedName.flatMap { $0.isEmpty ? nil : $0 }
@@ -469,12 +468,12 @@ final class DesktopIndicatorController: NSObject, NSMenuDelegate {
 
     /// 与切换器共用同一套应用筛选：只保留普通前台 App、排除 DockHover 自身与用户在设置里排除的应用，
     /// 同一 App 的多个进程只显示一次。
-    private func eligibleApps(onSpace spaceID: UInt64, excludedBundleIDs: Set<String>) -> [NSRunningApplication] {
+    private func eligibleApps(onSpace spaceID: UInt64) -> [NSRunningApplication] {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         var seen = Set<String>()
         return DisplaySpaces.appPIDs(onSpace: spaceID).compactMap { pid in
             guard let app = NSRunningApplication(processIdentifier: pid),
-                  WindowFilter.isEligibleApplication(app, excludedPIDs: [ownPID], excludedBundleIDs: excludedBundleIDs) else {
+                  WindowFilter.isEligibleApplication(app, excludedPIDs: [ownPID]) else {
                 return nil
             }
             let key = app.bundleIdentifier ?? app.bundleURL?.path ?? "pid:\(pid)"

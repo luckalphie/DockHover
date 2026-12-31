@@ -3,6 +3,8 @@ import AppKit
 /// 窗口准入规则的唯一来源。悬停预览与 Cmd+Tab 切换器共用同一套应用过滤，
 /// 窗口本身的标准性由 `WindowAdmission` 判定。
 enum WindowFilter {
+    static let defaultSwitcherExcludedApplications = "com.apple.Stickies"
+
     /// 参与窗口枚举的常规前台应用：未退出、属于普通 App、不在排除列表、不是本进程。
     static func isEligibleApplication(_ app: NSRunningApplication,
                                       excludedPIDs: Set<pid_t> = [],

@@ -17,7 +17,7 @@ final class DockHoverController {
     private lazy var thumbnailKeeper = ThumbnailKeeper(store: foregroundCache.thumbnailStore, capture: capture,
                                                        catalog: catalog) { [weak self] app in
         guard let self else { return false }
-        return self.backgroundCacheEnabled && !self.preferences.isExcluded(app.bundleIdentifier)
+        return self.backgroundCacheEnabled
     }
     private let logger = Logger(subsystem: "com.luckalphie.dockhover", category: "Preview")
     private var panel: OverlayPanel!
@@ -95,8 +95,8 @@ final class DockHoverController {
 
     func start() {
         stageManager.check()
-        preferences.$previewEnabled.combineLatest(preferences.$cacheForegroundPreviews, preferences.$excludedApplications)
-            .dropFirst().sink { [weak self] _, _, _ in self?.resetCapture() }.store(in: &subscriptions)
+        preferences.$previewEnabled.combineLatest(preferences.$cacheForegroundPreviews)
+            .dropFirst().sink { [weak self] _, _ in self?.resetCapture() }.store(in: &subscriptions)
         permissions.$screenCapture.combineLatest(permissions.$accessibility)
             .dropFirst().sink { [weak self] _, _ in self?.resetCapture() }.store(in: &subscriptions)
         preferences.$switcherEnabled.combineLatest(preferences.$switcherShowsThumbnails, preferences.$switcherDisplayMode)
@@ -217,10 +217,9 @@ final class DockHoverController {
             recoverStageManagerPreviews()
         }
         let switcherActive = isSwitcherActive?() ?? false
-        let observing = maintenance.update(now: now, enabled: backgroundCacheEnabled, paused: target != nil || switcherActive,
-                                           excluding: { [preferences] in preferences.isExcluded($0) })
+        let observing = maintenance.update(now: now, enabled: backgroundCacheEnabled, paused: target != nil || switcherActive)
         if observing && !preferences.switcherEnabled {
-            if let front = NSWorkspace.shared.frontmostApplication, !preferences.isExcluded(front.bundleIdentifier) {
+            if let front = NSWorkspace.shared.frontmostApplication {
                 previewObserver.watchOnly(front)
             } else {
                 previewObserver.stop()
@@ -254,7 +253,7 @@ final class DockHoverController {
             nextHitTest = now + (hover.candidate == nil ? 1 : 0.6)
             lastDockTarget = dock.target(at: point, now: now)
         }
-        let eligible = lastDockTarget.flatMap { preferences.isExcluded($0.application.bundleIdentifier) ? nil : $0 }
+        let eligible = lastDockTarget
         hover.update(candidate: eligible?.pid, insidePanel: false, now: now)
         if let eligible {
             if eligible.pid == target?.pid {

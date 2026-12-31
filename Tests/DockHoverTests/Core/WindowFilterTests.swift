@@ -10,10 +10,38 @@ func excludedBundleIDsParsing() {
     #expect(WindowFilter.excludedBundleIDs(from: "").isEmpty)
 }
 
+@MainActor
+@Test("切换器默认排除便签，且用户清空后不会被重新写回")
+func defaultSwitcherExcludedApplications() {
+    let suite = "DefaultSwitcherExcludedApps"
+    let defaults = UserDefaults(suiteName: suite)!
+    defaults.removePersistentDomain(forName: suite)
+    let prefs = AppPreferences(defaults: defaults)
+    #expect(prefs.switcherExcludedApplications == WindowFilter.defaultSwitcherExcludedApplications)
+    #expect(prefs.isSwitcherExcluded(WindowFilter.defaultSwitcherExcludedApplications))
+    prefs.switcherExcludedApplications = ""
+    #expect(AppPreferences(defaults: defaults).switcherExcludedApplications.isEmpty)
+    defaults.removePersistentDomain(forName: suite)
+}
+
 @Test("本进程 PID 被排除时不会进入候选")
 func excludedPIDIsRejected() {
     let app = NSRunningApplication.current
     #expect(!WindowFilter.isEligibleApplication(app, excludedPIDs: [app.processIdentifier]))
+}
+
+@Test("切换器允许有标准窗口的 accessory 应用，仍排除后台与排除项")
+func switcherAllowsAccessoryApplications() {
+    func eligible(_ bundleID: String, supportsWindows: Bool, excludedPIDs: Set<pid_t> = [],
+                  excludedBundleIDs: Set<String> = []) -> Bool {
+        WindowFilter.isSwitcherEligible(pid: 37, bundleID: bundleID, supportsWindows: supportsWindows,
+                                        terminated: false, excludedPIDs: excludedPIDs,
+                                        excludedBundleIDs: excludedBundleIDs)
+    }
+    #expect(eligible("com.example.accessory", supportsWindows: true))
+    #expect(!eligible("com.example.accessory", supportsWindows: false))
+    #expect(!eligible("com.example.accessory", supportsWindows: true, excludedPIDs: [37]))
+    #expect(!eligible("com.example.accessory", supportsWindows: true, excludedBundleIDs: ["com.example.accessory"]))
 }
 
 @Test("切换器桌面范围：已知其他桌面排除，未知窗口保留")

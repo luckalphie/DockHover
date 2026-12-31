@@ -90,7 +90,8 @@ final class SwitcherController {
             }
             .store(in: &cancellables)
         preferences.$switcherShowsOtherDisplays
-            .combineLatest(preferences.$switcherShowsOtherDesktops, preferences.$excludedApplications)
+            .combineLatest(preferences.$switcherShowsOtherDesktops,
+                           preferences.$switcherExcludedApplications)
             .dropFirst()
             .sink { [weak self] _, _, _ in
                 self?.cancelSessionFromSystem()
@@ -122,7 +123,7 @@ final class SwitcherController {
         guard preferences.switcherEnabled else { return [] }
         return candidates.items.values.compactMap { item in
             guard !item.window.isMinimized, !item.application.isTerminated,
-                  !preferences.isExcluded(item.application.bundleIdentifier) else { return nil }
+                  !preferences.isSwitcherExcluded(item.application.bundleIdentifier) else { return nil }
             return ThumbnailStore.Request(key: item.key, pid: item.pid)
         }
     }

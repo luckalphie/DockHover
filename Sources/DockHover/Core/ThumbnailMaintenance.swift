@@ -39,12 +39,12 @@ final class ThumbnailMaintenance {
         }
     }
 
-    func update(now: TimeInterval, enabled: Bool, paused: Bool, excluding: (String?) -> Bool) -> Bool {
+    func update(now: TimeInterval, enabled: Bool, paused: Bool) -> Bool {
         pause(paused)
         cache.setEnabled(enabled)
         guard enabled, !paused, !ThumbnailKeeper.isThrottled,
               let eventAt = observation.takeIfDue(now: now, busy: cache.pendingEvent != nil) else { return false }
-        cache.observe(eventAt: eventAt, activation: observation.activation, excluding: excluding)
+        cache.observe(eventAt: eventAt, activation: observation.activation)
         return true
     }
 }

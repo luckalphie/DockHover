@@ -59,7 +59,7 @@
   "%d pt": "%d 点",
   "Previews keep the original window aspect ratio, with at most %d cards per page.": "预览保持窗口原始比例，每页根据屏幕宽度最多显示 %d 个窗口。",
   "Excluded apps": "排除应用",
-  "Excluded apps are skipped by previews, the switcher and background capture.": "已排除的应用不会出现在悬停预览或切换器中，也不会被后台截图。",
+  "Excluded apps are skipped by the window switcher.": "已排除的应用不会出现在窗口切换器中。",
   "An entry point for every window.": "为每一个窗口，留一个入口。",
   "DockHover adds window previews to the macOS Dock. Hover to inspect, click to switch, or minimize and close windows.": "DockHover 为 macOS 原生 Dock 增加窗口预览。悬停查看，点击切换，也可以直接最小化或关闭窗口。",
   "This release targets macOS 27 and Apple silicon Macs first. Minimized windows, Stage Manager, multiple desktops, and special apps still need system-specific validation.": "当前版本优先面向 macOS 27 和 Apple 芯片 Mac；最小化窗口、台前调度、跨桌面和特殊应用仍需按实际系统逐项验收。",

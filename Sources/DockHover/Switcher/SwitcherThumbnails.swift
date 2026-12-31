@@ -49,7 +49,7 @@ final class SwitcherThumbnails {
             if stalePermission { permissions.refresh() }
             return
         }
-        let visible = model.visibleItems.filter { !preferences.isExcluded($0.application.bundleIdentifier) }
+        let visible = model.visibleItems.filter { !preferences.isSwitcherExcluded($0.application.bundleIdentifier) }
         let requested = visible.map { Request(key: $0.key, pid: $0.pid, minimized: $0.window.isMinimized, size: $0.window.frame.size) }
         guard requested != keys else { return }
         task?.cancel()
@@ -76,7 +76,7 @@ final class SwitcherThumbnails {
     private func refresh(_ visible: [SwitcherWindow], generation: UUID) async -> TimeInterval? {
         func valid() -> Bool { !Task.isCancelled && allowed && generation == store.generation }
         func eligible(_ item: SwitcherWindow) -> Bool {
-            !item.application.isTerminated && !preferences.isExcluded(item.application.bundleIdentifier)
+            !item.application.isTerminated && !preferences.isSwitcherExcluded(item.application.bundleIdentifier)
         }
         guard valid() else { return nil }
         guard CGPreflightScreenCaptureAccess() else {

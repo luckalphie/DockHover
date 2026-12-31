@@ -8,7 +8,7 @@ struct SwitcherCandidates {
     @MainActor
     static func load(preferences: AppPreferences, capture: WindowCapture, catalog: WindowCatalog) async -> (DesktopSnapshot, [SwitcherWindow])? {
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let excluded = WindowFilter.excludedBundleIDs(from: preferences.excludedApplications)
+        let excluded = WindowFilter.excludedBundleIDs(from: preferences.switcherExcludedApplications)
         let desktops = DesktopSnapshot.read()
         let descriptors = capture.allSpaceWindowDescriptors(targetDisplayID: nil, snapshot: desktops)
         let snapshot = await SwitcherWindowEnumerator.enumerate(excludedPIDs: [ownPID], excludedBundleIDs: excluded,
@@ -44,7 +44,7 @@ struct SwitcherCandidates {
         let changed = fresh.currentSignature() != desktops.currentSignature()
         desktops = changed ? fresh : desktops.refreshedCurrentSpaces()
         guard changed else { return }
-        let excluded = WindowFilter.excludedBundleIDs(from: preferences.excludedApplications)
+        let excluded = WindowFilter.excludedBundleIDs(from: preferences.switcherExcludedApplications)
         let descriptors = capture.allSpaceWindowDescriptors(targetDisplayID: nil, snapshot: fresh)
         let known = Set(items.values.compactMap(\.window.windowNumber))
         let added = SwitcherWindowEnumerator.supplement(from: descriptors, excluding: known,

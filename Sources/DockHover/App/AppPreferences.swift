@@ -20,7 +20,6 @@ final class AppPreferences: ObservableObject {
     private let defaults: UserDefaults
     @Published var hoverDelay: Double { didSet { defaults.set(hoverDelay, forKey: "hoverDelay") } }
     @Published var cardWidth: Double { didSet { defaults.set(cardWidth, forKey: "cardWidth") } }
-    @Published var excludedApplications: String { didSet { defaults.set(excludedApplications, forKey: "excludedApplications") } }
     @Published var cacheForegroundPreviews: Bool { didSet { defaults.set(cacheForegroundPreviews, forKey: "cacheForegroundPreviews") } }
     @Published var previewEnabled: Bool { didSet { defaults.set(previewEnabled, forKey: "previewEnabled") } }
     @Published var switcherEnabled: Bool { didSet { defaults.set(switcherEnabled, forKey: "switcherEnabled") } }
@@ -43,6 +42,7 @@ final class AppPreferences: ObservableObject {
     @Published var switcherShowsThumbnails: Bool { didSet { defaults.set(switcherShowsThumbnails, forKey: "switcherShowsThumbnails") } }
     @Published var switcherShowsOtherDisplays: Bool { didSet { defaults.set(switcherShowsOtherDisplays, forKey: "switcherShowsOtherDisplays") } }
     @Published var switcherShowsOtherDesktops: Bool { didSet { defaults.set(switcherShowsOtherDesktops, forKey: "switcherShowsOtherDesktops") } }
+    @Published var switcherExcludedApplications: String { didSet { defaults.set(switcherExcludedApplications, forKey: "switcherExcludedApplications") } }
     @Published var appearance: AppAppearance {
         didSet {
             defaults.set(appearance.rawValue, forKey: "appearance")
@@ -58,7 +58,6 @@ final class AppPreferences: ObservableObject {
         hoverDelay = delay.isFinite ? min(max(delay, 0.15), 1.2) : 0.4
         let width = defaults.object(forKey: "cardWidth") as? Double ?? 240
         cardWidth = width.isFinite ? min(max(width, 180), 320) : 240
-        excludedApplications = defaults.string(forKey: "excludedApplications") ?? ""
         cacheForegroundPreviews = defaults.object(forKey: "cacheForegroundPreviews") as? Bool ?? true
         previewEnabled = defaults.object(forKey: "previewEnabled") as? Bool ?? true
         switcherEnabled = defaults.object(forKey: "switcherEnabled") as? Bool ?? false
@@ -77,6 +76,7 @@ final class AppPreferences: ObservableObject {
         switcherShowsThumbnails = defaults.object(forKey: "switcherShowsThumbnails") as? Bool ?? true
         switcherShowsOtherDisplays = defaults.object(forKey: "switcherShowsOtherDisplays") as? Bool ?? false
         switcherShowsOtherDesktops = defaults.object(forKey: "switcherShowsOtherDesktops") as? Bool ?? false
+        switcherExcludedApplications = defaults.string(forKey: "switcherExcludedApplications") ?? WindowFilter.defaultSwitcherExcludedApplications
         appearance = AppAppearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         refreshLoginStatus()
     }
@@ -93,9 +93,9 @@ final class AppPreferences: ObservableObject {
 
     func applyAppearance() { Self.applyAppearance(appearance) }
 
-    func isExcluded(_ bundleID: String?) -> Bool {
+    func isSwitcherExcluded(_ bundleID: String?) -> Bool {
         guard let bundleID else { return false }
-        return WindowFilter.excludedBundleIDs(from: excludedApplications).contains(bundleID)
+        return WindowFilter.excludedBundleIDs(from: switcherExcludedApplications).contains(bundleID)
     }
 
     func refreshLoginStatus() {
