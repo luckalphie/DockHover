@@ -27,9 +27,9 @@ struct ClipboardPanelView: View {
             footer
         }
         .frame(width: ClipboardLayout.panelWidth, height: controller.currentPanelHeight)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.14)))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.88), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.14)))
         .task {
             try? await Task.sleep(for: .milliseconds(60))
             searchFocused = true
@@ -59,7 +59,7 @@ struct ClipboardPanelView: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 7)
     }
 
     /// 最近 / 收藏 / 图片分段控件：切换时重置选择。

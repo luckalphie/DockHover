@@ -8,7 +8,7 @@ import SwiftUI
 /// 快速粘贴面板布局常量。
 enum ClipboardQuickLayout {
     static let panelWidth: CGFloat = 340
-    static let rowHeight: CGFloat = 30
+    static let rowHeight: CGFloat = 26
     /// 搜索栏 + 分隔线 + 底部快捷键提示条。
     static let chromeHeight: CGFloat = 62
     static let maxVisibleRows: Int = 8

@@ -22,7 +22,7 @@ struct ClipboardQuickPanelView: View {
                                     .id(index)
                             }
                         }
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 2)
                         // ↑↓ 移动选中项时让列表跟着滚，选中始终可见；过滤后回到顶部。
                         .onChange(of: controller.selectedIndex) { _, newIndex in
                             withAnimation(.easeOut(duration: 0.12)) {
@@ -80,15 +80,15 @@ struct ClipboardQuickPanelView: View {
             controller.paste(item)
         } label: {
             HStack(spacing: 8) {
-                Text("\(index + 1)")
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                    .frame(width: 14)
+                Text("\(index + 1).")
+                    .font(.system(size: 9).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 22, alignment: .trailing)
                 Text(item.text)
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
                 Spacer(minLength: 0)
                 if let source = item.sourceApp {
                     Text(source)

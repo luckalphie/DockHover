@@ -21,23 +21,17 @@ struct ClipboardImageRow: View {
     }
 
     private var rowBackground: Color {
-        if selected { return Color.accentColor.opacity(0.18) }
+        if selected { return Color.accentColor.opacity(0.16) }
         if hovering { return Color.primary.opacity(0.08) }
-        return Color.primary.opacity(0.035)
-    }
-
-    private var cardBorder: Color {
-        if selected { return Color.accentColor.opacity(0.55) }
-        if hovering { return Color.primary.opacity(0.20) }
-        return Color.primary.opacity(0.09)
+        return .clear
     }
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("\(index)")
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 16, alignment: .trailing)
+            Text("\(index).")
+                .font(.system(size: 9).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(width: 22, alignment: .trailing)
             thumbnailView
                 .task(id: item.createdAt) {
                     let image = await store.loadBitmap(item, preview: false)
@@ -50,7 +44,7 @@ struct ClipboardImageRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(item.pixelWidth) × \(item.pixelHeight)")
                     .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
                     .lineLimit(1)
                 Text(subtitle)
                     .font(.system(size: 10))
@@ -60,11 +54,11 @@ struct ClipboardImageRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .strokeBorder(cardBorder, lineWidth: selected ? 1.5 : 1))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(minHeight: 26)
+        // 与文本行一致：仅高亮底色区分选中，无描边框。
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture(perform: onCopy)
         .onHover { hovering in

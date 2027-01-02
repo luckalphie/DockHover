@@ -47,27 +47,22 @@ struct ClipboardRow: View {
     }
 
     private var rowBackground: Color {
-        if selected { return Color.accentColor.opacity(0.18) }
+        if selected { return Color.accentColor.opacity(0.16) }
         if hovering { return Color.primary.opacity(0.08) }
-        return Color.primary.opacity(0.035)
-    }
-
-    private var cardBorder: Color {
-        if selected { return Color.accentColor.opacity(0.55) }
-        if hovering { return Color.primary.opacity(0.20) }
-        return Color.primary.opacity(0.09)
+        return .clear
     }
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("\(index)")
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 16, alignment: .trailing)
+            Text("\(index).")
+                .font(.system(size: 9).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(width: 22, alignment: .trailing)
             if let noteText {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(noteText)
                         .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(preview)
@@ -82,6 +77,7 @@ struct ClipboardRow: View {
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button(action: onToggleFavorite) {
@@ -95,12 +91,11 @@ struct ClipboardRow: View {
             .help(favoriteHelp)
             .accessibilityLabel(favoriteHelp)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(minHeight: noteText == nil ? 22 : 30)
-        .background(rowBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .strokeBorder(cardBorder, lineWidth: selected ? 1.5 : 1))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(minHeight: 26)
+        // 与快速粘贴面板一致：仅高亮底色区分选中，无描边框。
+        .background(rowBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture(perform: onCopy)
         .onHover { hovering in
@@ -181,10 +176,10 @@ struct ClipboardNoteEditor: View {
             .accessibilityLabel(DockHoverLanguage.text("Cancel"))
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(minHeight: 22)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+        .padding(.vertical, 5)
+        .frame(minHeight: 26)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
             .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1.5))
         .task {
             try? await Task.sleep(for: .milliseconds(40))

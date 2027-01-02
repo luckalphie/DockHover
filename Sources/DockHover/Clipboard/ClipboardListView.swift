@@ -14,7 +14,7 @@ struct ClipboardListView<Item: Identifiable, Row: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     Color.clear
                         .frame(height: 0)
                         .id(clipboardListTopAnchorID)
@@ -23,7 +23,8 @@ struct ClipboardListView<Item: Identifiable, Row: View>: View {
                             .id(item.id)
                     }
                 }
-                .padding(6)
+                // 与快速粘贴面板一致：行与行紧贴（spacing 0），上下留白 2，水平留白交给行内边距。
+                .padding(.vertical, 2)
             }
             .onChange(of: scrollResetToken) { _, _ in
                 // 每次打开面板都把滚动条回到最顶部。
