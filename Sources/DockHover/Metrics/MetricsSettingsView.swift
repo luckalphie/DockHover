@@ -8,7 +8,7 @@ struct MetricsSettingsView: SettingsPane {
             VStack(alignment: .leading, spacing: 18) {
                 featureCard(icon: "chart.bar.xaxis",
                             title: DockHoverLanguage.text("Enable System Monitor"),
-                            subtitle: DockHoverLanguage.text("Show CPU, memory, temperature and network usage in the menu bar. Turning this off keeps your other settings."),
+                            subtitle: DockHoverLanguage.text("Show CPU, memory, temperature, fan and network usage in the menu bar. Turning this off keeps your other settings."),
                             isOn: $preferences.metricsEnabled)
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -23,6 +23,11 @@ struct MetricsSettingsView: SettingsPane {
                         Toggle(DockHoverLanguage.text("Show temperature"), isOn: $preferences.metricsShowSensor)
                             .font(.system(size: 13))
                         Divider().opacity(0.5)
+                        if AppleSMCTemperatureReader.deviceHasFan {
+                            Toggle(DockHoverLanguage.text("Show fan speed"), isOn: $preferences.metricsShowFan)
+                                .font(.system(size: 13))
+                            Divider().opacity(0.5)
+                        }
                         Toggle(DockHoverLanguage.text("Show network speed"), isOn: $preferences.metricsShowNetwork)
                             .font(.system(size: 13))
                     }
@@ -53,6 +58,11 @@ struct MetricsSettingsView: SettingsPane {
                         Divider().opacity(0.5)
                         Text(DockHoverLanguage.text("Temperature is read from the Apple SMC sensors and averaged across CPU temperature sensors. When a value is unavailable the item shows —."))
                             .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if AppleSMCTemperatureReader.deviceHasFan {
+                            Divider().opacity(0.5)
+                            Text(DockHoverLanguage.text("Fan speed is read from the Apple SMC and averaged across all fans. When a value is unavailable the item shows —."))
+                                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .opacity(preferences.metricsEnabled ? 1 : 0.5)

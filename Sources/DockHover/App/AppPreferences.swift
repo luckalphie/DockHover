@@ -32,6 +32,7 @@ final class AppPreferences: ObservableObject {
     @Published var metricsShowCPU: Bool { didSet { defaults.set(metricsShowCPU, forKey: "metricsShowCPU") } }
     @Published var metricsShowMemory: Bool { didSet { defaults.set(metricsShowMemory, forKey: "metricsShowMemory") } }
     @Published var metricsShowSensor: Bool { didSet { defaults.set(metricsShowSensor, forKey: "metricsShowSensor") } }
+    @Published var metricsShowFan: Bool { didSet { defaults.set(metricsShowFan, forKey: "metricsShowFan") } }
     @Published var metricsShowNetwork: Bool { didSet { defaults.set(metricsShowNetwork, forKey: "metricsShowNetwork") } }
     @Published var metricsMemoryDisplay: MetricsMemoryDisplay {
         didSet { defaults.set(metricsMemoryDisplay.rawValue, forKey: "metricsMemoryDisplay") }
@@ -70,6 +71,7 @@ final class AppPreferences: ObservableObject {
         metricsShowCPU = defaults.object(forKey: "metricsShowCPU") as? Bool ?? true
         metricsShowMemory = defaults.object(forKey: "metricsShowMemory") as? Bool ?? true
         metricsShowSensor = defaults.object(forKey: "metricsShowSensor") as? Bool ?? true
+        metricsShowFan = defaults.object(forKey: "metricsShowFan") as? Bool ?? true
         metricsShowNetwork = defaults.object(forKey: "metricsShowNetwork") as? Bool ?? true
         metricsMemoryDisplay = MetricsMemoryDisplay(rawValue: defaults.string(forKey: "metricsMemoryDisplay") ?? "") ?? .percent
         switcherDisplayMode = SwitcherDisplayMode(rawValue: defaults.string(forKey: "switcherDisplayMode") ?? "") ?? .preview

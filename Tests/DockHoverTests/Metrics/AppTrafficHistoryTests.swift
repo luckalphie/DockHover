@@ -22,17 +22,21 @@ struct AppTrafficHistoryTests {
     }
 
     @MainActor
-    @Test("温度读取延迟至首次请求，在后台串行采样并缓存五秒")
-    func temperatureRead() async {
+    @Test("SMC 读取延迟至首次请求，在后台串行采样并缓存五秒")
+    func smcRead() async {
         let calls = OSAllocatedUnfairLock(initialState: 0)
-        let sampler = TemperatureSampler {
+        let sampler = SMCSampler {
             #expect(!Thread.isMainThread)
-            return calls.withLock { $0 += 1; return Double($0) }
+            let count = calls.withLock { state -> Int in
+                state += 1
+                return state
+            }
+            return SMCReading(celsius: Double(count), fanRPM: Double(count))
         }
         #expect(calls.withLock { $0 } == 0)
-        #expect(await sampler.sample(now: 10) == 1)
-        #expect(await sampler.sample(now: 14.99) == 1)
-        #expect(await sampler.sample(now: 15) == 2)
+        #expect(await sampler.sample(now: 10) == SMCReading(celsius: 1, fanRPM: 1))
+        #expect(await sampler.sample(now: 14.99) == SMCReading(celsius: 1, fanRPM: 1))
+        #expect(await sampler.sample(now: 15) == SMCReading(celsius: 2, fanRPM: 2))
     }
 
     @Test("多次采样累计到同一分钟桶，忽略 0 增量")

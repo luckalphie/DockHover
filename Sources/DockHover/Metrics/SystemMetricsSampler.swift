@@ -1,28 +1,40 @@
 import Darwin
 import Foundation
 
-/// 仅在首次显示温度时枚举 SMC，后续采样串行复用连接。
-actor TemperatureSampler {
+/// 一次 SMC 传感读数：CPU 温度、风扇转速与本机是否带风扇。暂时拿不到的值为 nil。
+struct SMCReading: Equatable, Sendable {
+    var celsius: Double?
+    var fanRPM: Double?
+    /// 无风扇机型（如 MacBook Air）为 false，据此隐藏风扇项。
+    var hasFan: Bool = false
+}
+
+/// 延迟到首次读取才枚举 SMC，之后每 5 秒内复用缓存；温度与风扇转速共用一次采样。
+actor SMCSampler {
     private lazy var reader = AppleSMCTemperatureReader()
     private var lastRead: TimeInterval?
-    private var cached: Double?
-    private let read: (@Sendable () -> Double?)?
+    private var cached = SMCReading()
+    private let read: (@Sendable () -> SMCReading)?
 
-    init(read: (@Sendable () -> Double?)? = nil) {
+    init(read: (@Sendable () -> SMCReading)? = nil) {
         self.read = read
     }
 
-    func sample(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Double? {
-        guard !Task.isCancelled else { return nil }
+    func sample(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> SMCReading {
+        guard !Task.isCancelled else { return cached }
         if let lastRead, now - lastRead < 5 { return cached }
         lastRead = now
         if let read { cached = read() }
-        else { cached = reader.readCPUTemperature() }
+        else {
+            cached = SMCReading(celsius: reader.readCPUTemperature(),
+                                fanRPM: reader.readFanSpeed(),
+                                hasFan: reader.hasFanSensors)
+        }
         return cached
     }
 }
 
-/// 采样 CPU、内存和网络指标。温度由 TemperatureSampler 独立读取。
+/// 采样 CPU、内存和网络指标。温度与风扇转速由 SMCSampler 独立读取。
 final class SystemMetricsSampler {
     private var previousCPUTicks: CPULoadTicks?
     private var previousNetwork: (upload: UInt64, download: UInt64)?

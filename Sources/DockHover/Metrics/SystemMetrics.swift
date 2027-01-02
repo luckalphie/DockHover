@@ -13,6 +13,7 @@ struct MetricsSnapshot: Equatable, Sendable {
     var memoryUsedBytes: UInt64 = 0
     var memoryTotalBytes: UInt64 = 0
     var sensorCelsius: Double?
+    var fanRPM: Double?
     var uploadBytesPerSecond: Double?
     var downloadBytesPerSecond: Double?
 }
@@ -57,6 +58,10 @@ enum MetricsFormat {
 
     static func celsius(_ value: Double) -> String {
         "\(Int(value.rounded()))°C"
+    }
+
+    static func rpm(_ value: Double) -> String {
+        "\(Int(value.rounded()))"
     }
 
     static func bytesPerSecond(_ value: Double) -> String {
@@ -126,15 +131,17 @@ struct MetricsDisplayOptions: Equatable, Sendable {
     var showCPU = true
     var showMemory = true
     var showSensor = true
+    var showFan = true
     var showNetwork = true
     var memoryDisplay: MetricsMemoryDisplay = .percent
 
-    var hasAnyMetric: Bool { showCPU || showMemory || showSensor || showNetwork }
+    var hasAnyMetric: Bool { showCPU || showMemory || showSensor || showFan || showNetwork }
 }
 
 enum MetricsStatusContent {
     /// 按显示开关拼出菜单栏指标块；没有任何可显示的块时返回空数组。
-    static func blocks(snapshot: MetricsSnapshot, options: MetricsDisplayOptions) -> [MetricsStatusBlock] {
+    /// 本机无风扇时即使开了风扇开关也不生成 FAN 块。
+    static func blocks(snapshot: MetricsSnapshot, options: MetricsDisplayOptions, deviceHasFan: Bool = true) -> [MetricsStatusBlock] {
         var blocks: [MetricsStatusBlock] = []
         if options.showCPU {
             blocks.append(MetricsStatusBlock(top: snapshot.cpuPercent.map(MetricsFormat.percent) ?? "—", bottom: "CPU",
@@ -158,6 +165,10 @@ enum MetricsStatusContent {
         if options.showSensor {
             blocks.append(MetricsStatusBlock(top: snapshot.sensorCelsius.map(MetricsFormat.celsius) ?? "—", bottom: "SEN",
                                              topTemplate: "99°C"))
+        }
+        if options.showFan && deviceHasFan {
+            blocks.append(MetricsStatusBlock(top: snapshot.fanRPM.map(MetricsFormat.rpm) ?? "—", bottom: "FAN",
+                                             topTemplate: "9999"))
         }
         if options.showNetwork {
             let up = snapshot.uploadBytesPerSecond.map(MetricsFormat.bytesPerSecondPadded) ?? "—"

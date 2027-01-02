@@ -46,16 +46,18 @@ struct SystemMetricsTests {
         snapshot.memoryUsedBytes = 6 * 1024 * 1024 * 1024
         snapshot.memoryTotalBytes = 8 * 1024 * 1024 * 1024
         snapshot.sensorCelsius = 44
+        snapshot.fanRPM = 1200
         snapshot.uploadBytesPerSecond = 15.4 * 1024
         snapshot.downloadBytesPerSecond = 11.3 * 1024
 
         let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: MetricsDisplayOptions())
-        #expect(blocks.map(\.bottom) == ["CPU", "MEM", "SEN", "↓ " + MetricsFormat.bytesPerSecondPadded(11.3 * 1024)])
-        #expect(blocks.map(\.top) == ["24%", "75%", "44°C", "↑ " + MetricsFormat.bytesPerSecondPadded(15.4 * 1024)])
+        #expect(blocks.map(\.bottom) == ["CPU", "MEM", "SEN", "FAN", "↓ " + MetricsFormat.bytesPerSecondPadded(11.3 * 1024)])
+        #expect(blocks.map(\.top) == ["24%", "75%", "44°C", "1200", "↑ " + MetricsFormat.bytesPerSecondPadded(15.4 * 1024)])
 
         var options = MetricsDisplayOptions()
         options.showCPU = false
         options.showSensor = false
+        options.showFan = false
         options.memoryDisplay = .usedTotal
         let filtered = MetricsStatusContent.blocks(snapshot: snapshot, options: options)
         #expect(filtered.count == 2)
@@ -68,12 +70,21 @@ struct SystemMetricsTests {
         #expect(MetricsStatusContent.blocks(snapshot: snapshot, options: options).isEmpty)
     }
 
+    @Test("无风扇机型即使开了开关也不显示 FAN 块")
+    func fanlessDeviceHidesFanBlock() {
+        var snapshot = MetricsSnapshot()
+        snapshot.fanRPM = 1200
+        let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: MetricsDisplayOptions(), deviceHasFan: false)
+        #expect(!blocks.contains { $0.bottom == "FAN" })
+        #expect(blocks.contains { $0.bottom == "CPU" })
+    }
+
     @Test("指标缺失时显示占位符")
     func missingValues() {
         let snapshot = MetricsSnapshot()
         let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: MetricsDisplayOptions())
-        #expect(blocks.map(\.top) == ["—", "—", "—", "↑ —"])
-        #expect(blocks[3].bottom == "↓ —")
+        #expect(blocks.map(\.top) == ["—", "—", "—", "—", "↑ —"])
+        #expect(blocks[4].bottom == "↓ —")
     }
 
     @Test("温度只认同 CPU 温度传感器键，不含 GPU 与其他传感器")
@@ -88,6 +99,12 @@ struct SystemMetricsTests {
         #expect(!AppleSMCTemperatureReader.isCPUTemperatureKey(""))
     }
 
+    @Test("风扇转速键按 F<序号>Ac 命名")
+    func fanKeyNaming() {
+        #expect(AppleSMCTemperatureReader.fanActualKey(0) == "F0Ac")
+        #expect(AppleSMCTemperatureReader.fanActualKey(3) == "F3Ac")
+    }
+
     @MainActor
     @Test("系统监控默认关闭、指标默认开启、内存默认百分比")
     func preferenceDefaultsAndPersistence() {
@@ -99,6 +116,7 @@ struct SystemMetricsTests {
         #expect(preferences.metricsShowCPU == true)
         #expect(preferences.metricsShowMemory == true)
         #expect(preferences.metricsShowSensor == true)
+        #expect(preferences.metricsShowFan == true)
         #expect(preferences.metricsShowNetwork == true)
         #expect(preferences.metricsMemoryDisplay == .percent)
 
@@ -117,7 +135,7 @@ struct SystemMetricsTests {
     @Test("菜单栏指标图像在无块时为空，有块时为模板图")
     func statusImage() {
         let snapshot = MetricsSnapshot(cpuPercent: 24, memoryPercent: 75, memoryUsedBytes: 6 * 1024 * 1024 * 1024,
-                                       memoryTotalBytes: 8 * 1024 * 1024 * 1024, sensorCelsius: 44,
+                                       memoryTotalBytes: 8 * 1024 * 1024 * 1024, sensorCelsius: 44, fanRPM: 1200,
                                        uploadBytesPerSecond: 15.4 * 1024, downloadBytesPerSecond: 11.3 * 1024)
         let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: MetricsDisplayOptions())
         let image = MetricsStatusDrawing.image(for: blocks)
@@ -136,6 +154,7 @@ struct SystemMetricsTests {
             options.showCPU = false
             options.showMemory = false
             options.showSensor = false
+            options.showFan = false
             return MetricsStatusContent.blocks(snapshot: snapshot, options: options)
         }
         #expect(blocks(up: 9.0 * 1024, down: 86.9 * 1024)[0].isNetwork)
@@ -159,6 +178,7 @@ struct SystemMetricsTests {
         options.showCPU = false
         options.showMemory = false
         options.showSensor = false
+        options.showFan = false
         let placeholder = MetricsStatusContent.blocks(snapshot: MetricsSnapshot(), options: options)
         #expect(MetricsStatusDrawing.image(for: placeholder)?.size.width == widths.first)
     }

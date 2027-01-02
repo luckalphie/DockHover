@@ -1,14 +1,14 @@
 import AppKit
 import Combine
 
-/// 菜单栏系统监控：每秒采样 CPU / 内存 / 温度 / 网络，在独立状态栏项用双行布局展示。
+/// 菜单栏系统监控：每秒采样 CPU / 内存 / 温度 / 风扇 / 网络，在独立状态栏项用双行布局展示。
 /// 点击状态栏项弹出「内存 / 网速」排行面板。
 @MainActor
 final class SystemMetricsController: NSObject {
     private let preferences: AppPreferences
     private let sampler = SystemMetricsSampler()
-    private var temperature = TemperatureSampler()
-    private var temperatureTask: Task<Void, Never>?
+    private var smc = SMCSampler()
+    private var smcTask: Task<Void, Never>?
     private let traffic = NetworkTrafficTracker()
     private var statusItem: NSStatusItem?
     private var metricsPanel: MetricsPanelController?
@@ -19,6 +19,8 @@ final class SystemMetricsController: NSObject {
     private var optionSinks = Set<AnyCancellable>()
     private var sleepObservers: [NSObjectProtocol] = []
     private var isSleeping = false
+    /// 采样得知本机是否带风扇；无风扇机型即使开了开关也不显示 FAN 块。
+    private var deviceHasFan = true
     var openSettings: (() -> Void)?
 
     init(preferences: AppPreferences) {
@@ -35,8 +37,9 @@ final class SystemMetricsController: NSObject {
             preferences.$metricsShowCPU,
             preferences.$metricsShowMemory,
             preferences.$metricsShowSensor,
-            preferences.$metricsShowNetwork
+            preferences.$metricsShowFan
         )
+        .combineLatest(preferences.$metricsShowNetwork)
         .combineLatest(preferences.$metricsMemoryDisplay)
         .dropFirst()
         .sink { [weak self] _ in
@@ -89,7 +92,7 @@ final class SystemMetricsController: NSObject {
             refresh()
             startTimer()
         } else {
-            stopTemperatureSampling()
+            stopSMCSampling()
             metricsPanel?.hide()
             stopTimer()
             removeStatusItem()
@@ -116,7 +119,7 @@ final class SystemMetricsController: NSObject {
     /// 睡眠 / 锁屏期间暂停每秒采样，避免无意义的唤醒；唤醒后重建基线再恢复。
     private func suspendSampling() {
         isSleeping = true
-        stopTemperatureSampling()
+        stopSMCSampling()
         traffic.resetBaseline()
         stopTimer()
     }
@@ -141,32 +144,47 @@ final class SystemMetricsController: NSObject {
         refresh()
     }
 
-    private func stopTemperatureSampling() {
-        temperatureTask?.cancel()
-        temperatureTask = nil
-        temperature = TemperatureSampler()
+    private func stopSMCSampling() {
+        smcTask?.cancel()
+        smcTask = nil
+        smc = SMCSampler()
         snapshot.sensorCelsius = nil
+        snapshot.fanRPM = nil
     }
 
     private func refresh() {
         guard isEnabled, !isSleeping else { return }
         let options = displayOptions
-        let previous = snapshot.sensorCelsius
+        let previous = SMCReading(celsius: snapshot.sensorCelsius, fanRPM: snapshot.fanRPM)
         snapshot = sampler.sample(options: options)
-        if options.showSensor {
-            snapshot.sensorCelsius = previous
-            if temperatureTask == nil {
-                temperatureTask = Task { [weak self, temperature] in
-                    let value = await temperature.sample()
+        if options.showSensor || options.showFan {
+            snapshot.sensorCelsius = options.showSensor ? previous.celsius : nil
+            snapshot.fanRPM = options.showFan ? previous.fanRPM : nil
+            if smcTask == nil {
+                smcTask = Task { [weak self, smc] in
+                    let value = await smc.sample()
                     guard let self, !Task.isCancelled else { return }
-                    temperatureTask = nil
-                    guard isEnabled, !isSleeping, displayOptions.showSensor, snapshot.sensorCelsius != value else { return }
-                    snapshot.sensorCelsius = value
-                    refreshImage()
+                    smcTask = nil
+                    guard isEnabled, !isSleeping else { return }
+                    let current = displayOptions
+                    var changed = false
+                    if deviceHasFan != value.hasFan {
+                        deviceHasFan = value.hasFan
+                        changed = true
+                    }
+                    if current.showSensor, snapshot.sensorCelsius != value.celsius {
+                        snapshot.sensorCelsius = value.celsius
+                        changed = true
+                    }
+                    if current.showFan, snapshot.fanRPM != value.fanRPM {
+                        snapshot.fanRPM = value.fanRPM
+                        changed = true
+                    }
+                    if changed { refreshImage() }
                 }
             }
-        } else if temperatureTask != nil || previous != nil {
-            stopTemperatureSampling()
+        } else if smcTask != nil || previous != SMCReading() {
+            stopSMCSampling()
         }
         refreshImage()
     }
@@ -194,6 +212,7 @@ final class SystemMetricsController: NSObject {
         MetricsDisplayOptions(showCPU: preferences.metricsShowCPU,
                               showMemory: preferences.metricsShowMemory,
                               showSensor: preferences.metricsShowSensor,
+                              showFan: preferences.metricsShowFan,
                               showNetwork: preferences.metricsShowNetwork,
                               memoryDisplay: preferences.metricsMemoryDisplay)
     }
@@ -201,7 +220,7 @@ final class SystemMetricsController: NSObject {
     private func refreshImage() {
         guard let statusItem else { return }
         guard isEnabled else { return }
-        let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: displayOptions)
+        let blocks = MetricsStatusContent.blocks(snapshot: snapshot, options: displayOptions, deviceHasFan: deviceHasFan)
         guard let image = MetricsStatusDrawing.image(for: blocks), let button = statusItem.button else {
             statusItem.isVisible = false
             return
