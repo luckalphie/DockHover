@@ -14,7 +14,9 @@ enum ClipboardLayout {
     static let panelNotedRowHeight: CGFloat = 41
     /// 图片卡片行高度（48pt 缩略图 + 上下留白，与文本行间距一致）。
     static let imageRowHeight: CGFloat = 58
-    static let panelChromeHeight: CGFloat = 92
+    /// 搜索框 + 标签栏 + 两条分割线 + 底栏的实际高度（实测约 93~94），
+    /// 另留余量：预算略大时多余空间全部给列表，避免行数刚好放下却差 1~2pt 而出现滚动条。
+    static let panelChromeHeight: CGFloat = 96
 
     static func rowHeight(hasNote: Bool) -> CGFloat {
         hasNote ? panelNotedRowHeight : panelRowHeight
