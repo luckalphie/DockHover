@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var switcher: SwitcherController!
     private var desktopIndicator: DesktopIndicatorController!
     private var clipboard: ClipboardController!
+    private var quickPaste: ClipboardQuickPasteController!
     private var launcher: LauncherController!
     private var metrics: SystemMetricsController!
     private var launcherSink: AnyCancellable?
@@ -104,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         desktopIndicator.start()
         clipboard = ClipboardController(preferences: preferences)
         clipboard.start()
+        quickPaste = ClipboardQuickPasteController(preferences: preferences, clipboard: clipboard)
+        quickPaste.start()
         launcher = LauncherController()
         launcherSettingsObserver = DistributedNotificationCenter.default().addObserver(
             forName: .init(LauncherShared.openSettingsNotification), object: nil, queue: .main
@@ -371,6 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 无论功能开关状态如何都清理可能残留的辅助进程，避免 DockHover 退出后孤立运行。
         launcher?.terminate()
         launcher?.stop()
+        quickPaste?.stop()
         clipboard?.stop()
         desktopIndicator?.stop()
         metrics?.stop()

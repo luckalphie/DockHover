@@ -27,6 +27,7 @@ final class AppPreferences: ObservableObject {
     @Published var desktopIndicatorMenuBar: Bool { didSet { defaults.set(desktopIndicatorMenuBar, forKey: "desktopIndicatorMenuBar") } }
     @Published var desktopIndicatorCornerBadge: Bool { didSet { defaults.set(desktopIndicatorCornerBadge, forKey: "desktopIndicatorCornerBadge") } }
     @Published var clipboardHistoryEnabled: Bool { didSet { defaults.set(clipboardHistoryEnabled, forKey: "clipboardHistoryEnabled") } }
+    @Published var clipboardQuickPasteEnabled: Bool { didSet { defaults.set(clipboardQuickPasteEnabled, forKey: "clipboardQuickPasteEnabled") } }
     @Published var launcherEnabled: Bool { didSet { defaults.set(launcherEnabled, forKey: "launcherEnabled") } }
     @Published var metricsEnabled: Bool { didSet { defaults.set(metricsEnabled, forKey: "metricsEnabled") } }
     @Published var metricsShowCPU: Bool { didSet { defaults.set(metricsShowCPU, forKey: "metricsShowCPU") } }
@@ -66,6 +67,7 @@ final class AppPreferences: ObservableObject {
         desktopIndicatorMenuBar = defaults.object(forKey: "desktopIndicatorMenuBar") as? Bool ?? true
         desktopIndicatorCornerBadge = defaults.object(forKey: "desktopIndicatorCornerBadge") as? Bool ?? false
         clipboardHistoryEnabled = defaults.object(forKey: "clipboardHistoryEnabled") as? Bool ?? false
+        clipboardQuickPasteEnabled = defaults.object(forKey: "clipboardQuickPasteEnabled") as? Bool ?? true
         launcherEnabled = defaults.object(forKey: "launcherEnabled") as? Bool ?? false
         metricsEnabled = defaults.object(forKey: "metricsEnabled") as? Bool ?? false
         metricsShowCPU = defaults.object(forKey: "metricsShowCPU") as? Bool ?? true

@@ -32,6 +32,23 @@ extension ClipboardController {
         copy(visible[selectedIndex])
     }
 
+    /// 只写剪贴板并同步防自记状态与列表重排，不隐藏面板。快速粘贴面板回车后由此写入，
+    /// 再注入 ⌘V 完成粘贴；主面板的 copy（点击）走上方完整流程。
+    func writeToPasteboard(_ item: ClipboardItem) {
+        cancelTooltip()
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(item.text, forType: .string)
+        lastChangeCount = pasteboard.changeCount
+        if items.contains(where: { $0.id == item.id }) {
+            items = ClipboardHistoryLogic.movingToTop(items, id: item.id)
+            persist()
+        } else if pinned.contains(where: { $0.id == item.id }) {
+            pinned = ClipboardHistoryLogic.movingToTop(pinned, id: item.id)
+            persist()
+        }
+    }
+
     /// 置顶/取消置顶：置顶只影响置顶列表；取消置顶时把条目补回剪贴板列表（已有则原地不动）。
     func togglePin(_ item: ClipboardItem) {
         cancelTooltip()

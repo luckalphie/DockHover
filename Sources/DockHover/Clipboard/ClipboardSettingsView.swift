@@ -13,6 +13,11 @@ struct ClipboardSettingsView: SettingsPane {
                             subtitle: DockHoverLanguage.text("Record copied text and browse, search, or copy it again from the menu bar."),
                             isOn: $preferences.clipboardHistoryEnabled)
 
+                featureCard(icon: "keyboard",
+                            title: DockHoverLanguage.text("Quick Paste (⌥V)"),
+                            subtitle: DockHoverLanguage.text("Press ⌥V to open a compact list near the cursor; pick an item with ↑↓ and press Return to paste it directly into the current input field."),
+                            isOn: $preferences.clipboardQuickPasteEnabled)
+
                 VStack(alignment: .leading, spacing: 8) {
                     sectionLabel("How it works")
                     settingsCard {
